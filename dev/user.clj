@@ -7,7 +7,7 @@
 (def start (constantly :ok))
 (def stop (constantly :ok))
 
-(def test-dirs (->> ["core" "schema" "graph"]
+(def test-dirs (->> ["core" "schema" "malli"]
                     (map (fn [module]
                            (str "modules/" module "/test")))))
 
