@@ -58,80 +58,95 @@ too: your `:guard?` and `:action!` functions decide what they mean. So a state
 machine can be stored in a database (e.g. a different process per customer),
 sent over the wire, validated, or drawn as a diagram.
 
+The FSM is only the definition. The current state is in your own data, e.g.
+the document the process is about:
+
 ```clj
 (require '[tilakone.core :as tk])
 
-(def document
-  {:states  [{:name        :draft
-              :transitions [{:on :submit, :to :submitted
-                             :guards [:has-title?], :actions [:mark-submitted]}]}
-             {:name        :submitted
-              :transitions [{:on :approve, :to :approved}
-                            {:on :reject, :to :draft}]}
-             {:name        :approved
-              :transitions []}]
-   :guard?  (fn [{:keys [guard]} doc]
-              (case guard
-                :has-title? (some? (:title doc))))
-   :action! (fn [{:keys [action]} doc]
-              (case action
-                :mark-submitted (assoc doc :submitted? true)))
-   :state   :draft
-   :value   {:title "Quarterly report"}})
+(def document-fsm
+  (tk/compile
+    {:states  [{:name        :draft
+                :transitions [{:on :submit, :to :submitted
+                               :guards [:has-title?], :actions [:mark-submitted]}]}
+               {:name        :submitted
+                :transitions [{:on :approve, :to :approved}
+                              {:on :reject, :to :draft}]}
+               {:name        :approved
+                :transitions []}]
+     :guard?  (fn [{:keys [guard]} doc]
+                (case guard
+                  :has-title? (some? (:title doc))))
+     :action! (fn [{:keys [action]} doc]
+                (case action
+                  :mark-submitted (assoc doc :submitted? true)))}))
 
-(-> document
-    (tk/apply-signal :submit)
-    (tk/apply-signal :approve)
-    (select-keys [:state :value]))
-;=> {:state :approved, :value {:title "Quarterly report", :submitted? true}}
+(def doc {:id 1, :state :draft, :title "Quarterly report"})
+
+(as-> doc doc
+  (tk/apply-signal document-fsm doc :submit)
+  (tk/apply-signal document-fsm doc :approve))
+;=> {:id 1, :state :approved, :title "Quarterly report", :submitted? true}
 
 ; Would :submit be allowed for a document without a title?
-(tk/transfers-to (assoc document :value {}) :submit)
+(tk/transfers-to document-fsm (dissoc doc :title) :submit)
 ;=> nil
 ```
 
 - `:states` are the states and their transitions. A transition moves to the
   state in `:to` when the signal matches `:on`; without `:to` it stays in the
   current state. `tk/_` as `:on` matches any signal.
-- `:state` is the current state, and `:value` is your application data, any
-  Clojure value.
-- `tk/apply-signal` returns the FSM with the new `:state`, and the `:value` as
-  updated by the actions. A signal that has no matching transition, or whose
-  transitions the guards reject, throws an `ex-info`.
+- The value is your own data, any map, with the current state under `:state`.
+  Use the `:state-path` option for another key or a path (`:status`,
+  `[:workflow :state]`), or `:get-state` and `:set-state` functions.
+- `tk/apply-signal` takes the FSM, the value and the signal, and returns the
+  value as updated by the actions, with the new state. A signal that has no
+  matching transition, or whose transitions the guards reject, throws an
+  `ex-info`.
 
 More examples are in [examples/](examples/example).
+[document_workflow.clj](examples/example/document_workflow.clj) is a realistic
+one: the FSM definitions and the documents they control both live in a
+database, guards and actions are data with parameters, signals carry data (who
+did it, a comment), each document follows the definition version it was created
+with, a new version is checked against its stored Malli schema before it's
+saved, and each state can require fields of the documents in it, with a schema
+stored in the definition. Its schema stores a function (`{:dispatch first}`), which Malli evaluates
+with [sci](https://github.com/babashka/sci), so it needs `org.babashka/sci` as a
+dependency.
 
 ## Compiling
 
 All functions accept the FSM as plain data. If you apply many signals or run
-many queries on the same machine, compile it once with `tk/compile`:
+many queries with the same FSM, compile it once with `tk/compile`, e.g. when
+loading it:
 
 ```clj
 ;; e.g. a definition stored in a database, as data:
-(def machine
+(def document-fsm
   (tk/compile (load-definition db)
-              {:guard?  guard?      ; the functions are added to the FSM
-               :action! action!}))
+              {:guard?     guard?      ; the options are added to the FSM
+               :action!    action!
+               :state-path :status}))
 
-;; and an entity's state:
-(tk/apply-signal (merge machine {:state :draft, :value entity}) :submit)
+(tk/apply-signal document-fsm document :submit)
 ```
 
 The compiled FSM is the same map, so it prints, compares and stores like the
-uncompiled one. It stays compiled when `:state` or `:value` change, and
-`apply-signal` returns a compiled FSM.
+uncompiled one. An uncompiled FSM is compiled, and checked, on every call.
 
 `apply-signal`, `apply-guards` and `transfers-to` also take the options of
 `tk/compile` as an optional last argument, e.g.
-`(tk/apply-signal fsm :submit {:guard? guard?, :action! action!})`.
+`(tk/apply-signal fsm document :submit {:guard? guard?, :action! action!})`.
 
 ## Validation
 
 `tk/explain` checks that the parts of an FSM fit together, and returns a seq of
 errors, or `nil` (`tk/validate` returns `true` or `false`): duplicate state
-names, transitions to undefined states, and an undefined current state. It
-checks only the data, so a definition loaded from a database can be checked
-before the `:guard?` and `:action!` functions are attached. Running a guard or
+names, and transitions to undefined states. It checks only the FSM, so a
+definition loaded from a database can be checked before the `:guard?` and
+`:action!` functions are attached. At runtime, a value whose current state
+isn't defined throws `:tilakone.core/unknown-state`, and running a guard or
 action without its function throws `:tilakone.core/missing-guard-fn` or
 `:tilakone.core/missing-action-fn`.
 
@@ -169,16 +184,14 @@ when the FSM is invalid:
                         :validation validation})
 ```
 
-By default the schemas accept any value, guards, actions, state names and
-signals, as those are your data. Describe them with the options of `create`,
-e.g. to catch a misspelled guard in a stored definition:
+By default the schemas accept any guards, actions, state names and signals, as
+those are your data. Describe them with the options of `create`, e.g. to catch
+a misspelled guard in a stored definition:
 
 ```clj
 (def validation
-  (tkm/create {:value  [:map [:title :string]]
-               :guard  [:enum :has-title?]
+  (tkm/create {:guard  [:enum :has-title?]
                :action [:enum :mark-submitted :notify-reviewer]
-               :state  [:enum :draft :submitted :approved]
                :signal [:enum :submit :approve :reject]}))
 
 (tk/explain definition {:validation validation})
@@ -206,16 +219,15 @@ Transitions, and the `:enter`, `:leave` and `:stay` of a state, can have
 `:action!` functions of the FSM with them.
 
 ```clj
-{:guard?  (fn [{:keys [signal guard] :as fsm} value] ... truthy/falsey)
- :action! (fn [{:keys [signal action] :as fsm} value] ... new-value)}
+{:guard?  (fn [{:keys [signal state guard] :as fsm} value] ... truthy/falsey)
+ :action! (fn [{:keys [signal state action] :as fsm} value] ... new-value)}
 ```
 
-- The first argument is the FSM (without `:value`), with the `:signal` and the
-  `:guard` or `:action` being run.
-- The second argument is the current value. Guards return truthy to allow the
-  transition, actions return the new value.
-- Your application data lives under `:value`, so it never mixes with tilakone's
-  own keys.
+- The first argument is the FSM, with the `:signal`, the name of the current
+  `:state`, and the `:guard` or `:action` being run.
+- The second argument is the value. Guards return truthy to allow the
+  transition, actions return the new value. After the actions, tilakone sets
+  the new state in the value.
 
 If no transition matches the signal, or guards reject every matching
 transition, `apply-signal` throws an `ex-info` with `:type`
@@ -253,13 +265,11 @@ The same with tilakone (from [examples/](examples/example/count_ab_example.clj))
                             {:on tk/_, :to :start}]}]
    :action! (fn [{:keys [action]} value]
               (case action
-                :inc-val (inc value)))
-   :state   :start
-   :value   0})
+                :inc-val (update value :count inc)))})
 
 (->> ["abaaabc" "aaacb" "bbbcab"]
-     (map (partial reduce tk/apply-signal count-ab))
-     (map :value))
+     (map (partial reduce #(tk/apply-signal count-ab %1 %2) {:state :start, :count 0}))
+     (map :count))
 ;=> (2 0 1)
 ```
 

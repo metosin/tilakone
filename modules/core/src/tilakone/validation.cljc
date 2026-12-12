@@ -69,13 +69,13 @@
               :to         to}))))
 
 
-(defn- current-state-errors [fsm states]
-  (let [state-name (:state fsm)]
-    (when (and (contains? fsm :state)
-               (not-any? #(and (map? %) (= state-name (:name %))) states))
-      [(error :tilakone.core/unknown-state
-              (fmt "current state [%s] is not defined" (pr-str state-name))
-              {:state state-name})])))
+(defn- instance-errors [fsm]
+  ; Before 1.0, the FSM held the current :state and the :value. Catch that
+  ; early, as the current state now is in the user's own data:
+  (when (or (contains? fsm :state) (contains? fsm :value))
+    [(error :tilakone.core/instance-in-fsm
+            "the FSM has :state or :value; the current state is in your own data now, passed to apply-signal (see the :state-path option)"
+            {:keys (vec (filter #(contains? fsm %) [:state :value]))})]))
 
 
 (defn errors
@@ -90,7 +90,7 @@
                 {})]
         (concat (state-errors states)
                 (transition-errors states)
-                (current-state-errors fsm states))))))
+                (instance-errors fsm))))))
 
 
 ;;
@@ -115,15 +115,20 @@
   (-explainer [f] f))
 
 
-(defn- with-functions [fsm options]
-  (merge fsm (select-keys options [:guard? :action! :match?])))
+(def option-keys
+  "The options of `tilakone.core/compile` that are added to the FSM."
+  [:guard? :action! :match? :state-path :get-state :set-state])
+
+
+(defn with-options [fsm options]
+  (merge fsm (select-keys options option-keys)))
 
 
 (defn explain
   "The errors of the FSM: from the `:validation` option first, and if it finds
   none, from `errors`. The functions in the options are added to the FSM first."
   [fsm options]
-  (let [fsm (with-functions fsm options)]
+  (let [fsm (with-options fsm options)]
     (or (when-let [validation (:validation options)]
           (seq ((-explainer validation) fsm)))
         (errors fsm))))
@@ -133,7 +138,7 @@
   "`true` if the FSM is valid. Uses the fast validator of the `:validation`
   option."
   [fsm options]
-  (let [fsm        (with-functions fsm options)
+  (let [fsm        (with-options fsm options)
         validation (:validation options)]
     (and (or (nil? validation)
              (boolean ((-validator validation) fsm)))

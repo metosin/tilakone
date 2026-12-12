@@ -40,18 +40,20 @@
     (is (thrown-match? ExceptionInfo
                        {:type   ::tk/invalid-fsm
                         :errors [{:type ::tk/duplicate-state}
-                                 {:type ::tk/unknown-state}]}
+                                 {:type ::tk/instance-in-fsm}]}
                        (tk/compile (get-in f/invalid ["several errors" :fsm])))))
 
   (testing "functions taking an uncompiled FSM validate it"
     (is (thrown-match? ExceptionInfo
                        {:type ::tk/invalid-fsm}
-                       (tk/apply-signal (get-in f/invalid ["unknown target state" :fsm]) :submit))))
+                       (tk/apply-signal (get-in f/invalid ["unknown target state" :fsm]) f/document-value :submit))))
 
-  (testing "a compiled FSM is not validated again when :state changes"
-    (let [machine (tk/compile (dissoc f/document :state :value))]
-      (is (match? {:state :submitted}
-                  (tk/apply-signal (merge machine {:state :draft, :value {:title "x"}}) :submit))))))
+  (testing "a compiled FSM is used for any value"
+    (let [fsm (tk/compile f/document)]
+      (is (match? {:state :submitted, :title "Report"}
+                  (tk/apply-signal fsm f/document-value :submit)))
+      (is (match? {:state :submitted, :title "Other"}
+                  (tk/apply-signal fsm {:state :draft, :title "Other"} :submit))))))
 
 
 (deftest explain-option-test
@@ -74,11 +76,11 @@
         validation (reify v/Validation
                      (-validator [_] (fn [fsm]
                                        (swap! calls update :validator inc)
-                                       (not= :bad (:value fsm))))
+                                       (not= :bad (:tag fsm))))
                      (-explainer [_] (fn [fsm]
                                        (swap! calls update :explainer inc)
-                                       (when (= :bad (:value fsm))
-                                         [{:type :my/bad-value, :message "bad value"}]))))]
+                                       (when (= :bad (:tag fsm))
+                                         [{:type :my/bad-tag, :message "bad tag"}]))))]
 
     (testing "validate and compile of a valid FSM use only the fast validator"
       (is (tk/validate f/document {:validation validation}))
@@ -89,10 +91,10 @@
       (reset! calls {:validator 0, :explainer 0})
       (is (thrown-match? ExceptionInfo
                          {:type   ::tk/invalid-fsm
-                          :errors [{:type :my/bad-value}]}
-                         (tk/compile (assoc f/document :value :bad) {:validation validation})))
+                          :errors [{:type :my/bad-tag}]}
+                         (tk/compile (assoc f/document :tag :bad) {:validation validation})))
       (is (= {:validator 1, :explainer 1} @calls)))
 
     (testing "explain uses the explainer"
-      (is (match? [{:type :my/bad-value}]
-                  (tk/explain (assoc f/document :value :bad) {:validation validation}))))))
+      (is (match? [{:type :my/bad-tag}]
+                  (tk/explain (assoc f/document :tag :bad) {:validation validation}))))))

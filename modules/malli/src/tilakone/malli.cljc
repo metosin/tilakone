@@ -11,31 +11,29 @@
 
 
 (def ^:private defaults
-  {:value  :any
-   :guard  :any
+  {:guard  :any
    :action :any
    :state  :any
    :signal :any})
 
 
 (defn fsm-schema
-  "Returns the Malli schema of an FSM. Options, each a Malli schema, default `:any`:
+  "Returns the Malli schema of a machine. Options, each a Malli schema, default
+  `:any`:
 
-  - `:value`  the application value (`:value`)
   - `:guard`  a guard (an item of `:guards`)
   - `:action` an action (an item of `:actions`)
-  - `:state`  a state name (`:name`, `:to` and the current `:state`)
+  - `:state`  a state name (`:name` and `:to`)
   - `:signal` a signal matcher (`:on`); `tilakone.core/_` is always allowed
 
   For example:
 
-      (fsm-schema {:value  [:map [:title :string]]
-                   :guard  [:enum :has-title? :is-reviewer?]
+      (fsm-schema {:guard  [:enum :has-title? :is-reviewer?]
                    :action [:enum :notify-reviewer]
                    :state  [:enum :draft :submitted :approved]})"
   ([] (fsm-schema {}))
   ([options]
-   (let [{:keys [value guard action state signal]} (merge defaults options)
+   (let [{:keys [guard action state signal]} (merge defaults options)
          guards-and-actions [:map
                              [:guards {:optional true} [:sequential guard]]
                              [:actions {:optional true} [:sequential action]]]
@@ -55,8 +53,9 @@
                              [:leave {:optional true} guards-and-actions]]]
      [:map
       [:states [:sequential state-schema]]
-      [:state {:optional true} state]
-      [:value {:optional true} value]
+      [:state-path {:optional true} :any]
+      [:get-state {:optional true} fn?]
+      [:set-state {:optional true} fn?]
       [:match? {:optional true} fn?]
       [:guard? {:optional true} fn?]
       [:action! {:optional true} fn?]])))
@@ -77,7 +76,7 @@
   Options:
   - `:schema` the FSM schema, e.g. from `fsm-schema`. Default: built with
     `fsm-schema` from the other options.
-  - the options of `fsm-schema` (`:value`, `:guard`, `:action`, `:state`,
+  - the options of `fsm-schema` (`:guard`, `:action`, `:state`,
     `:signal`). As Malli schemas are data, these can be stored together with
     the FSM definition, e.g. in a database:
 

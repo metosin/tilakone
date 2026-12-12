@@ -43,8 +43,7 @@
 
 (def strict
   "The document FSM's own data, described with fsm-schema."
-  (tks/fsm-schema {:value  {:title s/Str}
-                   :guard  (s/enum :has-title?)
+  (tks/fsm-schema {:guard  (s/enum :has-title?)
                    :action (s/enum :mark-submitted :notify)
                    :state  (s/enum :draft :submitted :approved)
                    :signal (s/enum :submit :approve :reject)}))
@@ -60,12 +59,10 @@
                               [:states 0 :transitions 0 :guards 0]]
                              ["unknown action" (assoc-in f/document [:states 1 :enter :actions] [:notfy])
                               [:states 1 :enter :actions 0]]
-                             ["wrong value" (assoc f/document :value {:title 42})
-                              [:value :title]]
                              ["unknown signal" (assoc-in f/document [:states 1 :transitions 0 :on] :aprove)
                               [:states 1 :transitions 0 :on]]
-                             ["unknown state name" (assoc f/document :state :drafted)
-                              [:state]]]]
+                             ["unknown state name" (assoc-in f/document [:states 1 :transitions 1 :to] :drafted)
+                              [:states 1 :transitions 1 :to]]]]
       (testing desc
         (is (nil? ((v/-explainer (tks/create)) fsm)))
         (is (match? [{:type          :tilakone.core/schema-error

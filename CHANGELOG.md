@@ -1,13 +1,19 @@
 # Unreleased  Breaking changes
 
-- **Breaking:** Plain keys instead of `:tilakone.core/*` keys, as in other Metosin libraries: `:states`, `:state`,
+- **Breaking:** The FSM is only the definition, and the current state is in your own data. `apply-signal`,
+  `apply-guards` and `transfers-to` take the FSM, the value and the signal: `(tk/apply-signal fsm document :submit)`
+  returns the document as updated by the actions, with the new state. The state is under `:state` by default; use the
+  `:state-path` option for another key or a path, or `:get-state` / `:set-state` functions. `tk/current-state` reads
+  it. A value whose current state isn't defined throws `:tilakone.core/unknown-state`. An FSM that still has `:state`
+  or `:value` is reported by `tk/explain` as `:tilakone.core/instance-in-fsm`.
+  ([#31](https://github.com/metosin/tilakone/issues/31))
+- **Breaking:** Plain keys instead of `:tilakone.core/*` keys, as in other Metosin libraries: `:states`,
   `:name`, `:desc`, `:transitions`, `:on`, `:to`, `:guards`, `:actions`, `:enter`, `:leave`, `:stay`, `:match?`,
   `:guard?`, `:action!`. The any-signal marker `_` is still `:tilakone.core/_`.
   ([#14](https://github.com/metosin/tilakone/issues/14))
-- **Breaking:** Application data lives under `:value`, separate from tilakone's own data, so it can't collide with it.
-  `guard?` and `action!` are called as `(fn [fsm value] ...)`: the FSM (without `:value`) has the `:signal` and the
-  `:guard` or `:action`, and the second argument is the value. Actions return the new value instead of the FSM.
-  ([#13](https://github.com/metosin/tilakone/issues/13))
+- **Breaking:** `guard?` and `action!` are called as `(fn [fsm value] ...)`: the FSM has the `:signal`, the name of
+  the current `:state`, and the `:guard` or `:action`, and the second argument is the value. Actions return the new
+  value instead of the FSM.
 - **Breaking:** The FSM data is no longer under the `:tilakone.core/process` key; it is at the top level. The "top
   level" was sometimes named `ctx`; it is now consistently named `fsm` everywhere.
 - **Breaking:** `match?` takes two arguments, the signal and the `:on` of the transition, and returns truthy if the
@@ -24,16 +30,15 @@
   rejected it). Guards still stop at the first rejecting one; use `apply-guards` to get the results of all guards.
   Adapted from the [cloudpermit fork](https://github.com/cloudpermit/tilakone).
 - `tk/compile` compiles an FSM for repeated use (an index of the states by name), like `m/validator` in malli. All
-  functions still accept uncompiled FSMs and compile them on each call, so compiling is only an optimization.
-  `apply-signal` returns a compiled FSM, so a `reduce` over signals compiles once. The compiled FSM is the same map,
-  and stays compiled when `:state` or `:value` change. ([#24](https://github.com/metosin/tilakone/issues/24))
+  functions still accept uncompiled FSMs and compile them on each call, so compiling is only an optimization. The
+  compiled FSM is the same map. ([#24](https://github.com/metosin/tilakone/issues/24))
 - `tk/explain` checks that the parts of an FSM fit together and returns the errors (`tk/validate` returns a boolean):
-  duplicate states, transitions to undefined states, an undefined current state. It checks only the data, so
+  duplicate states, transitions to undefined states. It checks only the data, so
   definitions without the functions (e.g. from a database) can be checked. `tk/compile`, and so every function given
   an uncompiled FSM, throws `:tilakone.core/invalid-fsm` with the `:errors` if the FSM is invalid.
   ([#18](https://github.com/metosin/tilakone/issues/18))
-- `tk/compile` takes options: `:guard?`, `:action!` and `:match?` are added to the FSM (handy for definitions stored
-  as data), and `:validation` checks the shape and your own data first, like reitit coercion: e.g.
+- `tk/compile` takes options: `:guard?`, `:action!`, `:match?` and the state location options are added to the FSM
+  (handy for definitions stored as data), and `:validation` checks the shape and your own data first, like reitit coercion: e.g.
   `(tilakone.malli/create)`, any `tilakone.validation/Validation` (a fast validator and an explainer), or a plain
   function returning errors. `tk/explain`, `tk/validate`, `apply-signal`, `apply-guards` and `transfers-to` take the
   same options as an optional last argument.
@@ -41,14 +46,17 @@
   `:tilakone.core/missing-action-fn` with the state, signal and guard or action. Before, it failed with a
   NullPointerException, or in ClojureScript the guard silently rejected the transition.
 - New module `metosin/tilakone.malli`: Malli schemas for the FSM shape. Both schema modules have `create`, returning a
-  validation for the `:validation` option, and `fsm-schema`. Their options describe your own data: the value, guards,
-  actions, state names and signals (`tilakone.core/_` is always allowed as a signal). Malli's are data, so they can be
+  validation for the `:validation` option, and `fsm-schema`. Their options describe your own data: guards, actions,
+  state names and signals (`tilakone.core/_` is always allowed as a signal). Malli's are data, so they can be
   stored with the definition.
 - **Breaking:** The Schema module only describes the shape: `validate-fsm` and `validate-states` are removed, use
-  `(tk/explain fsm {:validation (tilakone.schema/create)})` or the same options with `tk/compile`. `:transitions` and
-  the current `:state` are optional in the schema, and `:match?`, `:guard?` and `:action!` must be functions (a
+  `(tk/explain fsm {:validation (tilakone.schema/create)})` or the same options with `tk/compile`. `:transitions` is
+  optional in the schema, and `:match?`, `:guard?` and `:action!` must be functions (a
   keyword no longer passes).
 - Fixed: error messages in ClojureScript use `goog.string/format` ([#1](https://github.com/metosin/tilakone/pull/1)).
+- New example `examples/example/document_workflow.clj`: definitions and entities in a database, versioned definitions,
+  guards and actions with parameters, signals with data, and stored Malli schema options. The examples are run by
+  tests. ([#30](https://github.com/metosin/tilakone/issues/30))
 - Maintenance: CI on GitHub Actions (tests on Java 11–25, ClojureScript compile check, clj-kondo), tests use
   matcher-combinators, LICENSE file added.
 
