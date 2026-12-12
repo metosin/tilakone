@@ -24,18 +24,18 @@
 ;; customer's process may use, so a misspelled guard is caught when the
 ;; definition is checked.
 ;;
-;; The guard schema is an `:or` of tuples rather than `[:multi {:dispatch first}]`:
-;; `first` is a function, so it would need Malli's sci support to be stored as
-;; data.
+;; The guard schema dispatches on `first`, a function. Malli evaluates it with
+;; sci, so it can be stored as data too: add `org.babashka/sci` to your
+;; dependencies. Without sci, use e.g. an `:or` of tuples instead.
 ;;
 
 
 (def schema-options
   (pr-str
-    {:guard  [:or
-              [:tuple [:= :has-field] :keyword]
-              [:tuple [:= :has-role] [:enum :author :reviewer]]
-              [:tuple [:= :not-submitter]]]
+    {:guard  [:multi {:dispatch 'first}
+              [:has-field [:tuple [:= :has-field] :keyword]]
+              [:has-role [:tuple [:= :has-role] [:enum :author :reviewer]]]
+              [:not-submitter [:tuple [:= :not-submitter]]]]
      :action [:multi {:dispatch :type}
               [:record [:map [:type [:= :record]] [:key :keyword]]]
               [:notify [:map [:type [:= :notify]] [:to [:enum :reviewer :submitter]]]]
@@ -235,7 +235,7 @@
   (save-definition! :acme 2 (clojure.string/replace definition-v2 ":has-role" ":has-rol"))
   ;=> {:errors ({:type          :tilakone.core/schema-error
   ;              :message       "FSM does not match schema"
-  ;              :schema-errors {:states [nil {:transitions [{:guards [[["should be :has-field" "should be :has-role"]]]}
+  ;              :schema-errors {:states [nil {:transitions [{:guards [["invalid dispatch value"]]}
   ;                                                          ...]}]}})}
 
   ;; The fixed version is stored. New documents follow it, and the existing ones

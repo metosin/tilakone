@@ -110,7 +110,9 @@ one: the FSM definitions and the documents they control both live in a
 database, guards and actions are data with parameters, signals carry data (who
 did it, a comment), each document follows the definition version it was created
 with, and a new version is checked against its stored Malli schema before it's
-saved.
+saved. Its schema stores a function (`{:dispatch first}`), which Malli evaluates
+with [sci](https://github.com/babashka/sci), so it needs `org.babashka/sci` as a
+dependency.
 
 ## Compiling
 
