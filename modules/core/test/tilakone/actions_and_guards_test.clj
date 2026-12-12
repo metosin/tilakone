@@ -1,6 +1,6 @@
 (ns tilakone.actions-and-guards-test
-  (:require [clojure.test :refer :all]
-            [testit.core :refer :all]
+  (:require [clojure.test :refer [deftest is]]
+            [matcher-combinators.test]
             [tilakone.core :as tk :refer [_]]))
 
 
@@ -36,26 +36,25 @@
 
 (deftest actions-test
   (let [count-ab (assoc count-ab-process :trace [])]
-    (fact
-      (-> (reduce tk/apply-signal count-ab "xxababbax")
-          :trace)
-      => [[\x :action :start :start]
-          [\x :stay :start]
-          [\x :action :start :start]
-          [\x :stay :start]
-          [\a :leave :start]
-          [\a :action :start :found-a]
-          [\a :enter :found-a]
-          [\b :action :found-a :found-a :via-guard-1]
-          [\b :stay :found-a]
-          [\a :action :found-a :found-a]
-          [\a :stay :found-a]
-          [\b :action :found-a :found-a :via-guard-1]
-          [\b :stay :found-a]
-          [\b :action :found-a :found-a :via-guard-1]
-          [\b :stay :found-a]
-          [\a :action :found-a :found-a]
-          [\a :stay :found-a]
-          [\x :leave :found-a]
-          [\x :action :found-a :start :via-b-_]
-          [\x :enter :start]])))
+    (is (match? [[\x :action :start :start]
+                 [\x :stay :start]
+                 [\x :action :start :start]
+                 [\x :stay :start]
+                 [\a :leave :start]
+                 [\a :action :start :found-a]
+                 [\a :enter :found-a]
+                 [\b :action :found-a :found-a :via-guard-1]
+                 [\b :stay :found-a]
+                 [\a :action :found-a :found-a]
+                 [\a :stay :found-a]
+                 [\b :action :found-a :found-a :via-guard-1]
+                 [\b :stay :found-a]
+                 [\b :action :found-a :found-a :via-guard-1]
+                 [\b :stay :found-a]
+                 [\a :action :found-a :found-a]
+                 [\a :stay :found-a]
+                 [\x :leave :found-a]
+                 [\x :action :found-a :start :via-b-_]
+                 [\x :enter :start]]
+                (-> (reduce tk/apply-signal count-ab "xxababbax")
+                    :trace)))))

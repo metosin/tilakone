@@ -1,7 +1,8 @@
 (ns tilakone.core-test
-  (:require [clojure.test :refer :all]
-            [testit.core :refer :all]
-            [tilakone.core :as tk :refer [_]]))
+  (:require [clojure.test :refer [deftest is testing]]
+            [matcher-combinators.test]
+            [tilakone.core :as tk :refer [_]])
+  (:import (clojure.lang ExceptionInfo)))
 
 
 (def states [{::tk/name        :a
@@ -55,25 +56,22 @@
                  ::tk/action! (fn [{::tk/keys [signal action] :as fsm}]
                                 (update fsm :trace conj [signal action]))
                  :trace       []}]
-    (fact
-      (tk/apply-signal process \a)
-      => {::tk/state :a
-          :trace     [[\a :a->a]
-                      [\a :a]]})
+    (is (match? {::tk/state :a
+                 :trace     [[\a :a->a]
+                             [\a :a]]}
+                (tk/apply-signal process \a)))
 
-    (fact
-      (tk/apply-signal process \b)
-      => {::tk/state :b
-          :trace     [[\b :a->]
-                      [\b :a->b]
-                      [\b :->b]]})
+    (is (match? {::tk/state :b
+                 :trace     [[\b :a->]
+                             [\b :a->b]
+                             [\b :->b]]}
+                (tk/apply-signal process \b)))
 
-    (fact
-      (tk/apply-signal process \x)
-      => {::tk/state :c
-          :trace     [[\x :a->]
-                      [\x :a->c]
-                      [\x :->c]]}))
+    (is (match? {::tk/state :c
+                 :trace     [[\x :a->]
+                             [\x :a->c]
+                             [\x :->c]]}
+                (tk/apply-signal process \x))))
 
   (let [process {::tk/states  states
                  ::tk/state   :b
@@ -81,22 +79,22 @@
                  ::tk/action! (fn [{::tk/keys [signal action] :as fsm}]
                                 (update fsm :trace conj [signal action]))
                  :trace       []}]
-    (fact
-      (tk/apply-signal process \a)
-      => {::tk/state :a
-          :trace     [[\a :b->]
-                      [\a :b->a]
-                      [\a :->a]]})
+    (is (match? {::tk/state :a
+                 :trace     [[\a :b->]
+                             [\a :b->a]
+                             [\a :->a]]}
+                (tk/apply-signal process \a)))
 
-    (fact
-      (tk/apply-signal process \b)
-      => {::tk/state :b
-          :trace     [[\b :b->b]
-                      [\b :b]]})
+    (is (match? {::tk/state :b
+                 :trace     [[\b :b->b]
+                             [\b :b]]}
+                (tk/apply-signal process \b)))
 
-    (fact
-      (tk/apply-signal process \x)
-      =throws=> (throws-ex-info "missing transition from state [:b] with signal [\\x]"))))
+    (is (thrown-match? ExceptionInfo
+                       {::tk/error  ::tk/missing-transition
+                        ::tk/state  :b
+                        ::tk/signal \x}
+                       (tk/apply-signal process \x)))))
 
 
 (deftest apply-guards-test
@@ -105,38 +103,37 @@
                       ::tk/state  :a
                       ::tk/guard? (fn [{::tk/keys [guard]}]
                                     (allow guard))})]
-    (fact "don't allow anything, report all transitions with all guards returning `false`"
-      (tk/apply-guards (with-allow #{}) \a)
-      => [[{:tilakone.core/to :a} [{::tk/guard :a->a, ::tk/allow? false}
-                                   {::tk/guard :a,,,, ::tk/allow? false}]]
-          [{:tilakone.core/to :c} [{::tk/guard :a->,, ::tk/allow? false}
-                                   {::tk/guard :a->c, ::tk/allow? false}
-                                   {::tk/guard :->c,, ::tk/allow? false}]]])
+    (testing "don't allow anything, report all transitions with all guards returning `false`"
+      (is (match? [[{::tk/to :a} [{::tk/guard :a->a, ::tk/allow? false}
+                                  {::tk/guard :a,,,, ::tk/allow? false}]]
+                   [{::tk/to :c} [{::tk/guard :a->,, ::tk/allow? false}
+                                  {::tk/guard :a->c, ::tk/allow? false}
+                                  {::tk/guard :->c,, ::tk/allow? false}]]]
+                  (tk/apply-guards (with-allow #{}) \a))))
 
+    (testing "allow :a->a"
+      (is (match? [[{::tk/to :a} [{::tk/guard :a->a, ::tk/allow? true}
+                                  {::tk/guard :a,,,, ::tk/allow? false}]]
+                   [{::tk/to :c} [{::tk/guard :a->,, ::tk/allow? false}
+                                  {::tk/guard :a->c, ::tk/allow? false}
+                                  {::tk/guard :->c,, ::tk/allow? false}]]]
+                  (tk/apply-guards (with-allow #{:a->a}) \a))))
 
-    (fact "allow :a->a"
-      (tk/apply-guards (with-allow #{:a->a}) \a)
-      => [[{:tilakone.core/to :a} [{::tk/guard :a->a, ::tk/allow? true}
-                                   {::tk/guard :a,,,, ::tk/allow? false}]]
-          [{:tilakone.core/to :c} [{::tk/guard :a->,, ::tk/allow? false}
-                                   {::tk/guard :a->c, ::tk/allow? false}
-                                   {::tk/guard :->c,, ::tk/allow? false}]]])
+    (testing "allow :a->a and :a"
+      (is (match? [[{::tk/to :a} [{::tk/guard :a->a, ::tk/allow? true}
+                                  {::tk/guard :a,,,, ::tk/allow? true}]]
+                   [{::tk/to :c} [{::tk/guard :a->,, ::tk/allow? false}
+                                  {::tk/guard :a->c, ::tk/allow? false}
+                                  {::tk/guard :->c,, ::tk/allow? false}]]]
+                  (tk/apply-guards (with-allow #{:a->a :a}) \a))))
 
-    (fact "allow :a->a and :a"
-      (tk/apply-guards (with-allow #{:a->a :a}) \a)
-      => [[{:tilakone.core/to :a} [{::tk/guard :a->a, ::tk/allow? true}
-                                   {::tk/guard :a,,,, ::tk/allow? true}]]
-          [{:tilakone.core/to :c} [{::tk/guard :a->,, ::tk/allow? false}
-                                   {::tk/guard :a->c, ::tk/allow? false}
-                                   {::tk/guard :->c,, ::tk/allow? false}]]])
-
-    (fact "allow :a->a, :a, :a->, :a->c and :->c"
-      (tk/apply-guards (with-allow #{:a->a :a :a-> :a->c :->c}) \a)
-      => [[{:tilakone.core/to :a} [{::tk/guard :a->a, ::tk/allow? true}
-                                   {::tk/guard :a,,,, ::tk/allow? true}]]
-          [{:tilakone.core/to :c} [{::tk/guard :a->,, ::tk/allow? true}
-                                   {::tk/guard :a->c, ::tk/allow? true}
-                                   {::tk/guard :->c,, ::tk/allow? true}]]])))
+    (testing "allow :a->a, :a, :a->, :a->c and :->c"
+      (is (match? [[{::tk/to :a} [{::tk/guard :a->a, ::tk/allow? true}
+                                  {::tk/guard :a,,,, ::tk/allow? true}]]
+                   [{::tk/to :c} [{::tk/guard :a->,, ::tk/allow? true}
+                                  {::tk/guard :a->c, ::tk/allow? true}
+                                  {::tk/guard :->c,, ::tk/allow? true}]]]
+                  (tk/apply-guards (with-allow #{:a->a :a :a-> :a->c :->c}) \a))))))
 
 
 (deftest transfers-to-test
@@ -144,21 +141,17 @@
                      {::tk/states states
                       ::tk/state  :a
                       ::tk/guard? (fn [{::tk/keys [guard]}] (allow guard))})]
-    (fact "don't allow anything, can't transfer anywhere"
-      (tk/transfers-to (with-allow #{}) \a)
-      => nil)
+    (testing "don't allow anything, can't transfer anywhere"
+      (is (nil? (tk/transfers-to (with-allow #{}) \a))))
 
-    (fact "allow :a->a and :a"
-      (tk/transfers-to (with-allow #{:a->a :a}) \a)
-      => :a)
+    (testing "allow :a->a and :a"
+      (is (= :a (tk/transfers-to (with-allow #{:a->a :a}) \a))))
 
-    (fact "allow :a->, :a->c and :->c"
-      (tk/transfers-to (with-allow #{:a-> :a->c :->c}) \a)
-      => :c)
+    (testing "allow :a->, :a->c and :->c"
+      (is (= :c (tk/transfers-to (with-allow #{:a-> :a->c :->c}) \a))))
 
-    (fact "allow :a->a, :a, :a->, :a->c and :->c"
-      (tk/transfers-to (with-allow #{:a->a :a :a-> :a->c :->c}) \a)
-      => :a)))
+    (testing "allow :a->a, :a, :a->, :a->c and :->c"
+      (is (= :a (tk/transfers-to (with-allow #{:a->a :a :a-> :a->c :->c}) \a))))))
 
 
 (deftest state-in-guards-and-actions
@@ -189,12 +182,13 @@
                  ::tk/guard?  guard?
                  ::tk/action! action!}
         fsm'    (tk/apply-signal fsm :signal)]
-    (fact "FSM state is changed to :b"
-      fsm' => {::tk/state :b})
-    (fact "Trace shows guards and actions in the order they were executed, and the states they saw"
-      @trace => [[:leave-a? {:state :a}]
-                 [:transition? {:state :a}]
-                 [:enter-b? {:state :a}]
-                 [:leave-a! {:state :a}]
-                 [:transition! {:state :a}]
-                 [:enter-b! {:state :a}]])))
+    (testing "FSM state is changed to :b"
+      (is (match? {::tk/state :b} fsm')))
+    (testing "Trace shows guards and actions in the order they were executed, and the states they saw"
+      (is (match? [[:leave-a? {:state :a}]
+                   [:transition? {:state :a}]
+                   [:enter-b? {:state :a}]
+                   [:leave-a! {:state :a}]
+                   [:transition! {:state :a}]
+                   [:enter-b! {:state :a}]]
+                  @trace)))))
