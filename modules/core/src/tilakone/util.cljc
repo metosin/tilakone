@@ -1,7 +1,7 @@
 (ns tilakone.util
-    #?@(:cljs
-        [(:require [goog.string :as gstring]
-                   [goog.string.format])]))
+  #?@(:cljs
+      [(:require [goog.string :as gstring]
+                 [goog.string.format])]))
 
 
 ;;
@@ -16,6 +16,11 @@
         coll))
 
 
+(defn- fmt [& args]
+  #?(:clj  (apply format args)
+     :cljs (apply gstring/format args)))
+
+
 ;;
 ;; State:
 ;;
@@ -23,12 +28,12 @@
 
 (defn state [fsm state-name]
   (->> fsm
-       :tilakone.core/states
-       (find-first #(-> % :tilakone.core/name (= state-name)))))
+       :states
+       (find-first #(-> % :name (= state-name)))))
 
 
 (defn current-state [fsm]
-  (state fsm (-> fsm :tilakone.core/state)))
+  (state fsm (-> fsm :state)))
 
 
 ;;
@@ -36,45 +41,59 @@
 ;;
 
 (defn- get-transition-fns [fn-type fsm transition]
-  (let [from (-> fsm :tilakone.core/state)
-        to   (-> transition :tilakone.core/to (or from))]
+  (let [from (-> fsm :state)
+        to   (-> transition :to (or from))]
     (if (= from to)
       ; No state change:
       (concat (-> transition fn-type)
-              (-> fsm (state from) :tilakone.core/stay fn-type))
+              (-> fsm (state from) :stay fn-type))
       ; State change:
-      (concat (-> fsm (state from) :tilakone.core/leave fn-type)
+      (concat (-> fsm (state from) :leave fn-type)
               (-> transition fn-type)
-              (-> fsm (state to) :tilakone.core/enter fn-type)))))
+              (-> fsm (state to) :enter fn-type)))))
 
 
-(def ^:private get-transition-guards (partial get-transition-fns :tilakone.core/guards))
-(def ^:private get-transition-actions (partial get-transition-fns :tilakone.core/actions))
+(def ^:private get-transition-guards (partial get-transition-fns :guards))
+(def ^:private get-transition-actions (partial get-transition-fns :actions))
+
+
+;;
+;; Callbacks:
+;;
+
+
+(defn- callback-fsm
+  "The FSM given to the `guard?` and `action!` callbacks: the value is given to
+  them as a separate argument, so it's not in the FSM."
+  [fsm signal]
+  (-> fsm
+      (dissoc :value)
+      (assoc :signal signal)))
+
 
 ;;
 ;; Guards:
 ;;
 
 
-(defn- try-guard [fsm guard]
+(defn- try-guard [fsm value guard]
   (try
-    (let [guard?   (-> fsm :tilakone.core/guard?)
-          response (-> fsm
-                       (assoc :tilakone.core/guard guard)
-                       (guard?))]
-      {:tilakone.core/allow? (if response true false)
-       :tilakone.core/guard  guard
-       :tilakone.core/result response})
+    (let [guard?   (-> fsm :guard?)
+          response (guard? (assoc fsm :guard guard) value)]
+      {:allow? (if response true false)
+       :guard  guard
+       :result response})
     (catch #?(:clj clojure.lang.ExceptionInfo :cljs js/Error) e
-      {:tilakone.core/allow? false
-       :tilakone.core/guard  guard
-       :tilakone.core/result e})))
+      {:allow? false
+       :guard  guard
+       :result e})))
 
 
 (defn apply-guards [fsm signal transition]
-  (let [fsm (assoc fsm :tilakone.core/signal signal)]
+  (let [value (-> fsm :value)
+        fsm   (callback-fsm fsm signal)]
     (->> (get-transition-guards fsm transition)
-         (map #(try-guard fsm %))
+         (map #(try-guard fsm value %))
          (seq))))
 
 
@@ -88,11 +107,11 @@
 
 
 (defn get-transitions [fsm signal]
-  (let [match? (-> fsm :tilakone.core/match? (or default-match?))]
+  (let [match? (-> fsm :match? (or default-match?))]
     (->> fsm
          (current-state)
-         :tilakone.core/transitions
-         (filter (fn [{:tilakone.core/keys [on]}]
+         :transitions
+         (filter (fn [{:keys [on]}]
                    (or (= on :tilakone.core/_)
                        (match? signal on))))
          (seq))))
@@ -100,47 +119,41 @@
 
 (defn- check-transition
   "Runs the guards of the transition until one rejects it. Returns a map with
-  `:tilakone.core/allow?` and `:tilakone.core/transition`, plus
-  `:tilakone.core/rejected-by-guards` (the result of the guard that rejected the
-  transition) if it was not allowed."
+  `:allow?` and `:transition`, plus `:rejected-by-guards` (the result of the
+  guard that rejected the transition) if it was not allowed."
   [fsm signal transition]
-  (let [fsm      (assoc fsm :tilakone.core/signal signal)
+  (let [value    (-> fsm :value)
+        fsm      (callback-fsm fsm signal)
         rejected (some (fn [guard]
-                         (let [result (try-guard fsm guard)]
-                           (when-not (:tilakone.core/allow? result)
+                         (let [result (try-guard fsm value guard)]
+                           (when-not (:allow? result)
                              result)))
                        (get-transition-guards fsm transition))]
-    (cond-> {:tilakone.core/allow?     (nil? rejected)
-             :tilakone.core/transition transition}
-      rejected (assoc :tilakone.core/rejected-by-guards [rejected]))))
+    (cond-> {:allow?     (nil? rejected)
+             :transition transition}
+      rejected (assoc :rejected-by-guards [rejected]))))
 
 
 (defn- missing-transition! [fsm signal]
-  (throw (ex-info #?(:clj  (format "missing transition from state [%s] with signal [%s]"
-                                  (-> fsm (current-state) :tilakone.core/name)
-                                  (-> signal pr-str))
-                     :cljs (gstring/format "missing transition from state [%s] with signal [%s]"
-                                   (-> fsm (current-state) :tilakone.core/name)
-                                   (-> signal pr-str)))
-                  {:tilakone.core/type   :tilakone.core/error
-                   :tilakone.core/error  :tilakone.core/missing-transition
-                   :tilakone.core/state  (-> fsm (current-state) :tilakone.core/name)
-                   :tilakone.core/signal signal})))
+  (let [state-name (-> fsm (current-state) :name)]
+    (throw (ex-info (fmt "missing transition from state [%s] with signal [%s]"
+                         state-name
+                         (pr-str signal))
+                    {:type   :tilakone.core/missing-transition
+                     :state  state-name
+                     :signal signal}))))
 
 
 (defn- none-allowed! [fsm signal transition-checks]
-  (throw (ex-info #?(:clj  (format "transition from state [%s] with signal [%s] forbidden by guard(s)"
-                                  (-> fsm (current-state) :tilakone.core/name)
-                                  (-> signal pr-str))
-                     :cljs (gstring/format "transition from state [%s] with signal [%s] forbidden by guard(s)"
-                                   (-> fsm (current-state) :tilakone.core/name)
-                                   (-> signal pr-str)))
-                  {:tilakone.core/type   :tilakone.core/error
-                   :tilakone.core/error  :tilakone.core/rejected-by-guard
-                   :tilakone.core/state  (-> fsm (current-state) :tilakone.core/name)
-                   :tilakone.core/signal signal
-                   ; Every candidate transition, with the guards that rejected it:
-                   :tilakone.core/transitions transition-checks})))
+  (let [state-name (-> fsm (current-state) :name)]
+    (throw (ex-info (fmt "transition from state [%s] with signal [%s] forbidden by guard(s)"
+                         state-name
+                         (pr-str signal))
+                    {:type        :tilakone.core/rejected-by-guard
+                     :state       state-name
+                     :signal      signal
+                     ; Every candidate transition, with the guard that rejected it:
+                     :transitions transition-checks}))))
 
 
 (defn get-transition [fsm signal]
@@ -150,13 +163,13 @@
         ; transitions are not run:
         result      (reduce (fn [rejected transition]
                               (let [check (check-transition fsm signal transition)]
-                                (if (:tilakone.core/allow? check)
+                                (if (:allow? check)
                                   (reduced check)
                                   (conj rejected check))))
                             []
                             transitions)]
     (if (map? result)
-      (:tilakone.core/transition result)
+      (:transition result)
       (none-allowed! fsm signal result))))
 
 
@@ -165,11 +178,13 @@
 ;;
 
 
-(defn apply-actions [fsm signal transition]
-  (let [action-executor (-> fsm :tilakone.core/action!)]
-    (-> (reduce (fn [fsm action]
-                  (action-executor (assoc fsm :tilakone.core/action action)))
-                (assoc fsm :tilakone.core/signal signal)
-                (get-transition-actions fsm transition))
-        (dissoc :tilakone.core/signal)
-        (dissoc :tilakone.core/action))))
+(defn apply-actions
+  "Runs the actions of the transition and returns the new value."
+  [fsm signal transition]
+  (let [action! (-> fsm :action!)
+        value   (-> fsm :value)
+        fsm     (callback-fsm fsm signal)]
+    (reduce (fn [value action]
+              (action! (assoc fsm :action action) value))
+            value
+            (get-transition-actions fsm transition))))
