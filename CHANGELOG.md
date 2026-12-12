@@ -27,6 +27,14 @@
   functions still accept uncompiled FSMs and compile them on each call, so compiling is only an optimization.
   `apply-signal` returns a compiled FSM, so a `reduce` over signals compiles once. The compiled FSM is the same map,
   and stays compiled when `:state` or `:value` change. ([#24](https://github.com/metosin/tilakone/issues/24))
+- `tk/validate` checks that the parts of an FSM fit together and returns the errors: duplicate states, transitions to
+  undefined states, guards or actions without `:guard?` / `:action!`, an undefined current state. `tk/compile`, and so
+  every function given an uncompiled FSM, throws `:tilakone.core/invalid-fsm` with the `:errors` if the FSM is invalid.
+  ([#18](https://github.com/metosin/tilakone/issues/18))
+- New module `metosin/tilakone.malli`: Malli schemas for the FSM shape, and `validate-fsm`.
+- **Breaking:** The Schema module checks only the shape, and its `validate-fsm` then calls `tk/validate`.
+  `validate-states` is removed (use `tk/validate`). `:transitions` and the current `:state` are optional in the schema,
+  and `:match?`, `:guard?` and `:action!` must be functions (a keyword no longer passes).
 - Fixed: error messages in ClojureScript use `goog.string/format` ([#1](https://github.com/metosin/tilakone/pull/1)).
 - Maintenance: CI on GitHub Actions (tests on Java 11–25, ClojureScript compile check, clj-kondo), tests use
   matcher-combinators, LICENSE file added.

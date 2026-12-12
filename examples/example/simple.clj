@@ -7,14 +7,11 @@
 (def count-ab
   [{:name        :start
     :transitions [{:on \a, :to :found-a}
-                      {:on _}]}
+                  {:on _}]}
    {:name        :found-a
     :transitions [{:on \a}
-                      {:on \b, :to :start, :actions [:inc-val]}
-                      {:on _, :to :start}]}])
-
-(tks/validate-states count-ab)
-;=> [:name :start, ...
+                  {:on \b, :to :start, :actions [:inc-val]}
+                  {:on _, :to :start}]}])
 
 ; Non-serializable state:
 
@@ -26,8 +23,15 @@
                 :inc-val (inc value)))
    :value   0})
 
+; Check the shape (tilakone.schema) and that the parts fit together (tk/validate):
+
 (tks/validate-fsm count-ab-process)
 ;=> {:states ...
+
+(tk/validate (assoc-in count-ab-process [:states 1 :transitions 1 :to] :unknown))
+;=> ({:type    :tilakone.core/unknown-target-state
+;     :message "state [:found-a] has transition [on \\b] to unknown state [:unknown]"
+;     ...})
 
 ; Try to send some signals:
 

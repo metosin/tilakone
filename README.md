@@ -43,8 +43,12 @@ Optionally, the modules can be required separately:
 
 ```clj
 [metosin/tilakone.core "1.0.0-SNAPSHOT"]
-[metosin/tilakone.schema "1.0.0-SNAPSHOT"]
+[metosin/tilakone.schema "1.0.0-SNAPSHOT"]  ; Prismatic Schema for the FSM shape
+[metosin/tilakone.malli "1.0.0-SNAPSHOT"]   ; Malli schemas for the FSM shape
 ```
+
+`metosin/tilakone` bundles the core and the Schema module; the Malli module is
+added separately.
 
 ## Intro
 
@@ -112,6 +116,32 @@ many queries on the same machine, compile it once with `tk/compile`:
 The compiled FSM is the same map, so it prints, compares and stores like the
 uncompiled one. It stays compiled when `:state` or `:value` change, and
 `apply-signal` returns a compiled FSM.
+
+## Validation
+
+`tk/validate` checks that the parts of an FSM fit together, and returns a seq
+of errors (or `nil`): duplicate state names, transitions to undefined states,
+guards or actions without a `:guard?` or `:action!` function, and an undefined
+current state.
+
+```clj
+(tk/validate {:states [{:name :a, :transitions [{:on :x, :to :b}]}]})
+;=> ({:type       :tilakone.core/unknown-target-state
+;     :message    "state [:a] has transition [on :x] to unknown state [:b]"
+;     :state      :a
+;     :to         :b
+;     :transition {:on :x, :to :b}})
+```
+
+`tk/compile`, and so every function given an uncompiled FSM, throws an
+`ex-info` with `:type` `:tilakone.core/invalid-fsm` and the `:errors` if the
+FSM is invalid. This is useful when state machines are data from a database or
+a user.
+
+The shape of the data (which keys, which types) can be checked with the
+optional schema modules: `tilakone.schema/validate-fsm` (Prismatic Schema) or
+`tilakone.malli/validate-fsm` (Malli). Both check the shape first, then call
+`tk/validate`. The core doesn't depend on either.
 
 ## Guards and actions
 
