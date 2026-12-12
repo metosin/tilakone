@@ -46,10 +46,20 @@
 - Running a guard without `:guard?` or an action without `:action!` throws `:tilakone.core/missing-guard-fn` /
   `:tilakone.core/missing-action-fn` with the state, signal and guard or action. Before, it failed with a
   NullPointerException, or in ClojureScript the guard silently rejected the transition.
-- New module `metosin/tilakone.malli`: Malli schemas for the FSM shape. Both schema modules have `create`, returning a
-  validation for the `:validation` option, and `fsm-schema`. Their options describe your own data: guards, actions,
-  state names and signals (`tilakone.core/_` is always allowed as a signal). Malli's are data, so they can be
-  stored with the definition.
+- New module `metosin/tilakone.malli`: Malli schemas for FSMs. Both schema modules have `create`, returning a
+  validation for the `:validation` option, and `fsm-schema`.
+- An FSM can describe its own data with schemas: `:guard-schema` and `:action-schema` are checked with the FSM,
+  `:signal-schema` and `:value-schema` (also per state, merged on top of the FSM's) at runtime by an FSM compiled with
+  the `:validation`: `:tilakone.core/invalid-signal`, `:tilakone.core/invalid-value`. Malli's are data, so they're
+  stored with the definition. `tilakone.malli/value-schema` returns the value schema, a `:multi` on the value's state.
+  ([#34](https://github.com/metosin/tilakone/issues/34), [#35](https://github.com/metosin/tilakone/issues/35))
+- `tk/transition` returns what happened: `{:value :signal :from :to :transition}`.
+  ([#20](https://github.com/metosin/tilakone/issues/20))
+- `tk/transitions` and `tk/allowed-signals`. ([#19](https://github.com/metosin/tilakone/issues/19))
+- `tk/assoc-state`, `tk/update-state`, `tk/remove-states` and `tk/merge-states` build variants of a definition.
+  ([#8](https://github.com/metosin/tilakone/issues/8))
+- Fixed: `transfers-to` returned `nil` for an allowed transition without `:to` (staying in the state).
+- New example `examples/example/order_fulfillment.clj`: per-customer variants, signals from other systems.
 - **Breaking:** The Schema module only describes the shape: `validate-fsm` and `validate-states` are removed, use
   `(tk/explain fsm {:validation (tilakone.schema/create)})` or the same options with `tk/compile`. `:transitions` is
   optional in the schema, and `:match?`, `:guard?` and `:action!` must be functions (a
@@ -59,7 +69,7 @@
   `graph` module (dorothy, Swing) is removed. ([#21](https://github.com/metosin/tilakone/issues/21))
 - Fixed: error messages in ClojureScript use `goog.string/format` ([#1](https://github.com/metosin/tilakone/pull/1)).
 - New example `examples/example/document_workflow.clj`: definitions and entities in a database, versioned definitions,
-  guards and actions with parameters, signals with data, and stored Malli schema options. The examples are run by
+  guards and actions with parameters, signals with data, and schemas stored in the definition. The examples are run by
   tests. ([#30](https://github.com/metosin/tilakone/issues/30))
 - Maintenance: CI on GitHub Actions (tests on Java 11–25, ClojureScript compile check, clj-kondo), tests use
   matcher-combinators, LICENSE file added.

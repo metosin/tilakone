@@ -104,16 +104,19 @@ the document the process is about:
   matching transition, or whose transitions the guards reject, throws an
   `ex-info`.
 
-More examples are in [examples/](examples/example).
-[document_workflow.clj](examples/example/document_workflow.clj) is a realistic
-one: the FSM definitions and the documents they control both live in a
-database, guards and actions are data with parameters, signals carry data (who
-did it, a comment), each document follows the definition version it was created
-with, a new version is checked against its stored Malli schema before it's
-saved, and each state can require fields of the documents in it, with a schema
-stored in the definition. Its schema stores a function (`{:dispatch first}`), which Malli evaluates
-with [sci](https://github.com/babashka/sci), so it needs `org.babashka/sci` as a
-dependency.
+More examples are in [examples/](examples/example):
+
+- [document_workflow.clj](examples/example/document_workflow.clj): the FSM
+  definitions and the documents they control both live in a database. Each
+  definition describes its own guards, actions, signals and documents with
+  Malli schemas, and the compiled FSM checks them. Guards and actions are data
+  with parameters, signals carry data (who did it, a comment), each document
+  follows the definition version it was created with and keeps a history, and
+  a user is offered only the actions allowed for them. Its guard schema stores
+  a function (`{:dispatch first}`), so it needs `org.babashka/sci`.
+- [order_fulfillment.clj](examples/example/order_fulfillment.clj): a sales
+  order process with variants per customer, built from a default process, and
+  signals from other systems (payment, warehouse, carrier).
 
 ## Compiling
 
@@ -184,30 +187,42 @@ when the FSM is invalid:
                         :validation validation})
 ```
 
-By default the schemas accept any guards, actions, state names and signals, as
-those are your data. Describe them with the options of `create`, e.g. to catch
-a misspelled guard in a stored definition:
+### The FSM describes its own data
+
+Guards, actions, signals and values are your data. An FSM can describe them
+with schemas, as part of the definition:
 
 ```clj
-(def validation
-  (tkm/create {:guard  [:enum :has-title?]
-               :action [:enum :mark-submitted :notify-reviewer]
-               :signal [:enum :submit :approve :reject]}))
-
-(tk/explain definition {:validation validation})
-;=> ({:type          :tilakone.core/schema-error
-;     :message       "FSM does not match schema"
-;     :schema-errors {:states [{:transitions [{:guards [["should be :has-title?"]]}]}]}
-;     ...})
+{:guard-schema  [:enum :has-title?]
+ :action-schema [:enum :mark-submitted :notify-reviewer]
+ :signal-schema [:map [:type [:enum :submit :approve :reject]] [:by :string]]
+ :value-schema  [:map [:title :string]]
+ :states        [{:name :draft, ...}
+                 {:name         :in-review
+                  :value-schema [:map [:amount pos-int?]]   ; on top of the FSM's :value-schema
+                  ...}]}
 ```
 
-As Malli schemas are data, these options can be stored together with the
-definition, e.g. per customer in a database, and given to `create` when
-loading it. `tkm/fsm-schema` returns the whole FSM schema built from the same
-options, and `(tkm/create {:schema ...})` takes a ready-made one.
+- `:guard-schema` and `:action-schema` are checked with the FSM, e.g. to catch
+  a misspelled guard in a stored definition.
+- `:signal-schema` and `:value-schema` are checked at runtime by an FSM
+  compiled with the `:validation`: a signal that doesn't match throws
+  `:tilakone.core/invalid-signal` (and isn't allowed by `transfers-to`), and
+  `apply-signal` never returns a value that doesn't match its new state's
+  schema: it throws `:tilakone.core/invalid-value`. A state's own
+  `:value-schema` is merged on top of the FSM's: what a value must have in
+  that state. `tkm/value-schema` returns the whole value schema, a `:multi`
+  on the value's state.
 
-`tilakone.schema/create` takes the same options as Prismatic schemas, which are
-code, so they can't be stored as data.
+As Malli schemas are data, they're stored with the definition, e.g. per
+customer in a database. `create` takes defaults for them, e.g.
+`(tkm/create {:value-schema Document})` for a base schema in code. In stored
+schemas, Malli predicates are symbols (`'pos-int?`), and a function like
+`{:dispatch first}` needs [sci](https://github.com/babashka/sci) on the
+classpath.
+
+`tilakone.schema/create` does the same with Prismatic schemas, which are code,
+so such definitions can't be stored as data.
 
 For a one-off check, `:validation` can also be a plain function of the FSM
 that returns a seq of errors (maps with `:type` and `:message`) or `nil`.
@@ -236,6 +251,24 @@ Transitions, and the `:enter`, `:leave` and `:stay` of a state, can have
 If no transition matches the signal, or guards reject every matching
 transition, `apply-signal` throws an `ex-info` with `:type`
 `:tilakone.core/missing-transition` or `:tilakone.core/rejected-by-guard`.
+
+## Transitions, queries and variants
+
+- `tk/transition` applies a signal like `apply-signal`, and returns what
+  happened: `{:value … :signal … :from … :to … :transition …}`, e.g. to record
+  it in the value's history.
+- `tk/transitions` returns the transitions of the value's current state.
+- `tk/allowed-signals` returns the given signals that would be allowed now,
+  e.g. to decide which buttons to show a user:
+  `(tk/allowed-signals fsm doc [{:type :approve, :by user} {:type :reject, :by user}])`.
+- `tk/assoc-state`, `tk/update-state`, `tk/remove-states` and
+  `tk/merge-states` build variants of a definition, e.g. a customer's version
+  of a default process. States stay in order, and a variant is checked like
+  any FSM when it's compiled.
+
+[order_fulfillment.clj](examples/example/order_fulfillment.clj) builds
+per-customer variants of a sales order process, with signals from other
+systems (payment, warehouse, carrier).
 
 ## Diagrams
 
