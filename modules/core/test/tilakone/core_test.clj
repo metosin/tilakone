@@ -141,42 +141,69 @@
       (is (= :a (tk/transfers-to (with-allow #{:a->a :a :a-> :a->c :->c}) {:state :a} \a))))))
 
 (deftest state-in-guards-and-actions
-  (let [trace   (atom [])
-        guard?  (fn [{:keys [guard state from-state to-state]} _value]
-                  (swap! trace conj [guard {:state      state
-                                            :from-state from-state
-                                            :to-state   to-state}])
-                  true)
-        action! (fn [{:keys [action state from-state to-state]} value]
-                  (swap! trace conj [action {:state      state
-                                             :from-state from-state
-                                             :to-state   to-state}])
-                  value)
-        states  [{:name        :a
-                  :leave       {:guards  [:leave-a?]
-                                :actions [:leave-a!]}
-                  :transitions [{:on      :signal
-                                 :to      :b
-                                 :guards  [:transition?]
-                                 :actions [:transition!]}]}
+  (let [trace      (atom [])
+        transition {:name    :a->b
+                    :on      :signal
+                    :to      :b
+                    :guards  [:transition?]
+                    :actions [:transition!]}
+        seen       (fn [{:keys [state to-state transition]}]
+                     {:state      state
+                      :to-state   to-state
+                      :transition (:name transition)})
+        guard?     (fn [{:keys [guard] :as fsm} _value]
+                     (swap! trace conj [guard (seen fsm)])
+                     true)
+        action!    (fn [{:keys [action] :as fsm} value]
+                     (swap! trace conj [action (seen fsm)])
+                     value)
+        states     [{:name        :a
+                     :leave       {:guards  [:leave-a?]
+                                   :actions [:leave-a!]}
+                     :transitions [transition
+                                   {:name    :a->a
+                                    :on      :stay
+                                    :guards  [:stay?]
+                                    :actions [:stay!]}]
+                     :stay        {:guards  [:stay-a?]
+                                   :actions [:stay-a!]}}
 
-                 {:name  :b
-                  :enter {:guards  [:enter-b?]
-                          :actions [:enter-b!]}}]
-        fsm     {:states  states
-                 :guard?  guard?
-                 :action! action!}
-        value'  (tk/apply-signal fsm {:state :a} :signal)]
+                    {:name  :b
+                     :enter {:guards  [:enter-b?]
+                             :actions [:enter-b!]}}]
+        fsm        {:states  states
+                    :guard?  guard?
+                    :action! action!}]
+
     (testing "the state is changed to :b"
-      (is (= {:state :b} value')))
-    (testing "Trace shows guards and actions in the order they were executed, and the states they saw"
-      (is (match? [[:leave-a? {:state :a}]
-                   [:transition? {:state :a}]
-                   [:enter-b? {:state :a}]
-                   [:leave-a! {:state :a}]
-                   [:transition! {:state :a}]
-                   [:enter-b! {:state :a}]]
-                  @trace)))))
+      (is (= {:state :b} (tk/apply-signal fsm {:state :a} :signal))))
+
+    (testing "guards and actions run in order, and see the current state, the target state and the transition"
+      (let [a->b {:state :a, :to-state :b, :transition :a->b}]
+        (is (= [[:leave-a? a->b]
+                [:transition? a->b]
+                [:enter-b? a->b]
+                [:leave-a! a->b]
+                [:transition! a->b]
+                [:enter-b! a->b]]
+               @trace))))
+
+    (testing "a transition that stays in the state has the current state as :to-state"
+      (reset! trace [])
+      (tk/apply-signal fsm {:state :a} :stay)
+      (let [a->a {:state :a, :to-state :a, :transition :a->a}]
+        (is (= [[:stay? a->a]
+                [:stay-a? a->a]
+                [:stay! a->a]
+                [:stay-a! a->a]]
+               @trace))))
+
+    (testing "the transition is the whole transition map"
+      (let [seen-transition (atom nil)]
+        (tk/apply-signal (assoc fsm :guard? (fn [fsm _] (reset! seen-transition (:transition fsm)) true))
+                         {:state :a}
+                         :signal)
+        (is (= transition @seen-transition))))))
 
 (deftest value-test
   (let [fsm {:states  [{:name        :draft
