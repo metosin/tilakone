@@ -52,7 +52,7 @@
   (let [process {::tk/states  states
                  ::tk/state   :a
                  ::tk/guard?  (constantly true)
-                 ::tk/action! (fn [fsm signal action]
+                 ::tk/action! (fn [{::tk/keys [signal action] :as fsm}]
                                 (update fsm :trace conj [signal action]))
                  :trace       []}]
     (fact
@@ -78,7 +78,7 @@
   (let [process {::tk/states  states
                  ::tk/state   :b
                  ::tk/guard?  (constantly true)
-                 ::tk/action! (fn [fsm signal action]
+                 ::tk/action! (fn [{::tk/keys [signal action] :as fsm}]
                                 (update fsm :trace conj [signal action]))
                  :trace       []}]
     (fact
@@ -103,40 +103,47 @@
   (let [with-allow (fn [allow]
                      {::tk/states states
                       ::tk/state  :a
-                      ::tk/guard? (fn [_ _ guard] (allow guard))})]
+                      ::tk/guard? (fn [{::tk/keys [guard]}]
+                                    (allow guard))})]
     (fact "don't allow anything, report all transitions with all guards returning `false`"
       (tk/apply-guards (with-allow #{}) \a)
-      => [[{:tilakone.core/to :a} [{::tk/guard :a->a, ::tk/result falsey}
-                                   {::tk/guard :a, ::tk/result falsey}]]
-          [{:tilakone.core/to :c} [{::tk/guard :a->, ::tk/result falsey}
-                                   {::tk/guard :a->c, ::tk/result falsey}
-                                   {::tk/guard :->c, ::tk/result falsey}]]])
+      => [[{:tilakone.core/to :a} [{::tk/guard :a->a, ::tk/allow? false}
+                                   {::tk/guard :a,,,, ::tk/allow? false}]]
+          [{:tilakone.core/to :c} [{::tk/guard :a->,, ::tk/allow? false}
+                                   {::tk/guard :a->c, ::tk/allow? false}
+                                   {::tk/guard :->c,, ::tk/allow? false}]]])
+
 
     (fact "allow :a->a"
       (tk/apply-guards (with-allow #{:a->a}) \a)
-      => [[{:tilakone.core/to :a} [{::tk/guard :a, ::tk/result falsey}]]
-          [{:tilakone.core/to :c} [{::tk/guard :a->, ::tk/result falsey}
-                                   {::tk/guard :a->c, ::tk/result falsey}
-                                   {::tk/guard :->c, ::tk/result falsey}]]])
+      => [[{:tilakone.core/to :a} [{::tk/guard :a->a, ::tk/allow? true}
+                                   {::tk/guard :a,,,, ::tk/allow? false}]]
+          [{:tilakone.core/to :c} [{::tk/guard :a->,, ::tk/allow? false}
+                                   {::tk/guard :a->c, ::tk/allow? false}
+                                   {::tk/guard :->c,, ::tk/allow? false}]]])
 
     (fact "allow :a->a and :a"
       (tk/apply-guards (with-allow #{:a->a :a}) \a)
-      => [[{:tilakone.core/to :a} nil]
-          [{:tilakone.core/to :c} [{::tk/guard :a->, ::tk/result falsey}
-                                   {::tk/guard :a->c, ::tk/result falsey}
-                                   {::tk/guard :->c, ::tk/result falsey}]]])
+      => [[{:tilakone.core/to :a} [{::tk/guard :a->a, ::tk/allow? true}
+                                   {::tk/guard :a,,,, ::tk/allow? true}]]
+          [{:tilakone.core/to :c} [{::tk/guard :a->,, ::tk/allow? false}
+                                   {::tk/guard :a->c, ::tk/allow? false}
+                                   {::tk/guard :->c,, ::tk/allow? false}]]])
 
     (fact "allow :a->a, :a, :a->, :a->c and :->c"
       (tk/apply-guards (with-allow #{:a->a :a :a-> :a->c :->c}) \a)
-      => [[{:tilakone.core/to :a} nil]
-          [{:tilakone.core/to :c} nil]])))
+      => [[{:tilakone.core/to :a} [{::tk/guard :a->a, ::tk/allow? true}
+                                   {::tk/guard :a,,,, ::tk/allow? true}]]
+          [{:tilakone.core/to :c} [{::tk/guard :a->,, ::tk/allow? true}
+                                   {::tk/guard :a->c, ::tk/allow? true}
+                                   {::tk/guard :->c,, ::tk/allow? true}]]])))
 
 
 (deftest transfers-to-test
   (let [with-allow (fn [allow]
                      {::tk/states states
                       ::tk/state  :a
-                      ::tk/guard? (fn [_ _ guard] (allow guard))})]
+                      ::tk/guard? (fn [{::tk/keys [guard]}] (allow guard))})]
     (fact "don't allow anything, can't transfer anywhere"
       (tk/transfers-to (with-allow #{}) \a)
       => nil)
@@ -152,3 +159,42 @@
     (fact "allow :a->a, :a, :a->, :a->c and :->c"
       (tk/transfers-to (with-allow #{:a->a :a :a-> :a->c :->c}) \a)
       => :a)))
+
+
+(deftest state-in-guards-and-actions
+  (let [trace   (atom [])
+        guard?  (fn [{::tk/keys [guard state from-state to-state]}]
+                  (swap! trace conj [guard {:state      state
+                                            :from-state from-state
+                                            :to-state   to-state}])
+                  true)
+        action! (fn [{::tk/keys [action state from-state to-state] :as fsm}]
+                  (swap! trace conj [action {:state      state
+                                             :from-state from-state
+                                             :to-state   to-state}])
+                  fsm)
+        states  [{::tk/name        :a
+                  ::tk/leave       {::tk/guards  [:leave-a?]
+                                    ::tk/actions [:leave-a!]}
+                  ::tk/transitions [{::tk/on      :signal
+                                     ::tk/to      :b
+                                     ::tk/guards  [:transition?]
+                                     ::tk/actions [:transition!]}]}
+
+                 {::tk/name  :b
+                  ::tk/enter {::tk/guards  [:enter-b?]
+                              ::tk/actions [:enter-b!]}}]
+        fsm     {::tk/states  states
+                 ::tk/state   :a
+                 ::tk/guard?  guard?
+                 ::tk/action! action!}
+        fsm'    (tk/apply-signal fsm :signal)]
+    (fact "FSM state is changed to :b"
+      fsm' => {::tk/state :b})
+    (fact "Trace shows guards and actions in the order they were executed, and the states they saw"
+      @trace => [[:leave-a? {:state :a}]
+                 [:transition? {:state :a}]
+                 [:enter-b? {:state :a}]
+                 [:leave-a! {:state :a}]
+                 [:transition! {:state :a}]
+                 [:enter-b! {:state :a}]])))
