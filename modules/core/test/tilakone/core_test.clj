@@ -99,10 +99,11 @@
 
 (deftest apply-guards-test
   (let [with-allow (fn [allow]
-                     {:states states
-                      :state  :a
-                      :guard? (fn [{:keys [guard]} _value]
-                                    (allow guard))})]
+                     {:states  states
+                      :state   :a
+                      :guard?  (fn [{:keys [guard]} _value]
+                                 (allow guard))
+                      :action! (fn [_ value] value)})]
     (testing "don't allow anything, report all transitions with all guards returning `false`"
       (is (match? [[{:to :a} [{:guard :a->a, :allow? false}
                                   {:guard :a,,,, :allow? false}]]
@@ -138,9 +139,10 @@
 
 (deftest transfers-to-test
   (let [with-allow (fn [allow]
-                     {:states states
-                      :state  :a
-                      :guard? (fn [{:keys [guard]} _value] (allow guard))})]
+                     {:states  states
+                      :state   :a
+                      :guard?  (fn [{:keys [guard]} _value] (allow guard))
+                      :action! (fn [_ value] value)})]
     (testing "don't allow anything, can't transfer anywhere"
       (is (nil? (tk/transfers-to (with-allow #{}) \a))))
 

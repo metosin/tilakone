@@ -1,11 +1,30 @@
 (ns tilakone.core
   (:refer-clojure :exclude [compile])
-  (:require [tilakone.util :as u]))
+  (:require [tilakone.util :as u]
+            [tilakone.validation :as v]))
 
 
 (def _
   "Special value to denote that the transition matches any signal"
   ::_)
+
+
+(defn validate
+  "Checks that the parts of the FSM fit together. Returns a seq of errors, or
+  `nil` if there are none. Each error is a map with `:type`, `:message` and data
+  about where the error is. Checks:
+
+  - `:states` is a vector of maps, each with a `:name`
+  - no two states have the same name (`:tilakone.core/duplicate-state`)
+  - every transition's `:to` is a defined state (`:tilakone.core/unknown-target-state`)
+  - guards are used only with a `:guard?` function, actions only with an
+    `:action!` function (`:tilakone.core/missing-guard-fn`, `:tilakone.core/missing-action-fn`)
+  - the current `:state`, if given, is a defined state (`:tilakone.core/unknown-state`)
+
+  The shape of the data (keys and types) can be checked with the optional
+  tilakone.schema or tilakone.malli modules."
+  [fsm]
+  (v/errors fsm))
 
 
 (defn compile
@@ -22,9 +41,16 @@
   The compiled data stays valid while `:states` is the same: changing `:state`,
   `:value` or the callbacks keeps the FSM compiled, `merge` keeps the metadata of
   its first argument, and replacing `:states` makes the FSM compile again on the
-  next call."
+  next call.
+
+  Compiling validates the FSM (see `validate`) and throws an `ex-info` with
+  `:type` `:tilakone.core/invalid-fsm` and the `:errors` if it's invalid. As
+  uncompiled FSMs are compiled on each call, they are also validated on each
+  call."
   [fsm]
-  (u/compile-fsm fsm))
+  (if (u/compiled? fsm)
+    fsm
+    (-> fsm (v/validate!) (u/compile-fsm))))
 
 
 (defn apply-signal

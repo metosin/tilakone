@@ -61,12 +61,12 @@
 
 
 (deftest state-lookup-test
-  (testing "with duplicate state names, the first one wins, compiled or not"
+  (testing "with duplicate state names, the lookup finds the first one (tk/compile rejects them)"
     (let [fsm {:states [{:name :a, :desc "first"}
                         {:name :a, :desc "second"}]
                :state  :a}]
       (is (= "first" (:desc (u/state fsm :a))))
-      (is (= "first" (:desc (u/state (tk/compile fsm) :a))))))
+      (is (= "first" (:desc (u/state (u/compile-fsm fsm) :a))))))
 
   (testing "unknown state"
     (is (nil? (u/state (tk/compile count-ab) :unknown)))))
