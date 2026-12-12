@@ -13,15 +13,13 @@
                   {:on \b, :to :start, :actions [:inc-val]}
                   {:on _, :to :start}]}])
 
-; Non-serializable state:
+; The FSM with the function to execute actions, not serializable:
 
 (def count-ab-process
   {:states  count-ab
-   :state   :start
    :action! (fn [{:keys [action]} value]
               (case action
-                :inc-val (inc value)))
-   :value   0})
+                :inc-val (update value :count inc)))})
 
 ; Check the shape (tilakone.schema) and that the parts fit together:
 
@@ -33,25 +31,12 @@
 ;     :message "state [:found-a] has transition [on \\b] to unknown state [:unknown]"
 ;     ...})
 
-; Try to send some signals:
+; Try to send some signals. The value is our own data, with the current state:
 
-(-> count-ab-process
-    (tk/apply-signal \a))
-;=> {:state :found-a
-;    :value 0
-;    ...
+(tk/apply-signal count-ab-process {:state :start, :count 0} \a)
+;=> {:state :found-a, :count 0}
 
-(-> count-ab-process
-    (tk/apply-signal \a)
-    (tk/apply-signal \b))
-;=> {:state :start
-;    :value 1
-;    ...
-
-(reduce tk/apply-signal
-        count-ab-process
+(reduce #(tk/apply-signal count-ab-process %1 %2)
+        {:state :start, :count 0}
         "abaaabc")
-;=> {:state :start
-;    :value 2
-;    ...
-
+;=> {:state :start, :count 2}

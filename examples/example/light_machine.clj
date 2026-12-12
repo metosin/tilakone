@@ -37,10 +37,9 @@
                             :to "red"}]}
             {:name        "red"
              :transitions [{:on "TIMER"
-                            :to "green"}]}]
-   :state  "green"})
+                            :to "green"}]}]})
 
 (->> (repeat 5 "TIMER")
-     (reduce tk/apply-signal light-machine)
+     (reduce #(tk/apply-signal light-machine %1 %2) {:state "green"})
      :state)
 ;=> "red"

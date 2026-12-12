@@ -12,19 +12,21 @@
                   {:on \b, :to :start, :actions [:inc-val]}
                   {:on _, :to :start}]}])
 
-; FSM has states, a function to execute actions, and current state and value:
+; The FSM has the states and a function to execute actions:
 
 (def count-ab
-  {:states  count-ab-states
-   :action! (fn [{:keys [action]} value]
-              (case action
-                :inc-val (inc value)))
-   :state   :start
-   :value   0})
+  (tk/compile {:states  count-ab-states
+               :action! (fn [{:keys [action]} value]
+                          (case action
+                            :inc-val (update value :count inc)))}))
+
+; The value is our own data, with the current state:
+
+(def start {:state :start, :count 0})
 
 ; Lets apply same inputs to our FSM:
 
 (->> ["abaaabc" "aaacb" "bbbcab"]
-     (map (partial reduce tk/apply-signal count-ab))
-     (map :value))
+     (map (partial reduce #(tk/apply-signal count-ab %1 %2) start))
+     (map :count))
 ;=> (2 0 1)
