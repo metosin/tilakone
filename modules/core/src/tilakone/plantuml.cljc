@@ -3,12 +3,10 @@
   (:require [clojure.string :as str]
             [tilakone.diagram :as d]))
 
-
 (defn- text [s]
   ; PlantUML has no escape for double quotes in state names, and a new line
   ; ends a declaration:
   (str/escape (str s) {\" "'", \newline " "}))
-
 
 (defn transform
   "Returns the FSM as a PlantUML state diagram (`@startuml` ... `@enduml`).

@@ -5,7 +5,6 @@
   (:require [clojure.string :as str]
             [tilakone.core :as tk]))
 
-
 (defn label
   "A readable label for a state name, signal, guard or action: keywords without
   the leading colon, strings as they are, `tilakone.core/_` as `*`, anything
@@ -17,10 +16,8 @@
     (string? x) x
     :else       (pr-str x)))
 
-
 (defn- list-label [xs {:keys [label]}]
   (str/join ", " (map label xs)))
-
 
 (defn- guards-and-actions-label
   "E.g. `[guard-1, guard-2] / action-1, action-2`, like UML transition labels."
@@ -30,13 +27,11 @@
        (remove nil?)
        (str/join " ")))
 
-
 (defn- transition-label [transition options]
   (->> [((:label options) (:on transition))
         (guards-and-actions-label transition options)]
        (remove str/blank?)
        (str/join " ")))
-
 
 (defn- state-details
   "The lines describing a state besides its name: its `:desc`, and its
@@ -49,7 +44,6 @@
               :when (seq s)]
           (str (name k) " " s)))
        (remove str/blank?)))
-
 
 (defn model
   "Returns `{:states [...], :transitions [...]}` for the FSM:

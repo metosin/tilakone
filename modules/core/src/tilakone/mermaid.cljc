@@ -4,11 +4,9 @@
   (:require [clojure.string :as str]
             [tilakone.diagram :as d]))
 
-
 (defn- text [s]
   ; Mermaid uses #...; for entity codes, and a new line ends a statement:
   (str/escape (str s) {\" "#quot;", \# "#35;", \; "#59;", \newline " "}))
-
 
 (defn transform
   "Returns the FSM as a Mermaid state diagram (`stateDiagram-v2`). States are

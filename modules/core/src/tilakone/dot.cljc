@@ -4,14 +4,11 @@
   (:require [clojure.string :as str]
             [tilakone.diagram :as d]))
 
-
 (defn- quoted [s]
   (str "\"" (str/escape (str s) {\" "\\\"", \\ "\\\\", \newline "\\n"}) "\""))
 
-
 (defn- attrs [m]
   (str "[" (str/join ", " (for [[k v] m] (str (name k) "=" (quoted v)))) "]"))
-
 
 (defn transform
   "Returns the FSM as a Graphviz DOT string. States are nodes, labelled with

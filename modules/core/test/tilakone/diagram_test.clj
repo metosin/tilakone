@@ -7,7 +7,6 @@
             [tilakone.mermaid :as mermaid]
             [tilakone.plantuml :as plantuml]))
 
-
 (def fsm
   {:states [{:name        :draft
              :desc        "Being \"written\""
@@ -17,9 +16,7 @@
              :enter       {:actions [:assign-reviewer]}
              :transitions [{:on tk/_, :to :draft}]}]})
 
-
 (defn lines [& ls] (str (str/join \newline ls) \newline))
-
 
 (deftest label-test
   (is (= "draft" (d/label :draft)))
@@ -27,7 +24,6 @@
   (is (= "green" (d/label "green")))
   (is (= "*" (d/label tk/_)))
   (is (= "[:has-role :reviewer]" (d/label [:has-role :reviewer]))))
-
 
 (deftest model-test
   (is (= {:states      [{:id "s0", :name :draft, :label "draft", :details ["Being \"written\""], :current? false}
@@ -51,7 +47,6 @@
     (is (= "SUBMIT [HAS-TITLE?] / NOTIFY"
            (:label (first (:transitions (d/model fsm {:label (comp str/upper-case d/label)}))))))))
 
-
 (deftest dot-test
   (is (= (lines "digraph {"
                 "  node [shape=\"box\", style=\"rounded,filled\", fillcolor=\"#ffffff\", fontname=\"sans-serif\"]"
@@ -64,7 +59,6 @@
                 "}")
          (dot/transform fsm {:value {:state :review}}))))
 
-
 (deftest plantuml-test
   (is (= (lines "@startuml"
                 "state \"draft\" as s0"
@@ -76,7 +70,6 @@
                 "s1 --> s0 : *"
                 "@enduml")
          (plantuml/transform fsm {:value {:state :review}}))))
-
 
 (deftest mermaid-test
   (is (= (lines "stateDiagram-v2"
