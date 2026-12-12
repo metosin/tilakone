@@ -28,19 +28,19 @@
 
 
 (deftest get-state-test
-  (is (match? {:tilakone.core/name :bar}
-              (u/state {:tilakone.core/states [{:tilakone.core/name :foo}
-                                               {:tilakone.core/name :bar}
-                                               {:tilakone.core/name :boz}]}
+  (is (match? {:name :bar}
+              (u/state {:states [{:name :foo}
+                                               {:name :bar}
+                                               {:name :boz}]}
                        :bar))))
 
 
 (deftest current-state-test
-  (is (match? {:tilakone.core/name :bar}
-              (u/current-state {:tilakone.core/states [{:tilakone.core/name :foo}
-                                                       {:tilakone.core/name :bar}
-                                                       {:tilakone.core/name :boz}]
-                                :tilakone.core/state  :bar}))))
+  (is (match? {:name :bar}
+              (u/current-state {:states [{:name :foo}
+                                                       {:name :bar}
+                                                       {:name :boz}]
+                                :state  :bar}))))
 
 
 ;;
@@ -48,21 +48,21 @@
 ;;
 
 
-(def states [{:tilakone.core/name        :a
-              :tilakone.core/enter       {:tilakone.core/guards [:->a], :tilakone.core/actions [:->a]}
-              :tilakone.core/stay        {:tilakone.core/guards [:a], :tilakone.core/actions [:a]}
-              :tilakone.core/leave       {:tilakone.core/guards [:a->], :tilakone.core/actions [:a->]}
-              :tilakone.core/transitions [{:tilakone.core/on \a, :tilakone.core/to :a, :tilakone.core/guards [:a->a], :tilakone.core/actions [:a->a]}
-                                          {:tilakone.core/on \b, :tilakone.core/to :b, :tilakone.core/guards [:a->b], :tilakone.core/actions [:a->b]}
-                                          {:tilakone.core/on _,, :tilakone.core/to :c, :tilakone.core/guards [:a->c], :tilakone.core/actions [:a->c]}]}
-             {:tilakone.core/name        :b
-              :tilakone.core/enter       {:tilakone.core/guards [:->b], :tilakone.core/actions [:->b]}
-              :tilakone.core/stay        {:tilakone.core/guards [:b], :tilakone.core/actions [:b]}
-              :tilakone.core/leave       {:tilakone.core/guards [:b->], :tilakone.core/actions [:b->]}
-              :tilakone.core/transitions [{:tilakone.core/on \a, :tilakone.core/to :a, :tilakone.core/guards [:b->a], :tilakone.core/actions [:b->a]}
-                                          {:tilakone.core/on \b, :tilakone.core/to :b, :tilakone.core/guards [:b->b], :tilakone.core/actions [:b->b]}]}
-             {:tilakone.core/name  :c
-              :tilakone.core/enter {:tilakone.core/guards [:->c], :tilakone.core/actions [:->c]}}])
+(def states [{:name        :a
+              :enter       {:guards [:->a], :actions [:->a]}
+              :stay        {:guards [:a], :actions [:a]}
+              :leave       {:guards [:a->], :actions [:a->]}
+              :transitions [{:on \a, :to :a, :guards [:a->a], :actions [:a->a]}
+                                          {:on \b, :to :b, :guards [:a->b], :actions [:a->b]}
+                                          {:on _,, :to :c, :guards [:a->c], :actions [:a->c]}]}
+             {:name        :b
+              :enter       {:guards [:->b], :actions [:->b]}
+              :stay        {:guards [:b], :actions [:b]}
+              :leave       {:guards [:b->], :actions [:b->]}
+              :transitions [{:on \a, :to :a, :guards [:b->a], :actions [:b->a]}
+                                          {:on \b, :to :b, :guards [:b->b], :actions [:b->b]}]}
+             {:name  :c
+              :enter {:guards [:->c], :actions [:->c]}}])
 
 
 ;;
@@ -71,21 +71,20 @@
 
 
 (deftest apply-guards!-test
-  (let [fsm    {:tilakone.core/states states
-                :tilakone.core/state  :a
-                :tilakone.core/guard? (fn [_]
-                                        false)}]
+  (let [fsm    {:states states
+                :state  :a
+                :guard? (constantly false)}]
 
     (testing "stay in :a"
-      (is (match? [{:tilakone.core/guard :a->a, :tilakone.core/result false}
-                   {:tilakone.core/guard :a, :tilakone.core/result false}]
-                  (u/apply-guards fsm :signal {:tilakone.core/to :a, :tilakone.core/guards [:a->a]}))))
+      (is (match? [{:guard :a->a, :result false}
+                   {:guard :a, :result false}]
+                  (u/apply-guards fsm :signal {:to :a, :guards [:a->a]}))))
 
     (testing "to :b"
-      (is (match? [{:tilakone.core/guard :a->}
-                   {:tilakone.core/guard :a->b}
-                   {:tilakone.core/guard :->b}]
-                  (u/apply-guards fsm :signal {:tilakone.core/to :b, :tilakone.core/guards [:a->b]}))))))
+      (is (match? [{:guard :a->}
+                   {:guard :a->b}
+                   {:guard :->b}]
+                  (u/apply-guards fsm :signal {:to :b, :guards [:a->b]}))))))
 
 
 ;;
@@ -97,78 +96,78 @@
 
 
 (deftest get-transition-guards-test
-  (let [fsm {:tilakone.core/states states
-             :tilakone.core/state  :a}]
-    (is (= [:a->a :a] (get-transition-guards fsm {:tilakone.core/to :a, :tilakone.core/guards [:a->a]})))
-    (is (= [:a-> :a->b :->b] (get-transition-guards fsm {:tilakone.core/to :b, :tilakone.core/guards [:a->b]})))
-    (is (= [:a-> :a->c :->c] (get-transition-guards fsm {:tilakone.core/to :c, :tilakone.core/guards [:a->c]})))))
+  (let [fsm {:states states
+             :state  :a}]
+    (is (= [:a->a :a] (get-transition-guards fsm {:to :a, :guards [:a->a]})))
+    (is (= [:a-> :a->b :->b] (get-transition-guards fsm {:to :b, :guards [:a->b]})))
+    (is (= [:a-> :a->c :->c] (get-transition-guards fsm {:to :c, :guards [:a->c]})))))
 
 
 (deftest get-transition-test
-  (let [fsm        {:tilakone.core/states states
-                    :tilakone.core/state  :a}
+  (let [fsm        {:states states
+                    :state  :a}
         with-allow (fn [ctx allow]
-                     (assoc ctx :tilakone.core/guard?
-                                (fn [{:tilakone.core/keys [guard]}]
+                     (assoc ctx :guard?
+                                (fn [{:keys [guard]} _value]
                                   (allow guard))))]
 
     (testing "with signal \\a, possible transitions are to :a and to :c"
-      (is (match? [{:tilakone.core/to :a}, {:tilakone.core/to :c}] (u/get-transitions fsm \a))))
+      (is (match? [{:to :a}, {:to :c}] (u/get-transitions fsm \a))))
 
     (testing "allow stay in a (:a->a and :a) and to c (a->, a->c and ->c), first is to :a"
       (let [ctx (with-allow fsm #{:a->a :a :a-> :a->c :->c})]
-        (is (match? {:tilakone.core/to :a} (u/get-transition ctx \a)))))
+        (is (match? {:to :a} (u/get-transition ctx \a)))))
 
     (testing "disallowing just :a->a (stay in :a) causes selection to be :c"
       (let [ctx (with-allow fsm #{:a :a-> :a->c :->c})]
-        (is (match? {:tilakone.core/to :c} (u/get-transition ctx \a)))))
+        (is (match? {:to :c} (u/get-transition ctx \a)))))
 
     (testing "disallowing just :a (stay in :a) causes selection to be :c"
       (let [ctx (with-allow fsm #{:a->a :a-> :a->c :->c})]
-        (is (match? {:tilakone.core/to :c} (u/get-transition ctx \a)))))
+        (is (match? {:to :c} (u/get-transition ctx \a)))))
 
     (testing "disallowing also :->c (enter :c) causes none to be available"
       (let [ctx (with-allow fsm #{:a->a :a-> :a->c})]
         (is (thrown-match? ExceptionInfo
-                           {:tilakone.core/error       :tilakone.core/rejected-by-guard
-                            :tilakone.core/state       :a
-                            :tilakone.core/signal      \a
-                            :tilakone.core/transitions [{:tilakone.core/allow?             false
-                                                         :tilakone.core/transition         {:tilakone.core/to :a}
-                                                         :tilakone.core/rejected-by-guards [{:tilakone.core/guard  :a
-                                                                                             :tilakone.core/allow? false}]}
-                                                        {:tilakone.core/allow?             false
-                                                         :tilakone.core/transition         {:tilakone.core/to :c}
-                                                         :tilakone.core/rejected-by-guards [{:tilakone.core/guard  :->c
-                                                                                             :tilakone.core/allow? false}]}]}
+                           {:type       :tilakone.core/rejected-by-guard
+                            :state       :a
+                            :signal      \a
+                            :transitions [{:allow?             false
+                                                         :transition         {:to :a}
+                                                         :rejected-by-guards [{:guard  :a
+                                                                                             :allow? false}]}
+                                                        {:allow?             false
+                                                         :transition         {:to :c}
+                                                         :rejected-by-guards [{:guard  :->c
+                                                                                             :allow? false}]}]}
                            (u/get-transition ctx \a)))))
 
     (testing "in state :b signal \\x is not allowed"
       (let [ctx (-> fsm
-                    (assoc :tilakone.core/state :b)
-                    (assoc :tilakone.core/signal \x))]
+                    (assoc :state :b)
+                    (assoc :signal \x))]
         (is (thrown-match? ExceptionInfo
-                           {:tilakone.core/error  :tilakone.core/missing-transition
-                            :tilakone.core/state  :b
-                            :tilakone.core/signal \x}
+                           {:type  :tilakone.core/missing-transition
+                            :state  :b
+                            :signal \x}
                            (u/get-transition ctx \x)))))))
 
 (deftest get-transition-runs-guards-test
   (let [trace      (atom [])
         with-allow (fn [allow]
-                     {:tilakone.core/states states
-                      :tilakone.core/state  :a
-                      :tilakone.core/guard? (fn [{:tilakone.core/keys [guard]}]
+                     {:states states
+                      :state  :a
+                      :guard? (fn [{:keys [guard]} _value]
                                               (swap! trace conj guard)
                                               (allow guard))})]
     (testing "guards of the transitions after the first allowed one are not run"
       (reset! trace [])
-      (is (match? {:tilakone.core/to :a} (u/get-transition (with-allow #{:a->a :a}) \a)))
+      (is (match? {:to :a} (u/get-transition (with-allow #{:a->a :a}) \a)))
       (is (= [:a->a :a] @trace)))
 
     (testing "guards of a transition stop at the first one that rejects it"
       (reset! trace [])
-      (is (match? {:tilakone.core/to :c} (u/get-transition (with-allow #{:a :a-> :a->c :->c}) \a)))
+      (is (match? {:to :c} (u/get-transition (with-allow #{:a :a-> :a->c :->c}) \a)))
       (is (= [:a->a :a-> :a->c :->c] @trace)))))
 
 
@@ -178,16 +177,17 @@
 
 
 (deftest apply-actions-test
-  (let [fsm {:tilakone.core/states  states
-             :tilakone.core/state   :a
-             :tilakone.core/action! (fn [{:tilakone.core/keys [signal action] :as fsm}]
-                                      (update fsm :trace conj [signal action]))
-             :trace                 []}]
-    (is (match? {:trace [[:signal :a->a]
-                         [:signal :a]]}
-                (u/apply-actions fsm :signal {:tilakone.core/to :a, :tilakone.core/actions [:a->a]})))
+  (let [fsm {:states  states
+             :state   :a
+             :action! (fn [{:keys [signal action]} value]
+                        (conj value [signal action]))
+             :value   []}]
+    (testing "returns the value updated by the actions"
+      (is (= [[:signal :a->a]
+              [:signal :a]]
+             (u/apply-actions fsm :signal {:to :a, :actions [:a->a]})))
 
-    (is (match? {:trace [[:signal :a->]
-                         [:signal :a->b]
-                         [:signal :->b]]}
-                (u/apply-actions fsm :signal {:tilakone.core/to :b, :tilakone.core/actions [:a->b]})))))
+      (is (= [[:signal :a->]
+              [:signal :a->b]
+              [:signal :->b]]
+             (u/apply-actions fsm :signal {:to :b, :actions [:a->b]}))))))

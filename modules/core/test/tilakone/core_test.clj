@@ -5,142 +5,142 @@
   (:import (clojure.lang ExceptionInfo)))
 
 
-(def states [{::tk/name        :a
-              ::tk/enter       {::tk/guards  [:->a]
-                                ::tk/actions [:->a]}
-              ::tk/stay        {::tk/guards  [:a]
-                                ::tk/actions [:a]}
-              ::tk/leave       {::tk/guards  [:a->]
-                                ::tk/actions [:a->]}
-              ::tk/transitions [{::tk/on      \a
-                                 ::tk/to      :a
-                                 ::tk/guards  [:a->a]
-                                 ::tk/actions [:a->a]}
+(def states [{:name        :a
+              :enter       {:guards  [:->a]
+                                :actions [:->a]}
+              :stay        {:guards  [:a]
+                                :actions [:a]}
+              :leave       {:guards  [:a->]
+                                :actions [:a->]}
+              :transitions [{:on      \a
+                                 :to      :a
+                                 :guards  [:a->a]
+                                 :actions [:a->a]}
 
-                                {::tk/on      \b
-                                 ::tk/to      :b
-                                 ::tk/guards  [:a->b]
-                                 ::tk/actions [:a->b]}
+                                {:on      \b
+                                 :to      :b
+                                 :guards  [:a->b]
+                                 :actions [:a->b]}
 
-                                {::tk/on     _
-                                 ::tk/to     :c
-                                 ::tk/guards [:a->c], ::tk/actions [:a->c]}]}
+                                {:on     _
+                                 :to     :c
+                                 :guards [:a->c], :actions [:a->c]}]}
 
-             {::tk/name        :b
-              ::tk/enter       {::tk/guards  [:->b]
-                                ::tk/actions [:->b]}
-              ::tk/stay        {::tk/guards  [:b]
-                                ::tk/actions [:b]}
-              ::tk/leave       {::tk/guards  [:b->]
-                                ::tk/actions [:b->]}
-              ::tk/transitions [{::tk/on      \a
-                                 ::tk/to      :a
-                                 ::tk/guards  [:b->a]
-                                 ::tk/actions [:b->a]}
+             {:name        :b
+              :enter       {:guards  [:->b]
+                                :actions [:->b]}
+              :stay        {:guards  [:b]
+                                :actions [:b]}
+              :leave       {:guards  [:b->]
+                                :actions [:b->]}
+              :transitions [{:on      \a
+                                 :to      :a
+                                 :guards  [:b->a]
+                                 :actions [:b->a]}
 
-                                {::tk/on      \b
-                                 ::tk/to      :b
-                                 ::tk/guards  [:b->b]
-                                 ::tk/actions [:b->b]}]}
+                                {:on      \b
+                                 :to      :b
+                                 :guards  [:b->b]
+                                 :actions [:b->b]}]}
 
-             {::tk/name  :c
-              ::tk/enter {::tk/guards  [:->c]
-                          ::tk/actions [:->c]}}])
+             {:name  :c
+              :enter {:guards  [:->c]
+                          :actions [:->c]}}])
 
 
 
 (deftest apply-signal-test
-  (let [process {::tk/states  states
-                 ::tk/state   :a
-                 ::tk/guard?  (constantly true)
-                 ::tk/action! (fn [{::tk/keys [signal action] :as fsm}]
-                                (update fsm :trace conj [signal action]))
-                 :trace       []}]
-    (is (match? {::tk/state :a
-                 :trace     [[\a :a->a]
+  (let [process {:states  states
+                 :state   :a
+                 :guard?  (constantly true)
+                 :action! (fn [{:keys [signal action]} value]
+                                (conj value [signal action]))
+                 :value       []}]
+    (is (match? {:state :a
+                 :value     [[\a :a->a]
                              [\a :a]]}
                 (tk/apply-signal process \a)))
 
-    (is (match? {::tk/state :b
-                 :trace     [[\b :a->]
+    (is (match? {:state :b
+                 :value     [[\b :a->]
                              [\b :a->b]
                              [\b :->b]]}
                 (tk/apply-signal process \b)))
 
-    (is (match? {::tk/state :c
-                 :trace     [[\x :a->]
+    (is (match? {:state :c
+                 :value     [[\x :a->]
                              [\x :a->c]
                              [\x :->c]]}
                 (tk/apply-signal process \x))))
 
-  (let [process {::tk/states  states
-                 ::tk/state   :b
-                 ::tk/guard?  (constantly true)
-                 ::tk/action! (fn [{::tk/keys [signal action] :as fsm}]
-                                (update fsm :trace conj [signal action]))
-                 :trace       []}]
-    (is (match? {::tk/state :a
-                 :trace     [[\a :b->]
+  (let [process {:states  states
+                 :state   :b
+                 :guard?  (constantly true)
+                 :action! (fn [{:keys [signal action]} value]
+                                (conj value [signal action]))
+                 :value       []}]
+    (is (match? {:state :a
+                 :value     [[\a :b->]
                              [\a :b->a]
                              [\a :->a]]}
                 (tk/apply-signal process \a)))
 
-    (is (match? {::tk/state :b
-                 :trace     [[\b :b->b]
+    (is (match? {:state :b
+                 :value     [[\b :b->b]
                              [\b :b]]}
                 (tk/apply-signal process \b)))
 
     (is (thrown-match? ExceptionInfo
-                       {::tk/error  ::tk/missing-transition
-                        ::tk/state  :b
-                        ::tk/signal \x}
+                       {:type  ::tk/missing-transition
+                        :state  :b
+                        :signal \x}
                        (tk/apply-signal process \x)))))
 
 
 (deftest apply-guards-test
   (let [with-allow (fn [allow]
-                     {::tk/states states
-                      ::tk/state  :a
-                      ::tk/guard? (fn [{::tk/keys [guard]}]
+                     {:states states
+                      :state  :a
+                      :guard? (fn [{:keys [guard]} _value]
                                     (allow guard))})]
     (testing "don't allow anything, report all transitions with all guards returning `false`"
-      (is (match? [[{::tk/to :a} [{::tk/guard :a->a, ::tk/allow? false}
-                                  {::tk/guard :a,,,, ::tk/allow? false}]]
-                   [{::tk/to :c} [{::tk/guard :a->,, ::tk/allow? false}
-                                  {::tk/guard :a->c, ::tk/allow? false}
-                                  {::tk/guard :->c,, ::tk/allow? false}]]]
+      (is (match? [[{:to :a} [{:guard :a->a, :allow? false}
+                                  {:guard :a,,,, :allow? false}]]
+                   [{:to :c} [{:guard :a->,, :allow? false}
+                                  {:guard :a->c, :allow? false}
+                                  {:guard :->c,, :allow? false}]]]
                   (tk/apply-guards (with-allow #{}) \a))))
 
     (testing "allow :a->a"
-      (is (match? [[{::tk/to :a} [{::tk/guard :a->a, ::tk/allow? true}
-                                  {::tk/guard :a,,,, ::tk/allow? false}]]
-                   [{::tk/to :c} [{::tk/guard :a->,, ::tk/allow? false}
-                                  {::tk/guard :a->c, ::tk/allow? false}
-                                  {::tk/guard :->c,, ::tk/allow? false}]]]
+      (is (match? [[{:to :a} [{:guard :a->a, :allow? true}
+                                  {:guard :a,,,, :allow? false}]]
+                   [{:to :c} [{:guard :a->,, :allow? false}
+                                  {:guard :a->c, :allow? false}
+                                  {:guard :->c,, :allow? false}]]]
                   (tk/apply-guards (with-allow #{:a->a}) \a))))
 
     (testing "allow :a->a and :a"
-      (is (match? [[{::tk/to :a} [{::tk/guard :a->a, ::tk/allow? true}
-                                  {::tk/guard :a,,,, ::tk/allow? true}]]
-                   [{::tk/to :c} [{::tk/guard :a->,, ::tk/allow? false}
-                                  {::tk/guard :a->c, ::tk/allow? false}
-                                  {::tk/guard :->c,, ::tk/allow? false}]]]
+      (is (match? [[{:to :a} [{:guard :a->a, :allow? true}
+                                  {:guard :a,,,, :allow? true}]]
+                   [{:to :c} [{:guard :a->,, :allow? false}
+                                  {:guard :a->c, :allow? false}
+                                  {:guard :->c,, :allow? false}]]]
                   (tk/apply-guards (with-allow #{:a->a :a}) \a))))
 
     (testing "allow :a->a, :a, :a->, :a->c and :->c"
-      (is (match? [[{::tk/to :a} [{::tk/guard :a->a, ::tk/allow? true}
-                                  {::tk/guard :a,,,, ::tk/allow? true}]]
-                   [{::tk/to :c} [{::tk/guard :a->,, ::tk/allow? true}
-                                  {::tk/guard :a->c, ::tk/allow? true}
-                                  {::tk/guard :->c,, ::tk/allow? true}]]]
+      (is (match? [[{:to :a} [{:guard :a->a, :allow? true}
+                                  {:guard :a,,,, :allow? true}]]
+                   [{:to :c} [{:guard :a->,, :allow? true}
+                                  {:guard :a->c, :allow? true}
+                                  {:guard :->c,, :allow? true}]]]
                   (tk/apply-guards (with-allow #{:a->a :a :a-> :a->c :->c}) \a))))))
 
 
 (deftest transfers-to-test
   (let [with-allow (fn [allow]
-                     {::tk/states states
-                      ::tk/state  :a
-                      ::tk/guard? (fn [{::tk/keys [guard]}] (allow guard))})]
+                     {:states states
+                      :state  :a
+                      :guard? (fn [{:keys [guard]} _value] (allow guard))})]
     (testing "don't allow anything, can't transfer anywhere"
       (is (nil? (tk/transfers-to (with-allow #{}) \a))))
 
@@ -156,34 +156,34 @@
 
 (deftest state-in-guards-and-actions
   (let [trace   (atom [])
-        guard?  (fn [{::tk/keys [guard state from-state to-state]}]
+        guard?  (fn [{:keys [guard state from-state to-state]} _value]
                   (swap! trace conj [guard {:state      state
                                             :from-state from-state
                                             :to-state   to-state}])
                   true)
-        action! (fn [{::tk/keys [action state from-state to-state] :as fsm}]
+        action! (fn [{:keys [action state from-state to-state]} value]
                   (swap! trace conj [action {:state      state
                                              :from-state from-state
                                              :to-state   to-state}])
-                  fsm)
-        states  [{::tk/name        :a
-                  ::tk/leave       {::tk/guards  [:leave-a?]
-                                    ::tk/actions [:leave-a!]}
-                  ::tk/transitions [{::tk/on      :signal
-                                     ::tk/to      :b
-                                     ::tk/guards  [:transition?]
-                                     ::tk/actions [:transition!]}]}
+                  value)
+        states  [{:name        :a
+                  :leave       {:guards  [:leave-a?]
+                                    :actions [:leave-a!]}
+                  :transitions [{:on      :signal
+                                     :to      :b
+                                     :guards  [:transition?]
+                                     :actions [:transition!]}]}
 
-                 {::tk/name  :b
-                  ::tk/enter {::tk/guards  [:enter-b?]
-                              ::tk/actions [:enter-b!]}}]
-        fsm     {::tk/states  states
-                 ::tk/state   :a
-                 ::tk/guard?  guard?
-                 ::tk/action! action!}
+                 {:name  :b
+                  :enter {:guards  [:enter-b?]
+                              :actions [:enter-b!]}}]
+        fsm     {:states  states
+                 :state   :a
+                 :guard?  guard?
+                 :action! action!}
         fsm'    (tk/apply-signal fsm :signal)]
     (testing "FSM state is changed to :b"
-      (is (match? {::tk/state :b} fsm')))
+      (is (match? {:state :b} fsm')))
     (testing "Trace shows guards and actions in the order they were executed, and the states they saw"
       (is (match? [[:leave-a? {:state :a}]
                    [:transition? {:state :a}]
@@ -192,3 +192,44 @@
                    [:transition! {:state :a}]
                    [:enter-b! {:state :a}]]
                   @trace)))))
+
+
+(deftest value-test
+  (let [fsm {:states  [{:name        :draft
+                        :transitions [{:on      :submit
+                                       :to      :submitted
+                                       :guards  [:complete?]
+                                       :actions [:mark-submitted]}]}
+                       {:name :submitted}]
+             :state   :draft
+             :guard?  (fn [{:keys [guard]} value]
+                        (case guard
+                          :complete? (:complete? value)))
+             :action! (fn [{:keys [action] :as fsm} value]
+                        (case action
+                          :mark-submitted (assoc value
+                                                 :submitted? true
+                                                 ; What the callbacks see of the FSM:
+                                                 :fsm-keys (set (keys fsm)))))}]
+
+    (testing "guards get the value"
+      (is (thrown-match? ExceptionInfo
+                         {:type :tilakone.core/rejected-by-guard}
+                         (tk/apply-signal (assoc fsm :value {:complete? false}) :submit)))
+      (is (= :submitted (tk/transfers-to (assoc fsm :value {:complete? true}) :submit))))
+
+    (testing "actions return the new value"
+      (is (match? {:state :submitted
+                   :value {:complete? true, :submitted? true}}
+                  (tk/apply-signal (assoc fsm :value {:complete? true}) :submit))))
+
+    (testing "callbacks get the FSM without the value, with the signal and the action"
+      (let [{:keys [fsm-keys]} (:value (tk/apply-signal (assoc fsm :value {:complete? true}) :submit))]
+        (is (contains? fsm-keys :signal))
+        (is (contains? fsm-keys :action))
+        (is (not (contains? fsm-keys :value)))))
+
+    (testing "application data can use the same keys as tilakone"
+      (is (match? {:state :submitted
+                   :value {:state :whatever, :states [], :complete? true}}
+                  (tk/apply-signal (assoc fsm :value {:state :whatever, :states [], :complete? true}) :submit))))))
