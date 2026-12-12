@@ -4,6 +4,14 @@ Minimalistic finite state machine (FSM) in Clojure.
 
 Status: [Deprecated](https://github.com/topics/metosin-deprecated).
 
+> [!WARNING]
+> This README documents **unreleased** changes on the default branch. The latest
+> release on Clojars, `0.0.4`, has a different API (for example, data is under
+> `:tilakone.core/process` and the README examples won't work with it). See
+> [CHANGELOG.md](CHANGELOG.md) for the differences. The next release, which brings
+> tilakone back to maintained status, will be a new major version (likely `0.2.0` or
+> `1.0.0`).
+
 > **Tilakone (_eng._ State machine)**
 > 
 > Noun
