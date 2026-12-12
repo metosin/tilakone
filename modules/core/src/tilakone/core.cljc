@@ -1,4 +1,5 @@
 (ns tilakone.core
+  (:refer-clojure :exclude [compile])
   (:require [tilakone.util :as u]))
 
 
@@ -7,12 +8,32 @@
   ::_)
 
 
+(defn compile
+  "Compiles the FSM for repeated use and returns it. The result is the same map,
+  so it prints, compares and stores like the uncompiled FSM. The compiled data
+  (e.g. an index of the states by name) is attached to it internally (currently
+  as metadata); don't rely on how.
+
+  All functions accept both compiled and uncompiled FSMs, and compile an
+  uncompiled FSM on each call. Compile once if you apply many signals or run many
+  queries on the same machine. `apply-signal` returns a compiled FSM, so a
+  `reduce` over signals compiles only once.
+
+  The compiled data stays valid while `:states` is the same: changing `:state`,
+  `:value` or the callbacks keeps the FSM compiled, `merge` keeps the metadata of
+  its first argument, and replacing `:states` makes the FSM compile again on the
+  next call."
+  [fsm]
+  (u/compile-fsm fsm))
+
+
 (defn apply-signal
   "Accepts a FSM (Finite State Machine) and a signal, applies the signal to the FSM
   and returns (possibly) updated FSM: the new `:state`, and the `:value` returned
   by the actions."
   [fsm signal]
-  (let [from-state (-> fsm :state)
+  (let [fsm        (compile fsm)
+        from-state (-> fsm :state)
         transition (-> fsm (u/get-transition signal))
         to-state   (-> transition :to (or from-state))]
     (assoc fsm
@@ -27,16 +48,17 @@
   indicating guard verdict), `:guard` (the guard data from fsm), and `:result` (the
   return value of guard, or an exception)."
   [fsm signal]
-  (->> (u/get-transitions fsm signal)
-       (map (fn [transition]
-              [transition (u/apply-guards fsm signal transition)]))))
+  (let [fsm (compile fsm)]
+    (->> (u/get-transitions fsm signal)
+         (map (fn [transition]
+                [transition (u/apply-guards fsm signal transition)])))))
 
 
 (defn transfers-to
   "Accepts a FSM and a signal, returns the name of the state the signal would
   transfer the FSM if applied. Returns `nil` if signal is not allowed."
   [fsm signal]
-  (->> (apply-guards fsm signal)
+  (->> (apply-guards (compile fsm) signal)
        (u/find-first (fn [[_ guard-results]]
                        (every? :allow? guard-results)))
        first
