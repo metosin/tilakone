@@ -1,4 +1,4 @@
-(defproject metosin/tilakone.schema "0.0.5-SNAPSHOT"
+(defproject metosin/tilakone.schema "1.0.0-SNAPSHOT"
   :description "Prismatic Schema for tilakone state machines"
   :url "https://github.com/metosin/tilakone"
   :license {:name "Eclipse Public License"
@@ -9,5 +9,5 @@
   :plugins [[lein-parent "0.3.9"]]
   :parent-project {:path "../../project.clj"
                    :inherit [:deploy-repositories]}
-  :dependencies [[metosin/tilakone.core "0.0.5-SNAPSHOT"]
+  :dependencies [[metosin/tilakone.core "1.0.0-SNAPSHOT"]
                  [prismatic/schema "1.4.2"]])
