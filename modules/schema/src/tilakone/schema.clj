@@ -1,11 +1,14 @@
 (ns tilakone.schema
-  "The shape of a tilakone FSM as Prismatic Schema schemas. `create` returns a
-  validation for the `:validation` option of `tilakone.core/compile`, `explain`
-  and `validate`, like `reitit.coercion.schema/create`.
+  "Prismatic Schema schemas for tilakone FSMs. `create` returns a validation for
+  the `:validation` option of `tilakone.core/compile`, `explain` and `validate`,
+  like `reitit.coercion.schema/create`.
 
-  `fsm-schema` builds the FSM schema with your own schemas for the parts that are
-  your data: the value, guards, actions, state names and signals."
+  Like with `tilakone.malli`, an FSM can describe its own data with schemas:
+  `:guard-schema`, `:action-schema`, `:signal-schema` and `:value-schema` (also
+  per state). Prismatic schemas are code, so such FSMs can't be stored as data;
+  use `tilakone.malli` for that."
   (:require [schema.core :as s]
+            [tilakone.core :as tk]
             [tilakone.validation :as v]))
 
 (def StateName s/Any)
@@ -15,88 +18,125 @@
 (def Guard s/Any)
 (def Fn (s/pred fn? 'fn?))
 
-(def ^:private defaults
-  {:guard  Guard
-   :action Action
-   :state  StateName
-   :signal Matcher})
+(def ^:private schema-keys
+  [:guard-schema :action-schema :signal-schema :value-schema])
 
-(defn- options->schemas [options]
-  (let [{:keys [guard action state signal]} (merge defaults options)
+(defn- options->schemas [{:keys [guard-schema action-schema]}]
+  (let [guard              (or guard-schema Guard)
+        action             (or action-schema Action)
         guards-and-actions {(s/optional-key :guards)  [guard]
                             (s/optional-key :actions) [action]
                             s/Keyword                 s/Any}
         transition         {(s/optional-key :name)    TransitionName
                             (s/optional-key :desc)    s/Str
-                            (s/optional-key :to)      state
-                            :on                       (s/conditional
-                                                       #(= :tilakone.core/_ %) (s/eq :tilakone.core/_)
-                                                       :else signal)
+                            (s/optional-key :to)      StateName
+                            :on                       Matcher
                             (s/optional-key :guards)  [guard]
                             (s/optional-key :actions) [action]
                             s/Keyword                 s/Any}
-        state-schema       {:name                         state
-                            (s/optional-key :desc)        s/Str
-                            (s/optional-key :transitions) [transition]
-                            (s/optional-key :enter)       guards-and-actions
-                            (s/optional-key :stay)        guards-and-actions
-                            (s/optional-key :leave)       guards-and-actions
-                            s/Keyword                     s/Any}]
+        state-schema       {:name                          StateName
+                            (s/optional-key :desc)         s/Str
+                            (s/optional-key :value-schema) s/Any
+                            (s/optional-key :transitions)  [transition]
+                            (s/optional-key :enter)        guards-and-actions
+                            (s/optional-key :stay)         guards-and-actions
+                            (s/optional-key :leave)        guards-and-actions
+                            s/Keyword                      s/Any}]
     {:guards-and-actions guards-and-actions
      :transition         transition
      :state              state-schema}))
 
 (defn fsm-schema
-  "Returns the Schema of a machine. Options, each a schema, default `s/Any`:
+  "Returns the Schema of an FSM. Options, each a schema, default `s/Any`:
 
-  - `:guard`  a guard (an item of `:guards`)
-  - `:action` an action (an item of `:actions`)
-  - `:state`  a state name (`:name` and `:to`)
-  - `:signal` a signal matcher (`:on`); `tilakone.core/_` is always allowed
+  - `:guard-schema`  a guard (an item of `:guards`)
+  - `:action-schema` an action (an item of `:actions`)
 
-  For example:
-
-      (fsm-schema {:guard  (s/enum :has-title? :is-reviewer?)
-                   :action (s/enum :notify-reviewer)
-                   :state  (s/enum :draft :submitted :approved)})"
+  `create` builds it from the FSM's own `:guard-schema` and `:action-schema`."
   ([] (fsm-schema {}))
   ([options]
-   {:states                      [(:state (options->schemas options))]
-    (s/optional-key :state-path) s/Any
-    (s/optional-key :get-state)  Fn
-    (s/optional-key :set-state)  Fn
-    (s/optional-key :match?)     Fn
-    (s/optional-key :guard?)     Fn
-    (s/optional-key :action!)    Fn
-    s/Keyword                    s/Any}))
+   {:states                         [(:state (options->schemas options))]
+    (s/optional-key :guard-schema)  s/Any
+    (s/optional-key :action-schema) s/Any
+    (s/optional-key :signal-schema) s/Any
+    (s/optional-key :value-schema)  s/Any
+    (s/optional-key :state-path)    s/Any
+    (s/optional-key :get-state)     Fn
+    (s/optional-key :set-state)     Fn
+    (s/optional-key :match?)        Fn
+    (s/optional-key :guard?)        Fn
+    (s/optional-key :action!)       Fn
+    s/Keyword                       s/Any}))
 
 (def GuardsAndActions (:guards-and-actions (options->schemas {})))
 (def Transition (:transition (options->schemas {})))
 (def State (:state (options->schemas {})))
 (def FSM
-  "The FSM schema with the default options: your data can be anything."
+  "The FSM schema with any guards and actions."
   (fsm-schema))
+
+(defn- schemas [fsm defaults]
+  (merge (select-keys defaults schema-keys)
+         (select-keys fsm schema-keys)))
+
+(defn- schema-error [message schema-errors]
+  {:type          :tilakone.core/schema-error
+   :message       message
+   :schema-errors schema-errors})
+
+(defn- value-checker
+  "Checks a value against the FSM's `:value-schema` and its state's own
+  `:value-schema`. Two map schemas are merged, so the state's keys replace the
+  base's."
+  [fsm base]
+  (let [state-schemas (into {} (keep (fn [state] (when-let [schema (:value-schema state)]
+                                                   [(:name state) schema])))
+                            (:states fsm))
+        checker       (memoize (fn [state-name]
+                                 (let [state-schema (get state-schemas state-name)]
+                                   (s/checker (cond
+                                                (nil? state-schema) base
+                                                (nil? base) state-schema
+                                                (and (map? base) (map? state-schema)) (merge base state-schema)
+                                                :else (s/both base state-schema))))))]
+    (when (or base (seq state-schemas))
+      (fn [value]
+        (some->> ((checker (tk/current-state fsm value)) value)
+                 (schema-error "value does not match the value schema of its state")
+                 (vector))))))
 
 (defn create
   "Returns a validation for the `:validation` option of `tilakone.core/compile`,
-  `explain` and `validate`. It checks the FSM against the schema, and reports a
-  mismatch as one error with `:type` `:tilakone.core/schema-error` and the
-  `:schema-errors`.
+  `explain` and `validate`:
 
-  Options:
-  - `:schema` the FSM schema, e.g. from `fsm-schema`. Default: built with
-    `fsm-schema` from the other options.
-  - the options of `fsm-schema` (`:guard`, `:action`, `:state`,
-    `:signal`)."
+  - Checking the FSM: its shape must match `fsm-schema` with its own
+    `:guard-schema` and `:action-schema` (`:tilakone.core/schema-error`, with
+    the `:schema-errors`).
+  - At runtime, in a compiled FSM: signals must match the FSM's
+    `:signal-schema`, and the new value of `apply-signal` its new state's value
+    schema: the FSM's `:value-schema` with the state's own merged on top.
+
+  Options: defaults for the FSM's `:guard-schema`, `:action-schema`,
+  `:signal-schema` and `:value-schema`. The FSM's own schemas take precedence."
   ([] (create {}))
-  ([{:keys [schema] :as options}]
-   (let [schema  (or schema (fsm-schema (dissoc options :schema)))
-         checker (s/checker schema)]
-     (reify v/Validation
-       (-validator [_] (fn [fsm] (nil? (checker fsm))))
+  ([options]
+   (let [checker (memoize (fn [s] (s/checker (fsm-schema s))))]
+     (reify
+       v/Validation
+       (-validator [_] (fn [fsm] (nil? ((checker (schemas fsm options)) fsm))))
        (-explainer [_]
          (fn [fsm]
-           (when-let [schema-errors (checker fsm)]
-             [{:type          :tilakone.core/schema-error
-               :message       "FSM does not match schema"
-               :schema-errors schema-errors}])))))))
+           (some->> ((checker (schemas fsm options)) fsm)
+                    (schema-error "FSM does not match schema")
+                    (vector))))
+
+       v/Checks
+       (-checks [_ fsm]
+         (let [{:keys [signal-schema value-schema]} (schemas fsm options)]
+           {:signal (when signal-schema
+                      (let [checker (s/checker signal-schema)]
+                        (fn [signal]
+                          (some->> (checker signal)
+                                   (schema-error "signal does not match the :signal-schema")
+                                   (vector)))))
+            :value  (value-checker fsm value-schema)}))))))
