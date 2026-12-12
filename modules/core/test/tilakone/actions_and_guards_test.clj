@@ -30,12 +30,11 @@
 
 (def count-ab-process {:states  count-ab
                        :action! (fn [{:keys [signal action]} value]
-                                      (conj value (into [signal] action)))
-                       :state   :start})
+                                  (update value :trace conj (into [signal] action)))})
 
 
 (deftest actions-test
-  (let [count-ab (assoc count-ab-process :value [])]
+  (let [value {:state :start, :trace []}]
     (is (match? [[\x :action :start :start]
                  [\x :stay :start]
                  [\x :action :start :start]
@@ -56,5 +55,5 @@
                  [\x :leave :found-a]
                  [\x :action :found-a :start :via-b-_]
                  [\x :enter :start]]
-                (-> (reduce tk/apply-signal count-ab "xxababbax")
-                    :value)))))
+                (-> (reduce #(tk/apply-signal count-ab-process %1 %2) value "xxababbax")
+                    :trace)))))

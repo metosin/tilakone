@@ -43,8 +43,7 @@
 
 (def strict
   "The document FSM's own data, described with fsm-schema."
-  (tkm/fsm-schema {:value  [:map [:title :string]]
-                   :guard  [:enum :has-title?]
+  (tkm/fsm-schema {:guard  [:enum :has-title?]
                    :action [:enum :mark-submitted :notify]
                    :state  [:enum :draft :submitted :approved]
                    :signal [:enum :submit :approve :reject]}))
@@ -60,12 +59,10 @@
                               [:states 0 :transitions 0 :guards 0]]
                              ["unknown action" (assoc-in f/document [:states 1 :enter :actions] [:notfy])
                               [:states 1 :enter :actions 0]]
-                             ["wrong value" (assoc f/document :value {:title 42})
-                              [:value :title]]
                              ["unknown signal" (assoc-in f/document [:states 1 :transitions 0 :on] :aprove)
                               [:states 1 :transitions 0 :on]]
-                             ["unknown state name" (assoc f/document :state :drafted)
-                              [:state]]]]
+                             ["unknown state name" (assoc-in f/document [:states 1 :transitions 1 :to] :drafted)
+                              [:states 1 :transitions 1 :to]]]]
       (testing desc
         (is (nil? ((v/-explainer (tkm/create)) fsm)))
         (is (match? [{:type          :tilakone.core/schema-error
@@ -91,8 +88,7 @@
 
 (deftest stored-schema-test
   (testing "the fsm-schema options are data, so they can be stored with the definition and given to create"
-    (let [stored     (pr-str {:value  [:map [:title :string]]
-                              :guard  [:enum :has-title?]
+    (let [stored     (pr-str {:guard  [:enum :has-title?]
                               :action [:enum :mark-submitted :notify]})
           validation (tkm/create (edn/read-string stored))]
       (is (tk/validate f/document {:validation validation}))
@@ -102,4 +98,4 @@
                               {:validation validation})))))
 
   (testing "an invalid stored schema fails in create"
-    (is (thrown? Exception (tkm/create {:value [:no-such-schema]})))))
+    (is (thrown? Exception (tkm/create {:guard [:no-such-schema]})))))

@@ -24,25 +24,26 @@
              {:name        :approved
               :transitions []}]
    :guard?  guard?
-   :action! action!
-   :state   :draft
-   :value   {:title "Report"}})
+   :action! action!})
+
+
+(def document-value
+  "A value (the user's data) for the document FSM, with its current state."
+  {:state :draft
+   :title "Report"})
 
 
 (def valid
   "FSMs that are valid for core validation and for the schema modules."
   {"document"                   document
-   "without guards and actions" {:states [{:name :a, :transitions [{:on :x, :to :b}]}
-                                          {:name :b, :transitions [{:on :x, :to :a}]}]
-                                 :state  :a}
-   "without current state"      (dissoc document :state :value)
+   "without guards and actions"   {:states [{:name :a, :transitions [{:on :x, :to :b}]}
+                                            {:name :b, :transitions [{:on :x, :to :a}]}]}
    "definition without functions" (dissoc document :guard? :action!)
-   "any values as state names"  {:states [{:name "green", :transitions [{:on "TIMER", :to "yellow"}]}
-                                          {:name "yellow", :transitions [{:on "TIMER", :to "green"}]}]
-                                 :state  "green"}
-   "custom match?"              {:states [{:name :a, :transitions [{:on #{:x :y}}]}]
-                                 :match? (fn [signal on] (contains? on signal))
-                                 :state  :a}})
+   "any values as state names"    {:states [{:name "green", :transitions [{:on "TIMER", :to "yellow"}]}
+                                            {:name "yellow", :transitions [{:on "TIMER", :to "green"}]}]}
+   "custom match?"                {:states [{:name :a, :transitions [{:on #{:x :y}}]}]
+                                   :match? (fn [signal on] (contains? on signal))}
+   "state in a path"              (assoc document :state-path [:workflow :state])})
 
 
 (def invalid
@@ -56,9 +57,9 @@
    {:fsm   (assoc-in document [:states 1 :transitions 0 :to] :published)
     :types #{::tk/unknown-target-state}}
 
-   "unknown current state"
-   {:fsm   (assoc document :state :deleted)
-    :types #{::tk/unknown-state}}
+   "instance data in the FSM"
+   {:fsm   (assoc document :state :draft, :value {:title "Report"})
+    :types #{::tk/instance-in-fsm}}
 
    "states not a vector"
    {:fsm   (assoc document :states {:draft {}})
@@ -71,8 +72,8 @@
    "several errors"
    {:fsm   (-> document
                (update :states conj {:name :draft, :transitions []})
-               (assoc :state :deleted))
-    :types #{::tk/duplicate-state ::tk/unknown-state}}})
+               (assoc :state :draft))
+    :types #{::tk/duplicate-state ::tk/instance-in-fsm}}})
 
 
 (def invalid-shape
