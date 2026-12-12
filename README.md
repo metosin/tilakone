@@ -45,84 +45,54 @@ Optionally, the modules can be required separately:
 
 ## Intro
 
-The excellent [cdorrat/reduce-fsm](https://github.com/cdorrat/reduce-fsm) library
-has a nice FSM [example](/cdorrat/reduce-fsm#basic-fsm):
+In _tilakone_ the whole state machine is plain data: states, transitions,
+guards and actions. There are no macros, and the guards and actions are data
+too: your `:guard?` and `:action!` functions decide what they mean. So a state
+machine can be stored in a database (e.g. a different process per customer),
+sent over the wire, validated, or drawn as a diagram.
 
 ```clj
-; from https://github.com/cdorrat/reduce-fsm#basic-fsm
+(require '[tilakone.core :as tk])
 
-(defn inc-val [val & _] (inc val))
-
-(fsm/defsm count-ab
-  [[:start
-    \a -> :found-a]
-   [:found-a
-    \a ->  :found-a
-    \b -> {:action inc-val} :start
-    _ -> :start]])
-
-;; We can use the generated fsm like any function
-(map (partial count-ab 0) ["abaaabc" "aaacb" "bbbcab"])
-;; returns => (2 0 1)
-``` 
-
-This is very nice and works for many cases. The _reduce-fsm_ library uses 
-macros to define the FSM and actions are functions. This makes the _reduce-fsm_ less
-suitable if you need to serialize your FSMs.
-
-_Tilakone_ is a similar FSM library, but it uses pure data to define the FSM states
-(no macros needed) and the action functions can be defined separately.
-
-Here's the same example with _tilakone_:
-
-```clj
-(ns example.count-ab-example
-  (:require [tilakone.core :as tk :refer [_]]))
-
-; State definitions, pure data here:
-
-(def count-ab-states
-  [{:name        :start
-    :transitions [{:on \a, :to :found-a}
-                  {:on _}]}
-   {:name        :found-a
-    :transitions [{:on \a}
-                  {:on \b, :to :start, :actions [:inc-val]}
-                  {:on _, :to :start}]}])
-
-; FSM has states, a function to execute actions, and current state and value:
-
-(def count-ab
-  {:states  count-ab-states
-   :action! (fn [{:keys [action]} value]
+(def document
+  {:states  [{:name        :draft
+              :transitions [{:on :submit, :to :submitted
+                             :guards [:has-title?], :actions [:mark-submitted]}]}
+             {:name        :submitted
+              :transitions [{:on :approve, :to :approved}
+                            {:on :reject, :to :draft}]}
+             {:name        :approved
+              :transitions []}]
+   :guard?  (fn [{:keys [guard]} doc]
+              (case guard
+                :has-title? (some? (:title doc))))
+   :action! (fn [{:keys [action]} doc]
               (case action
-                :inc-val (inc value)))
-   :state   :start
-   :value   0})
+                :mark-submitted (assoc doc :submitted? true)))
+   :state   :draft
+   :value   {:title "Quarterly report"}})
 
-; Lets apply same inputs to our FSM:
+(-> document
+    (tk/apply-signal :submit)
+    (tk/apply-signal :approve)
+    (select-keys [:state :value]))
+;=> {:state :approved, :value {:title "Quarterly report", :submitted? true}}
 
-(->> ["abaaabc" "aaacb" "bbbcab"]
-     (map (partial reduce tk/apply-signal count-ab))
-     (map :value))
-;=> (2 0 1)
+; Would :submit be allowed for a document without a title?
+(tk/transfers-to (assoc document :value {}) :submit)
+;=> nil
 ```
 
-Note that the state definitions in `count-ab-states` are pure data.
+- `:states` are the states and their transitions. A transition moves to the
+  state in `:to` when the signal matches `:on`; without `:to` it stays in the
+  current state. `tk/_` as `:on` matches any signal.
+- `:state` is the current state, and `:value` is your application data, any
+  Clojure value.
+- `tk/apply-signal` returns the FSM with the new `:state`, and the `:value` as
+  updated by the actions. A signal that has no matching transition, or whose
+  transitions the guards reject, throws an `ex-info`.
 
-Also, there is one extra state transfer defined in _tilakone_ example from
-state `:start`. In _reduce_fsm_ the default behaviour for signal (that is, if no 
-transition is found for signal) is to stay at the current state, but _tilakone_ 
-treats all undeclared state transfers as errors. For this purpose the above example 
-declares an explicit rule to allow any unmatched signal (`_`) in state `:start` to be 
-handled as transition to state `:start`.
-
-The `count-ab` is the actual FSM. It contains the state declarations,
-optional actions function (more of actions later), current state and current
-value. Note that the state and value can be any clojure value.
-
-The `tilakone.core/apply-signal` function accepts an FSM and a signal. It
-returns the FSM with possibly updated state and value. 
+More examples are in [examples/](examples/example).
 
 ## Compiling
 
@@ -162,24 +132,62 @@ If no transition matches the signal, or guards reject every matching
 transition, `apply-signal` throws an `ex-info` with `:type`
 `:tilakone.core/missing-transition` or `:tilakone.core/rejected-by-guard`.
 
-## Documentation
+## Compared to reduce-fsm
 
-* TODO
+[cdorrat/reduce-fsm](https://github.com/cdorrat/reduce-fsm) is an excellent,
+older and more widely used FSM library. It defines the FSM with macros, and
+actions are functions:
 
-## Comparing reduce-fsm and Tilakone
+```clj
+(fsm/defsm count-ab
+  [[:start
+    \a -> :found-a]
+   [:found-a
+    \a -> :found-a
+    \b -> {:action inc-val} :start
+    _ -> :start]])
 
-* reduce-fsm is older project with far more users
-* reduce-fsm is faster (at least at the moment)
-* reduce-fsm is more feature complete
-* tilakone FSMs are pure data™
-* tilakone code is quite a bit simpler with no macros and less code (reduce-fsm 592 lines, tilakone 145 lines)
+(map (partial count-ab 0) ["abaaabc" "aaacb" "bbbcab"])
+;=> (2 0 1)
+```
 
-## TODO
+The same with tilakone (from [examples/](examples/example/count_ab_example.clj)):
 
-* proper documentation
-* examples on :enter/:leave actions, state guards, etc
-* add tilakone visualization
-* add perf tests
+```clj
+(def count-ab
+  {:states  [{:name        :start
+              :transitions [{:on \a, :to :found-a}
+                            {:on tk/_}]}
+             {:name        :found-a
+              :transitions [{:on \a}
+                            {:on \b, :to :start, :actions [:inc-val]}
+                            {:on tk/_, :to :start}]}]
+   :action! (fn [{:keys [action]} value]
+              (case action
+                :inc-val (inc value)))
+   :state   :start
+   :value   0})
+
+(->> ["abaaabc" "aaacb" "bbbcab"]
+     (map (partial reduce tk/apply-signal count-ab))
+     (map :value))
+;=> (2 0 1)
+```
+
+- reduce-fsm stays in the current state when no transition matches the signal;
+  tilakone treats that as an error. That's why the tilakone version has the
+  extra `{:on tk/_}` transition in `:start`.
+- reduce-fsm machines are code, so they are less suitable if you need to
+  serialize, store or generate them. Tilakone machines are pure data.
+- reduce-fsm has more features and may be faster; tilakone is smaller and has
+  no macros.
+
+## Status
+
+Tilakone is being brought back to maintained status. The plans for the next
+release are in the
+[Next major release](https://github.com/metosin/tilakone/milestone/1)
+milestone.
 
 ## License
 
