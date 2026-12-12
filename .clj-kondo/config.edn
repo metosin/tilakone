@@ -1,0 +1,3 @@
+{;; core.cljc documents the FSM shape in a (comment ...) block with
+ ;; pseudo-schema symbols (Any, Str, Matcher, ...)
+ :skip-comments true}
