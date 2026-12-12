@@ -13,8 +13,7 @@
   ([#14](https://github.com/metosin/tilakone/issues/14))
 - **Breaking:** `guard?` and `action!` are called as `(fn [fsm value] ...)`: the FSM has the `:signal`, the name of
   the current `:state`, the `:transition` being taken and its target state as `:to-state`, and the `:guard` or
-  `:action`, and the second argument is the value. Actions return the new value instead of the FSM. Guards can use
-  the target state e.g. to check that the value fits the state it's about to enter.
+  `:action`, and the second argument is the value. Actions return the new value instead of the FSM.
   ([#33](https://github.com/metosin/tilakone/issues/33))
 - **Breaking:** The FSM data is no longer under the `:tilakone.core/process` key; it is at the top level. The "top
   level" was sometimes named `ctx`; it is now consistently named `fsm` everywhere.

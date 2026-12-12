@@ -228,8 +228,7 @@ Transitions, and the `:enter`, `:leave` and `:stay` of a state, can have
   (the current state when the transition stays in it), and the `:guard` or
   `:action` being run. All guards and actions of a transition (the `:leave`,
   the transition's own, and the `:enter` or `:stay` ones) see the same
-  transition. For example, an `:enter` guard can check that the value fits the
-  state it's about to enter.
+  transition.
 - The second argument is the value. Guards return truthy to allow the
   transition, actions return the new value. After the actions, tilakone sets
   the new state in the value.
