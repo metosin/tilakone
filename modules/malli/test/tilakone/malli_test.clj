@@ -1,11 +1,12 @@
 (ns tilakone.malli-test
   (:require [clojure.edn :as edn]
             [clojure.test :refer [deftest is testing]]
+            [malli.core :as m]
             [matcher-combinators.test]
             [tilakone.core :as tk]
             [tilakone.fixtures :as f]
-            [tilakone.validation :as v]
-            [tilakone.malli :as tkm])
+            [tilakone.malli :as tkm]
+            [tilakone.validation :as v])
   (:import (clojure.lang ExceptionInfo)))
 
 (def shape-invalid-in-invalid
@@ -18,6 +19,7 @@
       (doseq [[desc fsm] f/valid]
         (testing desc
           (is (nil? ((v/-explainer validation) fsm)))
+          (is ((v/-validator validation) fsm))
           (is (nil? (tk/explain fsm {:validation validation}))))))
 
     (testing "FSMs whose parts don't fit together match the schema; tk/explain then reports the core errors"
@@ -33,63 +35,150 @@
                                     (select-keys shape-invalid-in-invalid)
                                     (update-vals :fsm)))]
         (testing desc
+          (is (not ((v/-validator validation) fsm)))
           (is (match? [{:type          :tilakone.core/schema-error
                         :message       "FSM does not match schema"
                         :schema-errors some?}]
                       (tk/explain fsm {:validation validation}))))))))
 
-(def strict
-  "The document FSM's own data, described with fsm-schema."
-  (tkm/fsm-schema {:guard  [:enum :has-title?]
-                   :action [:enum :mark-submitted :notify]
-                   :state  [:enum :draft :submitted :approved]
-                   :signal [:enum :submit :approve :reject]}))
+(def described
+  "The document FSM describing its own guards, actions and signals."
+  (assoc f/document
+         :guard-schema [:enum :has-title?]
+         :action-schema [:enum :mark-submitted :notify]))
 
-(deftest fsm-schema-test
-  (testing "the document matches its own schema; tilakone.core/_ is allowed as a signal"
-    (is (nil? ((v/-explainer (tkm/create {:schema strict})) f/document)))
-    (is (tk/validate f/document {:validation (tkm/create {:schema strict})})))
+(deftest schemas-in-the-fsm-test
+  (testing "the document matches its own schemas; they are data, so the FSM can be stored"
+    (is (tk/validate described {:validation (tkm/create)}))
+    ;; the functions can't be stored, the rest can:
+    (let [stored (dissoc described :guard? :action!)]
+      (is (= stored (edn/read-string (pr-str stored))))
+      (is (tk/validate stored {:validation (tkm/create)}))))
 
-  (testing "the default schema accepts any data, the custom one checks it"
-    (doseq [[desc fsm path] [["unknown guard" (assoc-in f/document [:states 0 :transitions 0 :guards] [:has-tilte?])
+  (testing "guards and actions are checked against the FSM's own schemas"
+    (doseq [[desc fsm path] [["unknown guard" (assoc-in described [:states 0 :transitions 0 :guards] [:has-tilte?])
                               [:states 0 :transitions 0 :guards 0]]
-                             ["unknown action" (assoc-in f/document [:states 1 :enter :actions] [:notfy])
-                              [:states 1 :enter :actions 0]]
-                             ["unknown signal" (assoc-in f/document [:states 1 :transitions 0 :on] :aprove)
-                              [:states 1 :transitions 0 :on]]
-                             ["unknown state name" (assoc-in f/document [:states 1 :transitions 1 :to] :drafted)
-                              [:states 1 :transitions 1 :to]]]]
+                             ["unknown action" (assoc-in described [:states 1 :enter :actions] [:notfy])
+                              [:states 1 :enter :actions 0]]]]
       (testing desc
-        (is (nil? ((v/-explainer (tkm/create)) fsm)))
+        (is (tk/validate (dissoc fsm :guard-schema :action-schema) {:validation (tkm/create)})
+            "without the FSM's schemas, any guards and actions are fine")
         (is (match? [{:type          :tilakone.core/schema-error
-                      :schema-errors (fn [errors] (some? (get-in errors path)))}]
-                    (tk/explain fsm {:validation (tkm/create {:schema strict})})))))))
+                      :schema-errors #(some? (get-in % path))}]
+                    (tk/explain fsm {:validation (tkm/create)}))))))
+
+  (testing "create's options are defaults for an FSM without its own schemas"
+    (let [validation (tkm/create {:guard-schema [:enum :has-title?]})]
+      (is (not (tk/validate (assoc-in f/document [:states 0 :transitions 0 :guards] [:has-tilte?])
+                            {:validation validation})))
+      (is (tk/validate (assoc described :guard-schema :any) {:validation validation})
+          "the FSM's own schema takes precedence")))
+
+  (testing "the stored schemas must be valid Malli schemas"
+    (is (match? [{:type :tilakone.core/invalid-schema, :at [:guard-schema]}
+                 {:type :tilakone.core/invalid-schema, :at [:states :submitted :value-schema]}]
+                (tk/explain (-> described
+                                (assoc :guard-schema [:no-such-schema])
+                                (assoc-in [:states 1 :value-schema] [:map [:x :no-such-schema]]))
+                            {:validation (tkm/create)})))))
 
 (deftest validation-with-compile-test
   (testing "compile with the validation checks the shape, your own data and the structure"
-    (is (tk/compile (dissoc f/document :guard? :action!)
-                    {:guard? f/guard?, :action! f/action!, :validation (tkm/create {:schema strict})}))
+    (is (tk/compile (dissoc described :guard? :action!)
+                    {:guard? f/guard?, :action! f/action!, :validation (tkm/create)}))
     (is (thrown-match? ExceptionInfo
                        {:type   :tilakone.core/invalid-fsm
                         :errors [{:type :tilakone.core/schema-error}]}
-                       (tk/compile (assoc-in f/document [:states 0 :transitions 0 :guards] [:has-tilte?])
-                                   {:validation (tkm/create {:schema strict})})))
+                       (tk/compile (assoc-in described [:states 0 :transitions 0 :guards] [:has-tilte?])
+                                   {:validation (tkm/create)})))
     (is (thrown-match? ExceptionInfo
                        {:type   :tilakone.core/invalid-fsm
                         :errors [{:type :tilakone.core/duplicate-state}]}
                        (tk/compile (get-in f/invalid ["duplicate state" :fsm])
                                    {:validation (tkm/create)})))))
 
-(deftest stored-schema-test
-  (testing "the fsm-schema options are data, so they can be stored with the definition and given to create"
-    (let [stored     (pr-str {:guard  [:enum :has-title?]
-                              :action [:enum :mark-submitted :notify]})
-          validation (tkm/create (edn/read-string stored))]
-      (is (tk/validate f/document {:validation validation}))
-      (is (match? [{:type          :tilakone.core/schema-error
-                    :schema-errors {:states [{:transitions [{:guards [["should be :has-title?"]]}]}]}}]
-                  (tk/explain (assoc-in f/document [:states 0 :transitions 0 :guards] [:has-tilte?])
-                              {:validation validation})))))
+(def order
+  {:value-schema  [:map [:state :keyword] [:items [:vector :string]]]
+   :signal-schema [:map [:type [:enum :pay :ship]] [:by :string]]
+   :match?        (fn [signal on] (= (:type signal) on))
+   :action!       (fn [{:keys [action signal]} value]
+                    (case action
+                      :record-payment (assoc value :paid-by (:by signal))
+                      :forget-payment (dissoc value :paid-by)))
+   :states        [{:name        :new
+                    :transitions [{:on :pay, :to :paid, :actions [:record-payment]}]}
+                   {:name         :paid
+                    :value-schema [:map [:paid-by :string]]
+                    :transitions  [{:on :ship, :to :shipped}
+                                   {:on :pay, :to :paid, :actions [:forget-payment]}]}
+                   {:name :shipped}]})
 
-  (testing "an invalid stored schema fails in create"
-    (is (thrown? Exception (tkm/create {:guard [:no-such-schema]})))))
+(deftest value-schema-test
+  (let [schema (tkm/value-schema order)]
+    (testing "a :multi on the current state, each state's schema merged on top of the FSM's"
+      (is (m/validate schema {:state :new, :items ["a"]}))
+      (is (not (m/validate schema {:state :paid, :items ["a"]})) ":paid requires :paid-by")
+      (is (m/validate schema {:state :paid, :items ["a"], :paid-by "ann"}))
+      (is (not (m/validate schema {:state :new})) "the base requires :items")
+      (is (not (m/validate schema {:state :unknown, :items []})))))
+
+  (testing "the FSM's :state-path is used"
+    (is (m/validate (tkm/value-schema (assoc order :state-path :status :value-schema [:map [:items [:vector :string]]]))
+                    {:status :new, :items []})))
+
+  (testing "no value schema, if neither the FSM nor its states have one"
+    (is (nil? (tkm/value-schema f/document))))
+
+  (testing "the base can come from the options"
+    (is (not (m/validate (tkm/value-schema (dissoc order :value-schema) {:value-schema [:map [:id :int]]})
+                         {:state :new})))))
+
+(deftest runtime-checks-test
+  (let [fsm (tk/compile order {:validation (tkm/create)})]
+    (testing "a valid signal and a valid new value"
+      (is (= {:state :paid, :items ["a"], :paid-by "ann"}
+             (tk/apply-signal fsm {:state :new, :items ["a"]} {:type :pay, :by "ann"}))))
+
+    (testing "a signal that doesn't match the :signal-schema throws, and isn't allowed"
+      (is (thrown-match? ExceptionInfo
+                         {:type   ::tk/invalid-signal
+                          :signal {:type :pay}
+                          :errors [{:type          ::tk/schema-error
+                                    :schema-errors {:by ["missing required key"]}}]}
+                         (tk/apply-signal fsm {:state :new, :items ["a"]} {:type :pay})))
+      (is (nil? (tk/transfers-to fsm {:state :new, :items ["a"]} {:type :pay})))
+      (is (= [{:type :pay, :by "ann"}]
+             (tk/allowed-signals fsm {:state :new, :items ["a"]} [{:type :pay} {:type :pay, :by "ann"} {:type :ship, :by "ann"}]))))
+
+    (testing "a new value that doesn't match its new state's schema throws"
+      (is (thrown-match? ExceptionInfo
+                         {:type   ::tk/invalid-value
+                          :state  :paid
+                          :errors [{:type          ::tk/schema-error
+                                    :schema-errors {:paid-by ["missing required key"]}}]}
+                         (tk/apply-signal fsm {:state :paid, :items ["a"], :paid-by "ann"} {:type :pay, :by "bob"}))))
+
+    (testing "options for the compiled FSM are used by the checks"
+      (is (thrown-match? ExceptionInfo
+                         {:type ::tk/invalid-signal}
+                         (tk/apply-signal (tk/compile order) {:state :new, :items ["a"]} {:type :pay}
+                                          {:validation (tkm/create)}))
+          "a :validation given later")
+      (is (= {:status :paid, :items ["a"], :paid-by "ann"}
+             (tk/apply-signal (assoc fsm :value-schema [:map [:items [:vector :string]]])
+                              {:status :new, :items ["a"]} {:type :pay, :by "ann"}
+                              {:state-path :status}))
+          "another :state-path and :value-schema")
+      (is (thrown-match? ExceptionInfo
+                         {:type ::tk/invalid-signal}
+                         (tk/apply-signal (assoc fsm :signal-schema [:map [:type [:enum :pay]] [:by :int]])
+                                          {:state :new, :items ["a"]} {:type :pay, :by "ann"}))
+          "a changed :signal-schema"))
+
+    (testing "without :validation, there are no runtime checks"
+      (is (= {:state :paid, :items ["a"]}
+             (tk/apply-signal (tk/compile (dissoc order :signal-schema :value-schema))
+                              {:state :new, :items ["a"]} {:type :pay}
+                              {:action! (fn [_ v] v)})))
+      (is (= {:state :paid, :items ["a"]}
+             (tk/apply-signal (tk/compile order {:action! (fn [_ v] v)}) {:state :new, :items ["a"]} {:type :pay}))))))

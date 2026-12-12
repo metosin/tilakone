@@ -87,14 +87,31 @@
                        (tk/compile definition
                                    {:validation (constantly [{:type :my/invalid, :message "no"}])}))))
 
-  (testing "an already compiled FSM is not validated again, only the options are added"
-    (let [fsm    (tk/compile definition)
-          calls  (atom 0)
-          result (tk/compile fsm {:guard?     guard?
-                                  :validation (fn [_] (swap! calls inc) nil)})]
-      (is (= 0 @calls))
+  (testing "an already compiled FSM is not validated again, only the functions are added"
+    (let [calls      (atom 0)
+          validation (fn [_] (swap! calls inc) nil)
+          fsm        (tk/compile definition {:validation validation})
+          result     (tk/compile fsm {:guard? guard?})]
+      (is (= 1 @calls))
       (is (identical? guard? (:guard? result)))
-      (is (u/compiled? result)))))
+      (is (u/compiled? result))
+      (tk/compile result {:guard? guard?, :validation validation})
+      (is (= 1 @calls) "the same validation")))
+
+  (testing "another :validation for a compiled FSM: it's checked and compiled again"
+    (let [calls  (atom 0)
+          fsm    (tk/compile definition)
+          result (tk/compile fsm {:validation (fn [_] (swap! calls inc) nil)})]
+      (is (= 1 @calls))
+      (is (u/compiled? result))))
+
+  (testing "changing how the state is read compiles it again, with the validation it was compiled with"
+    (let [calls      (atom 0)
+          validation (fn [_] (swap! calls inc) nil)
+          fsm        (tk/compile definition {:validation validation})
+          result     (tk/compile fsm {:state-path :status})]
+      (is (= 2 @calls))
+      (is (identical? validation (u/validation result))))))
 
 (deftest options-argument-test
   (let [options {:guard? guard?, :action! action!}
@@ -107,10 +124,12 @@
                   (tk/apply-guards definition value :submit options)))
       (is (= :submitted (tk/transfers-to definition value :submit options))))
 
-    (testing ":validation runs for an uncompiled FSM, not for a compiled one"
+    (testing ":validation runs for an uncompiled FSM, not for one compiled with it"
       (let [calls    (atom 0)
             options' (assoc options :validation (fn [_] (swap! calls inc) nil))]
         (tk/transfers-to definition value :submit options')
         (is (= 1 @calls))
-        (tk/transfers-to (tk/compile definition options) value :submit options')
-        (is (= 1 @calls))))))
+        (let [fsm (tk/compile definition options')]
+          (is (= 2 @calls))
+          (tk/transfers-to fsm value :submit options')
+          (is (= 2 @calls)))))))

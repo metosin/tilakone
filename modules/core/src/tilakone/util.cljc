@@ -26,14 +26,24 @@
 ;;
 ;; The compiled data is kept in the FSM's metadata, so a compiled FSM is still
 ;; the same plain map: it prints, compares and stores like the uncompiled one,
-;; and `assoc` (e.g. a new :state or :value) keeps it compiled.
+;; and `assoc` (e.g. a new :state or :value) keeps it compiled. Changing the
+;; keys the compiled data is built from makes it stale.
 ;;
 
+(def ^:private source-keys
+  "The keys of the FSM the compiled data is built from: the states, and what
+  the runtime checks depend on."
+  [:states :signal-schema :value-schema :state-path :get-state :set-state])
+
 (defn- compiled
-  "The compiled data of the FSM, if it's compiled from its current `:states`."
+  "The compiled data of the FSM, if it's compiled from its current
+  `source-keys`."
   [fsm]
   (let [c (-> fsm meta ::compiled)]
-    (when (and c (identical? (:states c) (:states fsm)))
+    (when (and c
+               (identical? (get-in c [:source :states]) (:states fsm))
+               ; The others are small, and may be given again in each call's options:
+               (every? #(= (get-in c [:source %]) (get fsm %)) (rest source-keys)))
       c)))
 
 (defn compiled? [fsm]
@@ -49,15 +59,28 @@
           {}
           states))
 
+(defn- build [fsm extra]
+  (vary-meta fsm assoc ::compiled (merge extra
+                                         {:source (select-keys fsm source-keys)
+                                          :index  (state-index (:states fsm))})))
+
 (defn compile-fsm
-  "Returns the FSM with its compiled data in the metadata. Returns the FSM as is
-  if it's already compiled from its current `:states`."
+  "Returns the FSM with its compiled data in the metadata. Without `extra`,
+  returns the FSM as is if it's already compiled. With `extra` data, e.g. the
+  `:validation` and its runtime `:checks`, always compiles it again."
+  ([fsm] (if (compiled? fsm) fsm (build fsm nil)))
+  ([fsm extra] (build fsm extra)))
+
+(defn validation
+  "The `:validation` the FSM was last compiled with, even if its compiled data
+  is stale: e.g. a variant of a compiled FSM keeps it."
   [fsm]
-  (if (compiled? fsm)
-    fsm
-    (let [states (:states fsm)]
-      (vary-meta fsm assoc ::compiled {:states states
-                                       :index  (state-index states)}))))
+  (-> fsm meta ::compiled :validation))
+
+(defn checks
+  "The runtime checks of a compiled FSM, see `tilakone.validation/Checks`."
+  [fsm]
+  (:checks (compiled fsm)))
 
 (defn state
   "The state with the given name. Uses the compiled index; an uncompiled FSM is

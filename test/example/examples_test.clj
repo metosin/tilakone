@@ -1,6 +1,7 @@
 (ns example.examples-test
   "Runs the examples under examples/, so they can't go stale."
-  (:require [clojure.string :as str]
+  (:require [clojure.edn :as edn]
+            [clojure.string :as str]
             [clojure.test :refer [deftest is testing use-fixtures]]
             [matcher-combinators.test]
             [tilakone.core :as tk]
@@ -9,7 +10,8 @@
             [example.fn-actions-and-guards :as fn-actions]
             [example.light-machine :as light]
             [example.simple :as simple]
-            [example.document-workflow :as wf])
+            [example.document-workflow :as wf]
+            [example.order-fulfillment :as of])
   (:import (clojure.lang ExceptionInfo)))
 
 (deftest small-examples-test
@@ -31,62 +33,130 @@
   (fn [test]
     (let [definitions @wf/definitions]
       (reset! wf/documents {})
+      (reset! of/orders {})
       (test)
       (reset! wf/definitions definitions))))
 
 (deftest document-workflow-test
-  (testing "submit and reject"
+  (testing "submit and reject, with the actions offered to each user"
     (wf/create-document! 1 :acme {:title "Q3 budget", :amount 1200})
-    (is (not (wf/allowed? 1 {:type :approve, :by wf/rita})))
+    (is (= [:submit] (wf/actions-for 1 wf/ann)))
     (is (match? {:workflow      {:customer :acme, :version 1, :state :in-review}
                  :submitted-by  "ann"
-                 :notifications [{:to :reviewer, :about :submit, :by "ann"}]}
+                 :notifications [{:to :reviewer, :about :submit, :by "ann"}]
+                 :history       [{:from :draft, :to :in-review, :signal :submit, :by "ann"}]}
                 (wf/handle-signal! 1 {:type :submit, :by wf/ann})))
-    (is (not (wf/allowed? 1 {:type :approve, :by wf/ann})))
+    (is (= [] (wf/actions-for 1 wf/ann)))
+    (is (= [:approve :reject] (wf/actions-for 1 wf/rita)))
     (is (match? {:workflow {:state :draft}
-                 :comment  "Split the costs by quarter"}
+                 :comment  "Split the costs by quarter"
+                 :history  [{:to :in-review} {:from :in-review, :to :draft, :signal :reject, :by "rita"}]}
                 (wf/handle-signal! 1 {:type :reject, :by wf/rita, :comment "Split the costs by quarter"})))
     (is (match? {:workflow {:state :draft}} (get @wf/documents 1))))
+
+  (testing "the diagram marks the document's state"
+    (is (str/includes? (wf/diagram 1) "s1 --> s2 : approve [has-role reviewer, not-submitter] / record approved-by, notify submitter"))
+    (is (str/includes? (wf/diagram 1) "class s0 current")))
 
   (testing "the submitter can't approve their own document"
     (wf/create-document! 2 :acme {:title "Travel", :amount 300})
     (wf/handle-signal! 2 {:type :submit, :by wf/rita})
+    (is (= [:reject] (wf/actions-for 2 wf/rita)))
     (is (thrown-match? ExceptionInfo
                        {:type        ::tk/rejected-by-guard
                         :transitions [{:rejected-by-guards [{:guard [:not-submitter]}]}]}
                        (wf/handle-signal! 2 {:type :approve, :by wf/rita}))))
 
-  (testing "a document can't enter a state whose schema it doesn't match; nothing is saved"
+  (testing "a document can't enter a state whose value schema it doesn't match; nothing is saved"
     (wf/create-document! 4 :acme {:title "No amount"})
     (is (thrown-match? ExceptionInfo
-                       {:type   ::wf/invalid-document
+                       {:type   ::tk/invalid-value
                         :state  :in-review
-                        :errors {:amount ["missing required key"]}}
+                        :errors [{:schema-errors {:amount ["missing required key"]}}]}
                        (wf/handle-signal! 4 {:type :submit, :by wf/ann})))
     (is (match? {:workflow {:state :draft}} (get @wf/documents 4))))
 
-  (testing "documents are checked against the Document schema"
+  (testing "signals are checked"
+    (is (thrown-match? ExceptionInfo
+                       {:type   ::tk/invalid-signal
+                        :errors [{:schema-errors {:by {:roles ["missing required key"]}}}]}
+                       (wf/handle-signal! 1 {:type :submit, :by {:id "ann"}}))))
+
+  (testing "documents are checked against the Document schema when created"
     (is (thrown-match? ExceptionInfo
                        {:type   ::wf/invalid-document
                         :errors {:amount ["should be a positive int"]}}
                        (wf/create-document! 5 :acme {:title "Lots", :amount "lots"})))
     (is (not (contains? @wf/documents 5))))
 
-  (testing "a new version with an invalid state schema is rejected"
-    (is (match? {:errors [{:type ::wf/invalid-state-schema}
-                          {:type ::wf/invalid-state-schema}]}
-                (wf/save-definition! :acme 3 (str/replace wf/definition-v2 "pos-int?" "no-such-schema?")))))
-
   (testing "a new version with a typo is rejected before it's stored"
     (is (match? {:errors [{:type          ::tk/schema-error
-                           :schema-errors #(some? (get-in % [:states 1 :transitions 0 :guards]))}]}
-                (wf/save-definition! :acme 2 (str/replace wf/definition-v2 ":has-role" ":has-rol"))))
+                           :schema-errors {:states [nil {:transitions [{:guards [["invalid dispatch value"]]}]}]}}]}
+                (wf/save-definition! :acme 2 (-> wf/definition-v2
+                                                 (edn/read-string)
+                                                 (assoc-in [:states 1 :transitions 0 :guards 0] [:has-rol :reviewer])
+                                                 (pr-str)))))
     (is (not (contains? @wf/definitions [:acme 2]))))
+
+  (testing "a new version with an invalid value schema is rejected"
+    (is (match? {:errors [{:type ::tk/invalid-schema} {:type ::tk/invalid-schema}]}
+                (wf/save-definition! :acme 3 (str/replace wf/definition-v2 "pos-int?" "no-such-schema?")))))
 
   (testing "new documents follow the new version, existing ones stay on theirs"
     (is (= {:saved [:acme 2]} (wf/save-definition! :acme 2 wf/definition-v2)))
     (wf/create-document! 3 :acme {:title "Laptops", :amount 4000})
     (wf/handle-signal! 3 {:type :submit, :by wf/ann})
+    (is (= [:withdraw] (wf/actions-for 3 wf/ann)))
     (is (match? {:workflow {:customer :acme, :version 2, :state :draft}}
                 (wf/handle-signal! 3 {:type :withdraw, :by wf/ann})))
-    (is (not (wf/allowed? 2 {:type :withdraw, :by wf/rita})))))
+    (is (= [] (wf/actions-for 2 wf/ann)))))
+
+(deftest order-fulfillment-test
+  (testing "the default process, with signals from other systems"
+    (of/create-order! 1 :acme 120)
+    (is (= [:payment-received :cancel] (of/next-steps 1)))
+    (is (thrown-match? ExceptionInfo
+                       {:type        ::tk/rejected-by-guard
+                        :transitions [{:rejected-by-guards [{:guard :paid-in-full}]}]}
+                       (of/handle-signal! 1 {:type :payment-received, :amount 100})))
+    (of/handle-signal! 1 {:type :payment-received, :amount 120})
+    (of/handle-signal! 1 {:type :picked})
+    (is (= {:id       1, :customer :acme, :status :shipped, :total 120, :paid 120, :tracking "JJ123"
+            :history  [{:from :new, :to :paid, :signal :payment-received}
+                       {:from :paid, :to :picked, :signal :picked}
+                       {:from :picked, :to :shipped, :signal :shipped}]}
+           (of/handle-signal! 1 {:type :shipped, :tracking "JJ123"}))))
+
+  (testing "signals from other systems are checked"
+    (of/create-order! 7 :acme 10)
+    (of/handle-signal! 7 {:type :payment-received, :amount 10})
+    (of/handle-signal! 7 {:type :picked})
+    (is (thrown-match? ExceptionInfo
+                       {:type ::tk/invalid-signal, :errors [{:schema-errors {:tracking ["missing required key"]}}]}
+                       (of/handle-signal! 7 {:type :shipped}))))
+
+  (testing "bigco's variant: large orders need approval before payment"
+    (of/create-order! 2 :bigco 25000)
+    (is (thrown-match? ExceptionInfo
+                       {:transitions [{:rejected-by-guards [{:guard :approved-if-needed}]}]}
+                       (of/handle-signal! 2 {:type :payment-received, :amount 25000})))
+    (is (= :awaiting-approval (:status (of/handle-signal! 2 {:type :submit}))))
+    (is (match? {:status :new, :approved? true} (of/handle-signal! 2 {:type :approved})))
+    (is (= [{:type :payment-received, :amount 25000}]
+           (tk/allowed-signals (of/process-for :bigco) (get @of/orders 2)
+                               [{:type :submit} {:type :payment-received, :amount 25000}])))
+    (is (= :paid (:status (of/handle-signal! 2 {:type :payment-received, :amount 25000}))))
+    (of/create-order! 6 :bigco 500)
+    (is (= :paid (:status (of/handle-signal! 6 {:type :payment-received, :amount 500})))))
+
+  (testing "smallshop's variant: no picking"
+    (of/create-order! 3 :smallshop 80)
+    (of/handle-signal! 3 {:type :payment-received, :amount 80})
+    (is (= [:shipped :cancel] (of/next-steps 3)))
+    (is (str/includes? (of/diagram :smallshop 3) "s1 --> s2 : shipped / record-tracking"))
+    (is (str/includes? (of/diagram :smallshop 3) "class s1 current"))
+    (is (not (str/includes? (of/diagram :smallshop) "picked"))))
+
+  (testing "a broken variant is caught when it's checked"
+    (is (match? [{:type ::tk/unknown-target-state, :to :picked}]
+                (tk/explain (tk/remove-states of/default-process [:picked]))))))

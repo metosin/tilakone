@@ -104,6 +104,19 @@
   (-validator [f] (fn [fsm] (nil? (seq (f fsm)))))
   (-explainer [f] f))
 
+(defprotocol Checks
+  (-checks [this fsm]
+    "Returns the checks of signals and values at runtime for the FSM, or `nil`:
+    a map with an optional `:signal`, a function of a signal, and `:value`, a
+    function of a value (with its new state), each returning a seq of errors
+    or `nil`. E.g. `tilakone.malli/create` builds them from the FSM's
+    `:signal-schema` and `:value-schema`s."))
+
+; Validations without runtime checks, e.g. a plain function:
+(extend-protocol Checks
+  #?(:clj Object :cljs default)
+  (-checks [_ _] nil))
+
 (def option-keys
   "The options of `tilakone.core/compile` that are added to the FSM."
   [:guard? :action! :match? :state-path :get-state :set-state])
