@@ -26,10 +26,54 @@
 ;;
 
 
-(defn state [fsm state-name]
-  (->> fsm
-       :states
-       (find-first #(-> % :name (= state-name)))))
+;;
+;; Compilation:
+;;
+;; The compiled data is kept in the FSM's metadata, so a compiled FSM is still
+;; the same plain map: it prints, compares and stores like the uncompiled one,
+;; and `assoc` (e.g. a new :state or :value) keeps it compiled.
+;;
+
+
+(defn- compiled
+  "The compiled data of the FSM, if it's compiled from its current `:states`."
+  [fsm]
+  (let [c (-> fsm meta ::compiled)]
+    (when (and c (identical? (:states c) (:states fsm)))
+      c)))
+
+
+(defn compiled? [fsm]
+  (some? (compiled fsm)))
+
+
+(defn- state-index [states]
+  ; The first state with a name wins, as in a linear search:
+  (reduce (fn [index state]
+            (let [state-name (:name state)]
+              (if (contains? index state-name)
+                index
+                (assoc index state-name state))))
+          {}
+          states))
+
+
+(defn compile-fsm
+  "Returns the FSM with its compiled data in the metadata. Returns the FSM as is
+  if it's already compiled from its current `:states`."
+  [fsm]
+  (if (compiled? fsm)
+    fsm
+    (let [states (:states fsm)]
+      (vary-meta fsm assoc ::compiled {:states states
+                                       :index  (state-index states)}))))
+
+
+(defn state
+  "The state with the given name. Uses the compiled index; an uncompiled FSM is
+  compiled for this lookup, which costs about the same as a linear search."
+  [fsm state-name]
+  (-> fsm (compile-fsm) (compiled) :index (get state-name)))
 
 
 (defn current-state [fsm]

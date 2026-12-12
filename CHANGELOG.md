@@ -23,6 +23,10 @@
   candidate transition with `:allow?`, `:transition` and `:rejected-by-guards` (the result of the first guard that
   rejected it). Guards still stop at the first rejecting one; use `apply-guards` to get the results of all guards.
   Adapted from the [cloudpermit fork](https://github.com/cloudpermit/tilakone).
+- `tk/compile` compiles an FSM for repeated use (an index of the states by name), like `m/validator` in malli. All
+  functions still accept uncompiled FSMs and compile them on each call, so compiling is only an optimization.
+  `apply-signal` returns a compiled FSM, so a `reduce` over signals compiles once. The compiled FSM is the same map,
+  and stays compiled when `:state` or `:value` change. ([#24](https://github.com/metosin/tilakone/issues/24))
 - Fixed: error messages in ClojureScript use `goog.string/format` ([#1](https://github.com/metosin/tilakone/pull/1)).
 - Maintenance: CI on GitHub Actions (tests on Java 11–25, ClojureScript compile check, clj-kondo), tests use
   matcher-combinators, LICENSE file added.

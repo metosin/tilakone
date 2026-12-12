@@ -124,6 +124,22 @@ value. Note that the state and value can be any clojure value.
 The `tilakone.core/apply-signal` function accepts an FSM and a signal. It
 returns the FSM with possibly updated state and value. 
 
+## Compiling
+
+All functions accept the FSM as plain data. If you apply many signals or run
+many queries on the same machine, compile it once with `tk/compile`:
+
+```clj
+(def machine (tk/compile {:states [...], :action! action!}))
+
+;; e.g. an entity's state from the database:
+(tk/apply-signal (merge machine {:state :draft, :value entity}) :submit)
+```
+
+The compiled FSM is the same map, so it prints, compares and stores like the
+uncompiled one. It stays compiled when `:state` or `:value` change, and
+`apply-signal` returns a compiled FSM.
+
 ## Guards and actions
 
 Transitions, and the `:enter`, `:leave` and `:stay` of a state, can have
