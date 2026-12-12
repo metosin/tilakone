@@ -6,8 +6,8 @@ Status: maintained again, preparing a new release.
 
 > [!WARNING]
 > This README documents **unreleased** changes on the default branch. The latest
-> release on Clojars, `0.0.4`, has a different API (for example, data is under
-> `:tilakone.core/process` and the README examples won't work with it). See
+> release on Clojars, `0.0.4`, has a different API, and the examples below won't
+> work with it. **Using 0.0.4? See [README-0.0.4.md](README-0.0.4.md).** See
 > [CHANGELOG.md](CHANGELOG.md) for the differences. The next release, which brings
 > tilakone back to maintained status, will be a new major version (likely `0.2.0` or
 > `1.0.0`).
