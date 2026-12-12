@@ -59,9 +59,26 @@
                         :transitions [{:rejected-by-guards [{:guard [:not-submitter]}]}]}
                        (wf/handle-signal! 2 {:type :approve, :by wf/rita}))))
 
-  (testing "a submit without the required fields is rejected"
+  (testing "a document can't enter a state whose schema it doesn't match; nothing is saved"
     (wf/create-document! 4 :acme {:title "No amount"})
-    (is (not (wf/allowed? 4 {:type :submit, :by wf/ann}))))
+    (is (thrown-match? ExceptionInfo
+                       {:type   ::wf/invalid-document
+                        :state  :in-review
+                        :errors {:amount ["missing required key"]}}
+                       (wf/handle-signal! 4 {:type :submit, :by wf/ann})))
+    (is (match? {:workflow {:state :draft}} (get @wf/documents 4))))
+
+  (testing "documents are checked against the Document schema"
+    (is (thrown-match? ExceptionInfo
+                       {:type   ::wf/invalid-document
+                        :errors {:amount ["should be a positive int"]}}
+                       (wf/create-document! 5 :acme {:title "Lots", :amount "lots"})))
+    (is (not (contains? @wf/documents 5))))
+
+  (testing "a new version with an invalid state schema is rejected"
+    (is (match? {:errors [{:type ::wf/invalid-state-schema}
+                          {:type ::wf/invalid-state-schema}]}
+                (wf/save-definition! :acme 3 (str/replace wf/definition-v2 "pos-int?" "no-such-schema?")))))
 
   (testing "a new version with a typo is rejected before it's stored"
     (is (match? {:errors [{:type          ::tk/schema-error

@@ -8,9 +8,14 @@
   - Signals carry data: who did it, and a comment.
   - Each document stores its current state, and the customer and version of the
     definition it follows, under `:workflow`.
+  - The documents have a schema in the code, and each state can add its own
+    requirements, stored with the definition: a document in review must have
+    a title and an amount.
 
   The database is simulated with atoms."
   (:require [clojure.edn :as edn]
+            [malli.core :as m]
+            [malli.error :as me]
             [tilakone.core :as tk]
             [tilakone.malli :as tkm]))
 
@@ -24,6 +29,9 @@
 ;; customer's process may use, so a misspelled guard is caught when the
 ;; definition is checked.
 ;;
+;; States can carry their own data too: here a `:schema` with what a document
+;; in that state must have. It's checked when a document enters the state.
+;;
 ;; The guard schema dispatches on `first`, a function. Malli evaluates it with
 ;; sci, so it can be stored as data too: add `org.babashka/sci` to your
 ;; dependencies. Without sci, use e.g. an `:or` of tuples instead.
@@ -33,7 +41,6 @@
 (def schema-options
   (pr-str
     {:guard  [:multi {:dispatch 'first}
-              [:has-field [:tuple [:= :has-field] :keyword]]
               [:has-role [:tuple [:= :has-role] [:enum :author :reviewer]]]
               [:not-submitter [:tuple [:= :not-submitter]]]]
      :action [:multi {:dispatch :type}
@@ -48,10 +55,10 @@
     {:states [{:name        :draft
                :transitions [{:on      :submit
                               :to      :in-review
-                              :guards  [[:has-field :title] [:has-field :amount]]
                               :actions [{:type :record, :key :submitted-by}
                                         {:type :notify, :to :reviewer}]}]}
               {:name        :in-review
+               :schema      [:map [:title :string] [:amount 'pos-int?] [:submitted-by :string]]
                :transitions [{:on      :approve
                               :to      :approved
                               :guards  [[:has-role :reviewer] [:not-submitter]]
@@ -63,6 +70,7 @@
                               :actions [{:type :store-comment}
                                         {:type :notify, :to :submitter}]}]}
               {:name        :approved
+               :schema      [:map [:title :string] [:amount 'pos-int?] [:approved-by :string]]
                :transitions []}]}))
 
 
@@ -85,6 +93,45 @@
 (def documents
   "id -> document"
   (atom {}))
+
+
+;;
+;; In the code: the schema of all documents. The states add their own
+;; requirements on top of it.
+;;
+
+
+(def Document
+  [:map
+   [:id :int]
+   [:title {:optional true} :string]
+   [:amount {:optional true} pos-int?]
+   [:workflow [:map [:customer :keyword] [:version pos-int?] [:state :keyword]]]
+   [:submitted-by {:optional true} :string]
+   [:approved-by {:optional true} :string]
+   [:comment {:optional true} :string]
+   [:notifications {:optional true} [:vector [:map [:to :keyword] [:about :keyword] [:by :string]]]]])
+
+
+(def ^:private explainer (memoize m/explainer))
+
+
+(defn- state-schema [fsm state-name]
+  (some #(when (= state-name (:name %)) (:schema %)) (:states fsm)))
+
+
+(defn check-document!
+  "Throws if the document doesn't match `Document`, or the schema of its
+  current state."
+  [fsm doc]
+  (let [state-name (tk/current-state fsm doc)]
+    (when-let [explain (or ((explainer Document) doc)
+                           (some-> (state-schema fsm state-name) (explainer) (as-> e (e doc))))]
+      (throw (ex-info (str "invalid document in state " (pr-str state-name))
+                      {:type   ::invalid-document
+                       :state  state-name
+                       :errors (me/humanize explain)})))
+    doc))
 
 
 ;;
@@ -144,10 +191,23 @@
 ;;
 
 
+(defn- state-schema-errors
+  "The states' own schemas must be valid Malli schemas."
+  [fsm]
+  (for [{state-name :name, schema :schema} (:states fsm)
+        :when schema
+        :let [error (try (m/schema schema) nil
+                         (catch Exception e (ex-message e)))]
+        :when error]
+    {:type    ::invalid-state-schema
+     :message (str "state " (pr-str state-name) " has an invalid :schema: " error)}))
+
+
 (defn save-definition! [customer version fsm-edn]
   (let [schema (:schema (get @definitions [customer 1]))
-        errors (tk/explain (edn/read-string fsm-edn)
-                           {:validation (tkm/create (edn/read-string schema))})]
+        fsm    (edn/read-string fsm-edn)
+        errors (or (tk/explain fsm {:validation (tkm/create (edn/read-string schema))})
+                   (seq (state-schema-errors fsm)))]
     (if errors
       {:errors (map #(select-keys % [:type :message :schema-errors]) errors)}
       (do (swap! definitions assoc [customer version] {:fsm fsm-edn, :schema schema})
@@ -169,6 +229,7 @@
         doc     (assoc fields
                        :id id
                        :workflow {:customer customer, :version version, :state :draft})]
+    (check-document! (fsm-for customer version) doc)
     (swap! documents assoc id doc)
     doc))
 
@@ -179,10 +240,13 @@
 
 
 (defn handle-signal!
-  "Applies the signal to the document and saves it. Throws if it's not allowed."
+  "Applies the signal to the document, checks the result against the schemas,
+  and saves it. Throws if the signal is not allowed, or the document isn't
+  valid in its new state; then nothing is saved."
   [id signal]
   (let [doc  (get @documents id)
-        doc' (tk/apply-signal (fsm-of doc) doc signal)]
+        fsm  (fsm-of doc)
+        doc' (check-document! fsm (tk/apply-signal fsm doc signal))]
     (swap! documents assoc id doc')
     doc'))
 
@@ -230,6 +294,25 @@
   ;=> throws: transition from state [:in-review] with signal [{:type :approve, ...}] forbidden by guard(s)
   ;   ex-data: {:type :tilakone.core/rejected-by-guard
   ;             :transitions [{:rejected-by-guards [{:guard [:not-submitter], ...}], ...}], ...}
+
+  ;; A document without an amount can't enter review: the :in-review state's
+  ;; schema requires it. Nothing is saved, the document stays in :draft.
+  (create-document! 4 :acme {:title "No amount"})
+
+  (allowed? 4 {:type :submit, :by ann})
+  ;=> true: the state's schema is checked only after the transition, as guards
+  ;   don't see the target state (https://github.com/metosin/tilakone/issues/33)
+
+  (handle-signal! 4 {:type :submit, :by ann})
+  ;=> throws: invalid document in state :in-review
+  ;   ex-data: {:type   :example.document-workflow/invalid-document
+  ;             :state  :in-review
+  ;             :errors {:amount ["missing required key"]}}
+
+  ;; The documents' own schema is checked too:
+  (create-document! 5 :acme {:title "Lots", :amount "lots"})
+  ;=> throws: invalid document in state :draft
+  ;   ex-data: {... :errors {:amount ["should be a positive int"]}}
 
   ;; A new version of the process with a typo is rejected before it's stored:
   (save-definition! :acme 2 (clojure.string/replace definition-v2 ":has-role" ":has-rol"))
