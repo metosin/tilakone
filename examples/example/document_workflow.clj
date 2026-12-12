@@ -271,8 +271,8 @@
   (create-document! 4 :acme {:title "No amount"})
 
   (allowed? 4 {:type :submit, :by ann})
-  ;=> true: the state's schema is checked only after the transition, as guards
-  ;   don't see the target state (https://github.com/metosin/tilakone/issues/33)
+  ;=> true: the state's schema is checked only after the transition. Checking
+  ;   it before is part of https://github.com/metosin/tilakone/issues/35
 
   (handle-signal! 4 {:type :submit, :by ann})
   ;=> throws: invalid document in state :in-review

@@ -92,12 +92,17 @@
 ;;
 
 (defn- callback-fsm
-  "The FSM given to the `guard?` and `action!` callbacks: the value is given to
-  them as a separate argument, so it's not in the FSM."
-  [fsm signal]
+  "The FSM given to the `guard?` and `action!` callbacks. The value is given to
+  them as a separate argument, so it's not in the FSM. They get the `:signal`,
+  the `:transition` being taken, and its target state as `:to-state` (the
+  current state when the transition stays in it). `:state` is the name of the
+  current state."
+  [fsm signal transition]
   (-> fsm
       (dissoc :value)
-      (assoc :signal signal)))
+      (assoc :signal signal
+             :transition transition
+             :to-state (-> transition :to (or (:state fsm))))))
 
 ;;
 ;; Guards:
@@ -132,7 +137,7 @@
 
 (defn apply-guards [fsm signal transition]
   (let [value (-> fsm :value)
-        fsm   (callback-fsm fsm signal)]
+        fsm   (callback-fsm fsm signal transition)]
     (->> (get-transition-guards fsm transition)
          (map #(try-guard fsm value %))
          (seq))))
@@ -160,7 +165,7 @@
   guard that rejected the transition) if it was not allowed."
   [fsm signal transition]
   (let [value    (-> fsm :value)
-        fsm      (callback-fsm fsm signal)
+        fsm      (callback-fsm fsm signal transition)
         rejected (some (fn [guard]
                          (let [result (try-guard fsm value guard)]
                            (when-not (:allow? result)
@@ -215,7 +220,7 @@
   [fsm signal transition]
   (let [action! (-> fsm :action!)
         value   (-> fsm :value)
-        fsm     (callback-fsm fsm signal)]
+        fsm     (callback-fsm fsm signal transition)]
     (reduce (fn [value action]
               (when-not action!
                 (missing-fn! :tilakone.core/missing-action-fn :action! :action action fsm))

@@ -219,12 +219,16 @@ Transitions, and the `:enter`, `:leave` and `:stay` of a state, can have
 `:action!` functions of the FSM with them.
 
 ```clj
-{:guard?  (fn [{:keys [signal state guard] :as fsm} value] ... truthy/falsey)
- :action! (fn [{:keys [signal state action] :as fsm} value] ... new-value)}
+{:guard?  (fn [{:keys [signal state transition to-state guard] :as fsm} value] ... truthy/falsey)
+ :action! (fn [{:keys [signal state transition to-state action] :as fsm} value] ... new-value)}
 ```
 
 - The first argument is the FSM, with the `:signal`, the name of the current
-  `:state`, and the `:guard` or `:action` being run.
+  `:state`, the `:transition` being taken and its target state as `:to-state`
+  (the current state when the transition stays in it), and the `:guard` or
+  `:action` being run. All guards and actions of a transition (the `:leave`,
+  the transition's own, and the `:enter` or `:stay` ones) see the same
+  transition.
 - The second argument is the value. Guards return truthy to allow the
   transition, actions return the new value. After the actions, tilakone sets
   the new state in the value.

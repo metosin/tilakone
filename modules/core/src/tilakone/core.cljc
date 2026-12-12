@@ -205,8 +205,9 @@
      :state-path Any ;                                  Where the current state is in the value, default :state
      :match?     (fn [signal on] ... true/false) ;      Signal matching predicate
      ; The guard? and action! get the FSM, with the :signal, the :state (name
-     ; of the current state) and the :guard or :action data, and the value as the
+     ; of the current state), the :transition being taken and its target state
+     ; as :to-state, and the :guard or :action data, and the value as the
      ; second argument:
-     :guard?     (fn [{:keys [signal state guard] :as fsm} value] ... true/false)
-     :action!    (fn [{:keys [signal state action] :as fsm} value] ... value)}) ; returns the new value
+     :guard?     (fn [{:keys [signal state transition to-state guard] :as fsm} value] ... true/false)
+     :action!    (fn [{:keys [signal state transition to-state action] :as fsm} value] ... value)}) ; returns the new value
   )
