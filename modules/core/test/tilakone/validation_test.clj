@@ -6,7 +6,6 @@
             [tilakone.validation :as v])
   (:import (clojure.lang ExceptionInfo)))
 
-
 (deftest explain-test
   (testing "valid FSMs have no errors"
     (doseq [[desc fsm] f/valid]
@@ -21,7 +20,6 @@
         (is (= types (set (map :type (tk/explain fsm)))))
         (is (every? (comp string? :message) (tk/explain fsm)))))))
 
-
 (deftest error-data-test
   (is (match? [{:type       ::tk/unknown-target-state
                 :state      :submitted
@@ -33,7 +31,6 @@
                 :state   :draft
                 :message "state [:draft] is defined 2 times"}]
               (tk/explain (get-in f/invalid ["duplicate state" :fsm])))))
-
 
 (deftest compile-validates-test
   (testing "compile throws with all errors"
@@ -55,7 +52,6 @@
       (is (match? {:state :submitted, :title "Other"}
                   (tk/apply-signal fsm {:state :draft, :title "Other"} :submit))))))
 
-
 (deftest explain-option-test
   (let [fsm (get-in f/invalid ["unknown target state" :fsm])]
     (testing "errors from :validation are returned first, without the core checks"
@@ -67,9 +63,8 @@
     (testing ":validation sees the functions from the options"
       (is (tk/validate f/document {:guard?  f/guard?
                                    :validation (fn [fsm]
-                                              (when-not (identical? f/guard? (:guard? fsm))
-                                                [{:type :my/error, :message "no guard?"}]))})))))
-
+                                                 (when-not (identical? f/guard? (:guard? fsm))
+                                                   [{:type :my/error, :message "no guard?"}]))})))))
 
 (deftest validation-protocol-test
   (let [calls      (atom {:validator 0, :explainer 0})

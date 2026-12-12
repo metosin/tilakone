@@ -3,11 +3,9 @@
       [(:require [goog.string :as gstring]
                  [goog.string.format])]))
 
-
 ;;
 ;; Generic utils:
 ;;
-
 
 (defn find-first [pred? coll]
   (some (fn [v]
@@ -15,16 +13,13 @@
             v))
         coll))
 
-
 (defn- fmt [& args]
   #?(:clj  (apply format args)
      :cljs (apply gstring/format args)))
 
-
 ;;
 ;; State:
 ;;
-
 
 ;;
 ;; Compilation:
@@ -34,7 +29,6 @@
 ;; and `assoc` (e.g. a new :state or :value) keeps it compiled.
 ;;
 
-
 (defn- compiled
   "The compiled data of the FSM, if it's compiled from its current `:states`."
   [fsm]
@@ -42,10 +36,8 @@
     (when (and c (identical? (:states c) (:states fsm)))
       c)))
 
-
 (defn compiled? [fsm]
   (some? (compiled fsm)))
-
 
 (defn- state-index [states]
   ; The first state with a name wins, as in a linear search:
@@ -57,7 +49,6 @@
           {}
           states))
 
-
 (defn compile-fsm
   "Returns the FSM with its compiled data in the metadata. Returns the FSM as is
   if it's already compiled from its current `:states`."
@@ -68,17 +59,14 @@
       (vary-meta fsm assoc ::compiled {:states states
                                        :index  (state-index states)}))))
 
-
 (defn state
   "The state with the given name. Uses the compiled index; an uncompiled FSM is
   compiled for this lookup, which costs about the same as a linear search."
   [fsm state-name]
   (-> fsm (compile-fsm) (compiled) :index (get state-name)))
 
-
 (defn current-state [fsm]
   (state fsm (-> fsm :state)))
-
 
 ;;
 ;; Helper to find guards or actions:
@@ -96,15 +84,12 @@
               (-> transition fn-type)
               (-> fsm (state to) :enter fn-type)))))
 
-
 (def ^:private get-transition-guards (partial get-transition-fns :guards))
 (def ^:private get-transition-actions (partial get-transition-fns :actions))
-
 
 ;;
 ;; Callbacks:
 ;;
-
 
 (defn- callback-fsm
   "The FSM given to the `guard?` and `action!` callbacks: the value is given to
@@ -114,11 +99,9 @@
       (dissoc :value)
       (assoc :signal signal)))
 
-
 ;;
 ;; Guards:
 ;;
-
 
 (defn- missing-fn! [type fn-key data-key data fsm]
   (throw (ex-info (fmt "%s %s in state [%s], but the FSM has no %s function"
@@ -130,7 +113,6 @@
                    :state   (-> fsm :state)
                    :signal  (-> fsm :signal)
                    data-key data})))
-
 
 (defn- try-guard [fsm value guard]
   ; Checked outside the try, so that a missing function is an error and not a
@@ -148,7 +130,6 @@
        :guard  guard
        :result e})))
 
-
 (defn apply-guards [fsm signal transition]
   (let [value (-> fsm :value)
         fsm   (callback-fsm fsm signal)]
@@ -156,15 +137,12 @@
          (map #(try-guard fsm value %))
          (seq))))
 
-
 ;;
 ;; Transitions:
 ;;
 
-
 (defn- default-match? [signal on]
   (= signal on))
-
 
 (defn get-transitions [fsm signal]
   (let [match? (-> fsm :match? (or default-match?))]
@@ -175,7 +153,6 @@
                    (or (= on :tilakone.core/_)
                        (match? signal on))))
          (seq))))
-
 
 (defn- check-transition
   "Runs the guards of the transition until one rejects it. Returns a map with
@@ -193,7 +170,6 @@
              :transition transition}
       rejected (assoc :rejected-by-guards [rejected]))))
 
-
 (defn- missing-transition! [fsm signal]
   (let [state-name (-> fsm (current-state) :name)]
     (throw (ex-info (fmt "missing transition from state [%s] with signal [%s]"
@@ -202,7 +178,6 @@
                     {:type   :tilakone.core/missing-transition
                      :state  state-name
                      :signal signal}))))
-
 
 (defn- none-allowed! [fsm signal transition-checks]
   (let [state-name (-> fsm (current-state) :name)]
@@ -214,7 +189,6 @@
                      :signal      signal
                      ; Every candidate transition, with the guard that rejected it:
                      :transitions transition-checks}))))
-
 
 (defn get-transition [fsm signal]
   (let [transitions (or (get-transitions fsm signal)
@@ -232,11 +206,9 @@
       (:transition result)
       (none-allowed! fsm signal result))))
 
-
 ;;
 ;; Actions:
 ;;
-
 
 (defn apply-actions
   "Runs the actions of the transition and returns the new value."

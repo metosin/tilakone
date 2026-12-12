@@ -4,50 +4,47 @@
             [tilakone.core :as tk :refer [_]])
   (:import (clojure.lang ExceptionInfo)))
 
-
 (def states [{:name        :a
               :enter       {:guards  [:->a]
-                                :actions [:->a]}
+                            :actions [:->a]}
               :stay        {:guards  [:a]
-                                :actions [:a]}
+                            :actions [:a]}
               :leave       {:guards  [:a->]
-                                :actions [:a->]}
+                            :actions [:a->]}
               :transitions [{:on      \a
-                                 :to      :a
-                                 :guards  [:a->a]
-                                 :actions [:a->a]}
+                             :to      :a
+                             :guards  [:a->a]
+                             :actions [:a->a]}
 
-                                {:on      \b
-                                 :to      :b
-                                 :guards  [:a->b]
-                                 :actions [:a->b]}
+                            {:on      \b
+                             :to      :b
+                             :guards  [:a->b]
+                             :actions [:a->b]}
 
-                                {:on     _
-                                 :to     :c
-                                 :guards [:a->c], :actions [:a->c]}]}
+                            {:on     _
+                             :to     :c
+                             :guards [:a->c], :actions [:a->c]}]}
 
              {:name        :b
               :enter       {:guards  [:->b]
-                                :actions [:->b]}
+                            :actions [:->b]}
               :stay        {:guards  [:b]
-                                :actions [:b]}
+                            :actions [:b]}
               :leave       {:guards  [:b->]
-                                :actions [:b->]}
+                            :actions [:b->]}
               :transitions [{:on      \a
-                                 :to      :a
-                                 :guards  [:b->a]
-                                 :actions [:b->a]}
+                             :to      :a
+                             :guards  [:b->a]
+                             :actions [:b->a]}
 
-                                {:on      \b
-                                 :to      :b
-                                 :guards  [:b->b]
-                                 :actions [:b->b]}]}
+                            {:on      \b
+                             :to      :b
+                             :guards  [:b->b]
+                             :actions [:b->b]}]}
 
              {:name  :c
               :enter {:guards  [:->c]
-                          :actions [:->c]}}])
-
-
+                      :actions [:->c]}}])
 
 (deftest apply-signal-test
   (let [fsm {:states  states
@@ -90,7 +87,6 @@
                           :signal \x}
                          (tk/apply-signal fsm value \x))))))
 
-
 (deftest apply-guards-test
   (let [with-allow (fn [allow]
                      {:states states
@@ -98,36 +94,35 @@
                                 (allow guard))})]
     (testing "don't allow anything, report all transitions with all guards returning `false`"
       (is (match? [[{:to :a} [{:guard :a->a, :allow? false}
-                                  {:guard :a,,,, :allow? false}]]
+                              {:guard :a,,,, :allow? false}]]
                    [{:to :c} [{:guard :a->,, :allow? false}
-                                  {:guard :a->c, :allow? false}
-                                  {:guard :->c,, :allow? false}]]]
+                              {:guard :a->c, :allow? false}
+                              {:guard :->c,, :allow? false}]]]
                   (tk/apply-guards (with-allow #{}) {:state :a} \a))))
 
     (testing "allow :a->a"
       (is (match? [[{:to :a} [{:guard :a->a, :allow? true}
-                                  {:guard :a,,,, :allow? false}]]
+                              {:guard :a,,,, :allow? false}]]
                    [{:to :c} [{:guard :a->,, :allow? false}
-                                  {:guard :a->c, :allow? false}
-                                  {:guard :->c,, :allow? false}]]]
+                              {:guard :a->c, :allow? false}
+                              {:guard :->c,, :allow? false}]]]
                   (tk/apply-guards (with-allow #{:a->a}) {:state :a} \a))))
 
     (testing "allow :a->a and :a"
       (is (match? [[{:to :a} [{:guard :a->a, :allow? true}
-                                  {:guard :a,,,, :allow? true}]]
+                              {:guard :a,,,, :allow? true}]]
                    [{:to :c} [{:guard :a->,, :allow? false}
-                                  {:guard :a->c, :allow? false}
-                                  {:guard :->c,, :allow? false}]]]
+                              {:guard :a->c, :allow? false}
+                              {:guard :->c,, :allow? false}]]]
                   (tk/apply-guards (with-allow #{:a->a :a}) {:state :a} \a))))
 
     (testing "allow :a->a, :a, :a->, :a->c and :->c"
       (is (match? [[{:to :a} [{:guard :a->a, :allow? true}
-                                  {:guard :a,,,, :allow? true}]]
+                              {:guard :a,,,, :allow? true}]]
                    [{:to :c} [{:guard :a->,, :allow? true}
-                                  {:guard :a->c, :allow? true}
-                                  {:guard :->c,, :allow? true}]]]
+                              {:guard :a->c, :allow? true}
+                              {:guard :->c,, :allow? true}]]]
                   (tk/apply-guards (with-allow #{:a->a :a :a-> :a->c :->c}) {:state :a} \a))))))
-
 
 (deftest transfers-to-test
   (let [with-allow (fn [allow]
@@ -145,7 +140,6 @@
     (testing "allow :a->a, :a, :a->, :a->c and :->c"
       (is (= :a (tk/transfers-to (with-allow #{:a->a :a :a-> :a->c :->c}) {:state :a} \a))))))
 
-
 (deftest state-in-guards-and-actions
   (let [trace   (atom [])
         guard?  (fn [{:keys [guard state from-state to-state]} _value]
@@ -160,15 +154,15 @@
                   value)
         states  [{:name        :a
                   :leave       {:guards  [:leave-a?]
-                                    :actions [:leave-a!]}
+                                :actions [:leave-a!]}
                   :transitions [{:on      :signal
-                                     :to      :b
-                                     :guards  [:transition?]
-                                     :actions [:transition!]}]}
+                                 :to      :b
+                                 :guards  [:transition?]
+                                 :actions [:transition!]}]}
 
                  {:name  :b
                   :enter {:guards  [:enter-b?]
-                              :actions [:enter-b!]}}]
+                          :actions [:enter-b!]}}]
         fsm     {:states  states
                  :guard?  guard?
                  :action! action!}
@@ -183,7 +177,6 @@
                    [:transition! {:state :a}]
                    [:enter-b! {:state :a}]]
                   @trace)))))
-
 
 (deftest value-test
   (let [fsm {:states  [{:name        :draft
@@ -226,7 +219,6 @@
       (is (match? {:state :submitted, :states [], :guards :mine, :complete? true}
                   (tk/apply-signal fsm {:state :draft, :states [], :guards :mine, :complete? true} :submit))))))
 
-
 (deftest state-location-test
   (let [fsm {:states [{:name :draft, :transitions [{:on :submit, :to :submitted}]}
                       {:name :submitted}]}]
@@ -259,7 +251,6 @@
       (is (thrown-match? ExceptionInfo
                          {:type ::tk/unknown-state, :state nil}
                          (tk/transfers-to fsm {:status :draft} :submit))))))
-
 
 (deftest missing-callback-test
   (let [fsm {:states [{:name        :draft

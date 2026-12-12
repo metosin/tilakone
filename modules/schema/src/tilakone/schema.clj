@@ -8,7 +8,6 @@
   (:require [schema.core :as s]
             [tilakone.validation :as v]))
 
-
 (def StateName s/Any)
 (def TransitionName s/Any)
 (def Action s/Any)
@@ -16,13 +15,11 @@
 (def Guard s/Any)
 (def Fn (s/pred fn? 'fn?))
 
-
 (def ^:private defaults
   {:guard  Guard
    :action Action
    :state  StateName
    :signal Matcher})
-
 
 (defn- options->schemas [options]
   (let [{:keys [guard action state signal]} (merge defaults options)
@@ -33,8 +30,8 @@
                             (s/optional-key :desc)    s/Str
                             (s/optional-key :to)      state
                             :on                       (s/conditional
-                                                        #(= :tilakone.core/_ %) (s/eq :tilakone.core/_)
-                                                        :else signal)
+                                                       #(= :tilakone.core/_ %) (s/eq :tilakone.core/_)
+                                                       :else signal)
                             (s/optional-key :guards)  [guard]
                             (s/optional-key :actions) [action]
                             s/Keyword                 s/Any}
@@ -48,7 +45,6 @@
     {:guards-and-actions guards-and-actions
      :transition         transition
      :state              state-schema}))
-
 
 (defn fsm-schema
   "Returns the Schema of a machine. Options, each a schema, default `s/Any`:
@@ -74,14 +70,12 @@
     (s/optional-key :action!)    Fn
     s/Keyword                    s/Any}))
 
-
 (def GuardsAndActions (:guards-and-actions (options->schemas {})))
 (def Transition (:transition (options->schemas {})))
 (def State (:state (options->schemas {})))
 (def FSM
   "The FSM schema with the default options: your data can be anything."
   (fsm-schema))
-
 
 (defn create
   "Returns a validation for the `:validation` option of `tilakone.core/compile`,

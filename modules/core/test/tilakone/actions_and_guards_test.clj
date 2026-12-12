@@ -3,35 +3,32 @@
             [matcher-combinators.test]
             [tilakone.core :as tk :refer [_]]))
 
-
 (def count-ab
   [{:name        :start
     :transitions [{:on      \a
-                       :to      :found-a
-                       :actions [[:action :start :found-a]]}
-                      {:on      _
-                       :actions [[:action :start :start]]}]
+                   :to      :found-a
+                   :actions [[:action :start :found-a]]}
+                  {:on      _
+                   :actions [[:action :start :start]]}]
     :enter       {:actions [[:enter :start]]}
     :leave       {:actions [[:leave :start]]}
     :stay        {:actions [[:stay :start]]}}
 
    {:name        :found-a
     :transitions [{:on      \a
-                       :actions [[:action :found-a :found-a]]}
-                      {:on      \b
-                       :actions [[:action :found-a :found-a :via-guard-1]]}
-                      {:on      _
-                       :to      :start
-                       :actions [[:action :found-a :start :via-b-_]]}]
+                   :actions [[:action :found-a :found-a]]}
+                  {:on      \b
+                   :actions [[:action :found-a :found-a :via-guard-1]]}
+                  {:on      _
+                   :to      :start
+                   :actions [[:action :found-a :start :via-b-_]]}]
     :enter       {:actions [[:enter :found-a]]}
     :leave       {:actions [[:leave :found-a]]}
     :stay        {:actions [[:stay :found-a]]}}])
 
-
 (def count-ab-process {:states  count-ab
                        :action! (fn [{:keys [signal action]} value]
                                   (update value :trace conj (into [signal] action)))})
-
 
 (deftest actions-test
   (let [value {:state :start, :trace []}]
