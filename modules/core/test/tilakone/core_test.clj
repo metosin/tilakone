@@ -243,7 +243,7 @@
              :state  :draft}]
 
     (testing "a definition without functions is valid, and can be queried where no guards run"
-      (is (nil? (tk/validate fsm))))
+      (is (tk/validate fsm)))
 
     (testing "running a guard without :guard? throws"
       (is (thrown-match? ExceptionInfo

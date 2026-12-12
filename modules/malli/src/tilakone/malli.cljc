@@ -1,12 +1,12 @@
 (ns tilakone.malli
-  "The shape of a tilakone FSM as Malli schemas. `validate-fsm` checks the shape,
-  then the structure with `tilakone.core/validate`.
+  "The shape of a tilakone FSM as Malli schemas. `explainer` checks an FSM
+  against them, for the `:explain` option of `tilakone.core/explain` and
+  `tilakone.core/compile`.
 
   `fsm-schema` builds the FSM schema with your own schemas for the parts that are
   your data: the value, guards, actions, state names and signals."
   (:require [malli.core :as m]
-            [malli.error :as me]
-            [tilakone.validation :as v]))
+            [malli.error :as me]))
 
 
 (def ^:private defaults
@@ -66,40 +66,22 @@
   (fsm-schema))
 
 
-(defn validator
+(defn explainer
   "Returns a function that checks the shape of an FSM against the schema
-  (default `FSM`, e.g. from `fsm-schema`), and throws an `ex-info` with `:type`
-  `:tilakone.core/schema-error` (with the malli `:explain` and the humanized
-  `:schema-errors`) if it doesn't match. Returns the FSM if it does.
+  (default `FSM`, e.g. from `fsm-schema`), and returns `nil` if it matches, or
+  a seq of one error with `:type` `:tilakone.core/schema-error`, the humanized
+  `:schema-errors` and the malli `:explain`.
 
-  Use it as the `:validate` option of `tilakone.core/compile`:
+  Use it as the `:explain` option of `tilakone.core/explain` or
+  `tilakone.core/compile`:
 
-      (tk/compile definition {:validate (validator my-fsm-schema)})"
-  ([] (validator FSM))
+      (tk/explain definition {:explain (explainer my-fsm-schema)})"
+  ([] (explainer FSM))
   ([schema]
    (let [explainer (m/explainer schema)]
      (fn [fsm]
        (when-let [explain (explainer fsm)]
-         (throw (ex-info "FSM does not match schema"
-                         {:type          :tilakone.core/schema-error
-                          :schema-errors (me/humanize explain)
-                          :explain       explain})))
-       fsm))))
-
-
-(def ^:private default-validator (validator))
-
-
-(defn validate-fsm
-  "Checks the shape of the FSM (see `validator`), then its structure with
-  `tilakone.core/validate`, without compiling it. Throws an `ex-info` with
-  `:type` `:tilakone.core/schema-error` or `:tilakone.core/invalid-fsm` (with the
-  `:errors`). Returns the FSM if it's valid. Useful to check a definition before
-  storing it; to check while compiling, use `validator` with `tilakone.core/compile`.
-
-  Options:
-  - `:schema` the FSM schema to use, e.g. from `fsm-schema`. Default `FSM`."
-  ([fsm] (validate-fsm fsm {}))
-  ([fsm {:keys [schema]}]
-   ((if schema (validator schema) default-validator) fsm)
-   (v/validate! fsm)))
+         [{:type          :tilakone.core/schema-error
+           :message       "FSM does not match schema"
+           :schema-errors (me/humanize explain)
+           :explain       explain}])))))

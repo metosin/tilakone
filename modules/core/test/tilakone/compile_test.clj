@@ -87,21 +87,24 @@
         (is (match? {:state :submitted, :value {:title "x", :submitted? true}}
                     (tk/apply-signal (merge machine {:state :draft, :value {:title "x"}}) :submit)))))
 
-    (testing ":validate runs once, after the functions are added, before the core checks"
+    (testing ":explain runs once, after the functions are added"
       (let [calls (atom [])]
-        (tk/compile definition {:guard?   guard?
-                                :validate (fn [fsm] (swap! calls conj (contains? fsm :guard?)))})
-        (is (= [true] @calls)))
+        (tk/compile definition {:guard?  guard?
+                                :explain (fn [fsm] (swap! calls conj (contains? fsm :guard?)) nil)})
+        (is (= [true] @calls))))
+
+    (testing "errors from :explain make compile throw invalid-fsm"
       (is (thrown-match? clojure.lang.ExceptionInfo
-                         {:type :my/invalid}
-                         (tk/compile (assoc definition :state :unknown)
-                                     {:validate (fn [_] (throw (ex-info "no" {:type :my/invalid})))}))))
+                         {:type   ::tk/invalid-fsm
+                          :errors [{:type :my/invalid}]}
+                         (tk/compile definition
+                                     {:explain (constantly [{:type :my/invalid, :message "no"}])}))))
 
     (testing "an already compiled FSM is not validated again, only the functions are added"
       (let [machine (tk/compile definition)
             calls   (atom 0)
-            result  (tk/compile machine {:guard?   guard?
-                                         :validate (fn [_] (swap! calls inc))})]
+            result  (tk/compile machine {:guard?  guard?
+                                         :explain (fn [_] (swap! calls inc) nil)})]
         (is (= 0 @calls))
         (is (identical? guard? (:guard? result)))
         (is (u/compiled? result))))))
@@ -124,9 +127,9 @@
                   (tk/apply-guards definition :submit options)))
       (is (= :submitted (tk/transfers-to definition :submit options))))
 
-    (testing ":validate runs for an uncompiled FSM, not for a compiled one"
+    (testing ":explain runs for an uncompiled FSM, not for a compiled one"
       (let [calls    (atom 0)
-            options' (assoc options :validate (fn [_] (swap! calls inc)))]
+            options' (assoc options :explain (fn [_] (swap! calls inc) nil))]
         (tk/transfers-to definition :submit options')
         (is (= 1 @calls))
         (tk/transfers-to (tk/compile definition options) :submit options')

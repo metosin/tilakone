@@ -93,15 +93,20 @@
                 (current-state-errors fsm states))))))
 
 
-(defn validate!
-  "Throws an `ex-info` with `:type` `:tilakone.core/invalid-fsm` and the
-  `:errors` if the FSM has errors, otherwise returns the FSM."
-  [fsm]
-  (when-let [errors (errors fsm)]
-    (throw (ex-info (str "invalid FSM: " (->> errors
-                                              (map :message)
-                                              (interpose ", ")
-                                              (apply str)))
-                    {:type   :tilakone.core/invalid-fsm
-                     :errors (vec errors)})))
-  fsm)
+(defn explain
+  "The errors of the FSM: from the `:explain` option first, and if it finds none,
+  from `errors`. The functions in the options are added to the FSM first."
+  [fsm options]
+  (let [fsm (merge fsm (select-keys options [:guard? :action! :match?]))]
+    (or (when-let [explain (:explain options)]
+          (seq (explain fsm)))
+        (errors fsm))))
+
+
+(defn throw-invalid! [errors]
+  (throw (ex-info (str "invalid FSM: " (->> errors
+                                            (map :message)
+                                            (interpose ", ")
+                                            (apply str)))
+                  {:type   :tilakone.core/invalid-fsm
+                   :errors (vec errors)})))

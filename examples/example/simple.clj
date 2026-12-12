@@ -23,12 +23,12 @@
                 :inc-val (inc value)))
    :value   0})
 
-; Check the shape (tilakone.schema) and that the parts fit together (tk/validate):
+; Check the shape (tilakone.schema) and that the parts fit together:
 
-(tks/validate-fsm count-ab-process)
-;=> {:states ...
+(tk/explain count-ab-process {:explain (tks/explainer)})
+;=> nil
 
-(tk/validate (assoc-in count-ab-process [:states 1 :transitions 1 :to] :unknown))
+(tk/explain (assoc-in count-ab-process [:states 1 :transitions 1 :to] :unknown))
 ;=> ({:type    :tilakone.core/unknown-target-state
 ;     :message "state [:found-a] has transition [on \\b] to unknown state [:unknown]"
 ;     ...})

@@ -127,15 +127,16 @@ uncompiled one. It stays compiled when `:state` or `:value` change, and
 
 ## Validation
 
-`tk/validate` checks that the parts of an FSM fit together, and returns a seq
-of errors (or `nil`): duplicate state names, transitions to undefined states,
-and an undefined current state. It checks only the data, so a definition loaded
-from a database can be validated before the `:guard?` and `:action!` functions
-are attached. Running a guard or action without its function throws
-`:tilakone.core/missing-guard-fn` or `:tilakone.core/missing-action-fn`.
+`tk/explain` checks that the parts of an FSM fit together, and returns a seq of
+errors, or `nil` (`tk/validate` returns `true` or `false`): duplicate state
+names, transitions to undefined states, and an undefined current state. It
+checks only the data, so a definition loaded from a database can be checked
+before the `:guard?` and `:action!` functions are attached. Running a guard or
+action without its function throws `:tilakone.core/missing-guard-fn` or
+`:tilakone.core/missing-action-fn`.
 
 ```clj
-(tk/validate {:states [{:name :a, :transitions [{:on :x, :to :b}]}]})
+(tk/explain {:states [{:name :a, :transitions [{:on :x, :to :b}]}]})
 ;=> ({:type       :tilakone.core/unknown-target-state
 ;     :message    "state [:a] has transition [on :x] to unknown state [:b]"
 ;     :state      :a
@@ -144,27 +145,25 @@ are attached. Running a guard or action without its function throws
 ```
 
 `tk/compile`, and so every function given an uncompiled FSM, throws an
-`ex-info` with `:type` `:tilakone.core/invalid-fsm` and the `:errors` if the
-FSM is invalid. This is useful when state machines are data from a database or
-a user.
+`ex-info` with `:type` `:tilakone.core/invalid-fsm` and the same `:errors` if
+the FSM is invalid.
 
 The shape of the data (which keys, which types) can be checked with the
 optional schema modules, `tilakone.schema` (Prismatic Schema) or
 `tilakone.malli` (Malli). The core doesn't depend on either. Give their
-`validator` to `tk/compile`, which runs it and then the checks of
-`tk/validate`, once:
+`explainer` as the `:explain` option; its errors are reported first:
 
 ```clj
 (require '[tilakone.malli :as tkm])
 
-(tk/compile (load-definition db)
-            {:guard?   guard?
-             :action!  action!
-             :validate (tkm/validator)})
-```
+;; e.g. before storing a definition: errors as data
+(tk/explain definition {:explain (tkm/explainer)})
 
-To check a definition without compiling it, e.g. before storing it, use
-`validate-fsm`: it checks the shape, then calls `tk/validate`.
+;; when loading it: throws if it's invalid
+(tk/compile definition {:guard?   guard?
+                        :action!  action!
+                        :explain  (tkm/explainer)})
+```
 
 By default the schemas accept any value, guards, actions, state names and
 signals, as those are your data. Describe them with `fsm-schema`, e.g. to catch
@@ -178,8 +177,11 @@ a misspelled guard in a stored definition:
                    :state  [:enum :draft :submitted :approved]
                    :signal [:enum :submit :approve :reject]}))
 
-(tk/compile definition {:validate (tkm/validator document-schema)})
-(tkm/validate-fsm definition {:schema document-schema})
+(tk/explain definition {:explain (tkm/explainer document-schema)})
+;=> ({:type          :tilakone.core/schema-error
+;     :message       "FSM does not match schema"
+;     :schema-errors {:states [{:transitions [{:guards [["should be :has-title?"]]}]}]}
+;     ...})
 ```
 
 `tilakone.schema/fsm-schema` takes the same options as Prismatic schemas.

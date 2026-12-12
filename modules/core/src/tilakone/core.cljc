@@ -9,10 +9,10 @@
   ::_)
 
 
-(defn validate
-  "Checks that the parts of the FSM fit together. Returns a seq of errors, or
-  `nil` if there are none. Each error is a map with `:type`, `:message` and data
-  about where the error is. Checks:
+(defn explain
+  "Checks the FSM, and returns a seq of errors, or `nil` if it's valid. Each error
+  is a map with `:type`, `:message` and data about where the error is. Checks
+  that the parts fit together:
 
   - `:states` is a vector of maps, each with a `:name`
   - no two states have the same name (`:tilakone.core/duplicate-state`)
@@ -20,14 +20,24 @@
   - the current `:state`, if given, is a defined state (`:tilakone.core/unknown-state`)
 
   Only the data is checked, so a definition without the `:guard?` and `:action!`
-  functions (e.g. loaded from a database, before attaching them) can be
-  validated. Running a guard without `:guard?` or an action without `:action!`
-  throws `:tilakone.core/missing-guard-fn` / `:tilakone.core/missing-action-fn`.
+  functions (e.g. loaded from a database, before attaching them) can be checked.
+  Running a guard without `:guard?` or an action without `:action!` throws
+  `:tilakone.core/missing-guard-fn` / `:tilakone.core/missing-action-fn`.
 
-  The shape of the data (keys and types) can be checked with the optional
-  tilakone.schema or tilakone.malli modules."
-  [fsm]
-  (v/errors fsm))
+  Takes the options of `compile`. With `:explain`, e.g. `tilakone.malli/explainer`
+  or `tilakone.schema/explainer` to also check the shape of the data and your own
+  data, its errors are returned first, without the checks above."
+  ([fsm] (explain fsm nil))
+  ([fsm options]
+   (v/explain fsm options)))
+
+
+(defn validate
+  "Returns `true` if the FSM is valid, see `explain`. Takes the options of
+  `compile`."
+  ([fsm] (validate fsm nil))
+  ([fsm options]
+   (nil? (explain fsm options))))
 
 
 (defn compile
@@ -46,32 +56,32 @@
   its first argument, and replacing `:states` makes the FSM compile again on the
   next call.
 
-  Compiling validates the FSM (see `validate`) and throws an `ex-info` with
-  `:type` `:tilakone.core/invalid-fsm` and the `:errors` if it's invalid. As
-  uncompiled FSMs are compiled on each call, they are also validated on each
-  call.
+  Compiling checks the FSM (see `explain`) and throws an `ex-info` with `:type`
+  `:tilakone.core/invalid-fsm` and the `:errors` if it's invalid. As uncompiled
+  FSMs are compiled on each call, they are also checked on each call.
 
   Options:
 
   - `:guard?`, `:action!`, `:match?`: the functions, added to the FSM. Useful
     when the definition is data, e.g. from a database.
-  - `:validate`: a function of the FSM that throws if it's invalid, run before
-    the checks of `validate`. E.g. `tilakone.malli/validator` or
-    `tilakone.schema/validator` to check the shape and your own data.
+  - `:explain`: a function of the FSM that returns a seq of errors (maps with
+    `:type` and `:message`), or `nil`. Its errors are reported first, without
+    the checks of `explain`. E.g. `tilakone.malli/explainer` or
+    `tilakone.schema/explainer` to check the shape and your own data.
 
-  The functions are added first, so `:validate` sees them. An FSM that is
-  already compiled is not validated again: only the functions are added.
+  The functions are added first, so `:explain` sees them. An FSM that is
+  already compiled is not checked again: only the functions are added.
 
-  `apply-signal`, `apply-guards` and `transfers-to` take the same options as an
-  optional last argument, and give them to `compile`."
+  `explain`, `validate`, `apply-signal`, `apply-guards` and `transfers-to` take
+  the same options as an optional last argument."
   ([fsm] (compile fsm nil))
   ([fsm options]
    (let [fsm (merge fsm (select-keys options [:guard? :action! :match?]))]
      (if (u/compiled? fsm)
        fsm
-       (do (when-let [validate (:validate options)]
-             (validate fsm))
-           (-> fsm (v/validate!) (u/compile-fsm)))))))
+       (do (when-let [errors (explain fsm options)]
+             (v/throw-invalid! errors))
+           (u/compile-fsm fsm))))))
 
 
 (defn apply-signal

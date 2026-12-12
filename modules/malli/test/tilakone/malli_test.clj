@@ -1,41 +1,42 @@
 (ns tilakone.malli-test
   (:require [clojure.test :refer [deftest is testing]]
             [matcher-combinators.test]
-            [malli.core :as m]
             [tilakone.core :as tk]
             [tilakone.fixtures :as f]
             [tilakone.malli :as tkm])
   (:import (clojure.lang ExceptionInfo)))
 
 
-(deftest validate-fsm-test
-  (testing "valid FSMs"
-    (doseq [[desc fsm] f/valid]
-      (testing desc
-        (is (= fsm (tkm/validate-fsm fsm)))
-        (is (m/validate tkm/FSM fsm)))))
+(def shape-invalid-in-invalid
+  "FSMs in f/invalid that don't match the schema already."
+  #{"states not a vector" "state without name"})
 
-  (testing "FSMs whose parts don't fit together pass the schema, then fail core validation"
-    (doseq [[desc {:keys [fsm types]}] f/invalid
-            ; These don't match the schema already:
-            :when (not (#{"states not a vector" "state without name"} desc))]
-      (testing desc
-        (is (m/validate tkm/FSM fsm))
-        (is (thrown-match? ExceptionInfo
-                           {:type   :tilakone.core/invalid-fsm
-                            :errors (fn [errors] (= types (set (map :type errors))))}
-                           (tkm/validate-fsm fsm))))))
 
-  (testing "FSMs with the wrong shape fail the schema"
-    (doseq [[desc fsm] (merge f/invalid-shape
-                              (-> f/invalid
-                                  (select-keys ["states not a vector" "state without name"])
-                                  (update-vals :fsm)))]
-      (testing desc
-        (is (thrown-match? ExceptionInfo
-                           {:type          :tilakone.core/schema-error
-                            :schema-errors some?}
-                           (tkm/validate-fsm fsm)))))))
+(deftest explainer-test
+  (let [explain (tkm/explainer)]
+    (testing "valid FSMs"
+      (doseq [[desc fsm] f/valid]
+        (testing desc
+          (is (nil? (explain fsm)))
+          (is (nil? (tk/explain fsm {:explain explain}))))))
+
+    (testing "FSMs whose parts don't fit together match the schema; tk/explain then reports the core errors"
+      (doseq [[desc {:keys [fsm types]}] f/invalid
+              :when (not (shape-invalid-in-invalid desc))]
+        (testing desc
+          (is (nil? (explain fsm)))
+          (is (= types (set (map :type (tk/explain fsm {:explain explain}))))))))
+
+    (testing "FSMs with the wrong shape: only the schema error is reported"
+      (doseq [[desc fsm] (merge f/invalid-shape
+                                (-> f/invalid
+                                    (select-keys shape-invalid-in-invalid)
+                                    (update-vals :fsm)))]
+        (testing desc
+          (is (match? [{:type          :tilakone.core/schema-error
+                        :message       "FSM does not match schema"
+                        :schema-errors some?}]
+                      (tk/explain fsm {:explain explain}))))))))
 
 
 (def strict
@@ -49,7 +50,8 @@
 
 (deftest fsm-schema-test
   (testing "the document matches its own schema; tilakone.core/_ is allowed as a signal"
-    (is (= f/document (tkm/validate-fsm f/document {:schema strict}))))
+    (is (nil? ((tkm/explainer strict) f/document)))
+    (is (tk/validate f/document {:explain (tkm/explainer strict)})))
 
   (testing "the default schema accepts any data, the custom one checks it"
     (doseq [[desc fsm path] [["unknown guard" (assoc-in f/document [:states 0 :transitions 0 :guards] [:has-tilte?])
@@ -63,22 +65,23 @@
                              ["unknown state name" (assoc f/document :state :drafted)
                               [:state]]]]
       (testing desc
-        (is (m/validate tkm/FSM fsm))
-        (is (thrown-match? ExceptionInfo
-                           {:type          :tilakone.core/schema-error
-                            :schema-errors (fn [errors] (some? (get-in errors path)))}
-                           (tkm/validate-fsm fsm {:schema strict})))))))
+        (is (nil? ((tkm/explainer) fsm)))
+        (is (match? [{:type          :tilakone.core/schema-error
+                      :schema-errors (fn [errors] (some? (get-in errors path)))}]
+                    (tk/explain fsm {:explain (tkm/explainer strict)})))))))
 
 
-(deftest validator-with-compile-test
-  (testing "compile with the validator checks the shape, your own data and the structure"
+(deftest explainer-with-compile-test
+  (testing "compile with the explainer checks the shape, your own data and the structure"
     (is (tk/compile (dissoc f/document :guard? :action!)
-                    {:guard? f/guard?, :action! f/action!, :validate (tkm/validator strict)}))
+                    {:guard? f/guard?, :action! f/action!, :explain (tkm/explainer strict)}))
     (is (thrown-match? ExceptionInfo
-                       {:type :tilakone.core/schema-error}
+                       {:type   :tilakone.core/invalid-fsm
+                        :errors [{:type :tilakone.core/schema-error}]}
                        (tk/compile (assoc-in f/document [:states 0 :transitions 0 :guards] [:has-tilte?])
-                                   {:validate (tkm/validator strict)})))
+                                   {:explain (tkm/explainer strict)})))
     (is (thrown-match? ExceptionInfo
-                       {:type :tilakone.core/invalid-fsm}
+                       {:type   :tilakone.core/invalid-fsm
+                        :errors [{:type :tilakone.core/duplicate-state}]}
                        (tk/compile (get-in f/invalid ["duplicate state" :fsm])
-                                   {:validate (tkm/validator)})))))
+                                   {:explain (tkm/explainer)})))))
