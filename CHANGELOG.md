@@ -9,6 +9,12 @@
   returns the (possibly updated) FSM.
 - **Breaking:** `apply-guards` returns a result for every guard, not only for the guards that rejected the transition.
   Each result is a map with `:tilakone.core/allow?`, `:tilakone.core/guard` and `:tilakone.core/result`.
+- When guards reject every candidate transition, the `:tilakone.core/rejected-by-guard` error data has
+  `:tilakone.core/transitions`: each candidate transition with `:tilakone.core/allow?`, `:tilakone.core/transition`
+  and `:tilakone.core/rejected-by-guards` (the results of the guards that rejected it). To collect these, all guards of
+  a candidate transition are now run, not only the guards up to the first rejecting one. Guards of the transitions
+  after the first allowed one are still not run. Adapted from the
+  [cloudpermit fork](https://github.com/cloudpermit/tilakone).
 - Fixed: error messages in ClojureScript use `goog.string/format` ([#1](https://github.com/metosin/tilakone/pull/1)).
 - Maintenance: CI on GitHub Actions (tests on Java 11–25, ClojureScript compile check, clj-kondo), tests use
   matcher-combinators, LICENSE file added.

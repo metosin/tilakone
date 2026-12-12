@@ -98,11 +98,17 @@
          (seq))))
 
 
-(defn- allowed-transition? [fsm signal transition]
-  (let [fsm    (assoc fsm :tilakone.core/signal signal)
-        allow? (fn [guard] (-> (try-guard fsm guard) :tilakone.core/allow?))
-        guards (get-transition-guards fsm transition)]
-    (every? allow? guards)))
+(defn- check-transition
+  "Runs all guards of the transition. Returns a map with `:tilakone.core/allow?`
+  and `:tilakone.core/transition`, plus `:tilakone.core/rejected-by-guards` (the
+  results of the guards that rejected the transition) if it was not allowed."
+  [fsm signal transition]
+  (let [rejected (->> (apply-guards fsm signal transition)
+                      (remove :tilakone.core/allow?)
+                      (vec))]
+    (cond-> {:tilakone.core/allow?     (empty? rejected)
+             :tilakone.core/transition transition}
+      (seq rejected) (assoc :tilakone.core/rejected-by-guards rejected))))
 
 
 (defn- missing-transition! [fsm signal]
@@ -118,7 +124,7 @@
                    :tilakone.core/signal signal})))
 
 
-(defn- none-allowed! [fsm signal]
+(defn- none-allowed! [fsm signal transition-checks]
   (throw (ex-info #?(:clj  (format "transition from state [%s] with signal [%s] forbidden by guard(s)"
                                   (-> fsm (current-state) :tilakone.core/name)
                                   (-> signal pr-str))
@@ -128,15 +134,26 @@
                   {:tilakone.core/type   :tilakone.core/error
                    :tilakone.core/error  :tilakone.core/rejected-by-guard
                    :tilakone.core/state  (-> fsm (current-state))
-                   :tilakone.core/signal signal})))
+                   :tilakone.core/signal signal
+                   ; Every candidate transition, with the guards that rejected it:
+                   :tilakone.core/transitions transition-checks})))
 
 
 (defn get-transition [fsm signal]
   (let [transitions (or (get-transitions fsm signal)
                         (missing-transition! fsm signal))
-        allow?      (partial allowed-transition? fsm signal)]
-    (or (find-first allow? transitions)
-        (none-allowed! fsm signal))))
+        ; Stops at the first allowed transition, so the guards of the later
+        ; transitions are not run:
+        result      (reduce (fn [rejected transition]
+                              (let [check (check-transition fsm signal transition)]
+                                (if (:tilakone.core/allow? check)
+                                  (reduced check)
+                                  (conj rejected check))))
+                            []
+                            transitions)]
+    (if (map? result)
+      (:tilakone.core/transition result)
+      (none-allowed! fsm signal result))))
 
 
 ;;

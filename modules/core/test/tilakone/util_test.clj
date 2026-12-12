@@ -130,8 +130,16 @@
     (testing "disallowing also :->c (enter :c) causes none to be available"
       (let [ctx (with-allow fsm #{:a->a :a-> :a->c})]
         (is (thrown-match? ExceptionInfo
-                           {:tilakone.core/error  :tilakone.core/rejected-by-guard
-                            :tilakone.core/signal \a}
+                           {:tilakone.core/error       :tilakone.core/rejected-by-guard
+                            :tilakone.core/signal      \a
+                            :tilakone.core/transitions [{:tilakone.core/allow?             false
+                                                         :tilakone.core/transition         {:tilakone.core/to :a}
+                                                         :tilakone.core/rejected-by-guards [{:tilakone.core/guard  :a
+                                                                                             :tilakone.core/allow? false}]}
+                                                        {:tilakone.core/allow?             false
+                                                         :tilakone.core/transition         {:tilakone.core/to :c}
+                                                         :tilakone.core/rejected-by-guards [{:tilakone.core/guard  :->c
+                                                                                             :tilakone.core/allow? false}]}]}
                            (u/get-transition ctx \a)))))
 
     (testing "in state :b signal \\x is not allowed"
@@ -143,6 +151,25 @@
                             :tilakone.core/state  :b
                             :tilakone.core/signal \x}
                            (u/get-transition ctx \x)))))))
+
+(deftest get-transition-runs-guards-test
+  (let [trace      (atom [])
+        with-allow (fn [allow]
+                     {:tilakone.core/states states
+                      :tilakone.core/state  :a
+                      :tilakone.core/guard? (fn [{:tilakone.core/keys [guard]}]
+                                              (swap! trace conj guard)
+                                              (allow guard))})]
+    (testing "guards of the transitions after the first allowed one are not run"
+      (reset! trace [])
+      (is (match? {:tilakone.core/to :a} (u/get-transition (with-allow #{:a->a :a}) \a)))
+      (is (= [:a->a :a] @trace)))
+
+    (testing "all guards of a rejected transition are run"
+      (reset! trace [])
+      (is (match? {:tilakone.core/to :c} (u/get-transition (with-allow #{:a :a-> :a->c :->c}) \a)))
+      (is (= [:a->a :a :a-> :a->c :->c] @trace)))))
+
 
 ;;
 ;; Actions:
