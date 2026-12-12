@@ -76,13 +76,18 @@
 
   Options, not added to the FSM:
 
-  - `:validation`: checks the shape of the data and your own data, e.g.
+  - `:validation`: checks the FSM, and the signals and values at runtime, e.g.
     `(tilakone.malli/create {:schema ...})` or `(tilakone.schema/create ...)`,
     or any `tilakone.validation/Validation`. Its errors are reported first,
     without the checks of `explain`. Its fast validator is used, and its
     explainer only if the FSM is invalid. A plain function of the FSM
     that returns a seq of errors (maps with `:type` and `:message`) or `nil`
     works too.
+
+    With `tilakone.malli/create` or `tilakone.schema/create`, the compiled FSM
+    also checks at runtime that signals match the FSM's `:signal-schema`, and
+    that the new value of `apply-signal` matches its new state's value schema
+    (`:value-schema`), see `transition`.
 
   The options are added first, so `:validation` sees them. A fsm that is
   already compiled is not checked again: only the options are added.
@@ -98,7 +103,7 @@
              (v/throw-invalid! (or (explain fsm options)
                                    [{:type    ::invalid-fsm
                                      :message "the :validation's validator rejected the FSM, but its explainer found no errors"}])))
-           (u/compile-fsm fsm))))))
+           (u/compile-fsm fsm {:checks (some-> (:validation options) (v/-checks fsm))}))))))
 
 ;;
 ;; Reading and writing the current state in the value:
@@ -133,24 +138,75 @@
     (assoc fsm :state state-name :value value)))
 
 ;;
+;; Runtime checks, if the FSM was compiled with a `:validation` that has them:
+;;
+
+(defn- signal-errors [fsm signal]
+  (when-let [check (:signal (u/checks fsm))]
+    (seq (check signal))))
+
+(defn- check-signal! [fsm signal]
+  (when-let [errors (signal-errors fsm signal)]
+    (throw (ex-info (str "invalid signal: " (pr-str signal))
+                    {:type   ::invalid-signal
+                     :signal signal
+                     :errors (vec errors)}))))
+
+(defn- check-value! [fsm value state-name]
+  (when-let [check (:value (u/checks fsm))]
+    (when-let [errors (seq (check value))]
+      (throw (ex-info (str "invalid value in state " (pr-str state-name))
+                      {:type   ::invalid-value
+                       :state  state-name
+                       :errors (vec errors)})))))
+
+;;
 ;; Signals:
 ;;
 
-(defn apply-signal
-  "Applies the signal to the value, and returns the new value: as updated by the
-  actions, with the new state. The `options` are given to `compile`.
+(defn transition
+  "Applies the signal to the value, and returns what happened:
+
+      {:value      <the new value>
+       :signal     <the signal>
+       :from       <the name of the state before>
+       :to         <the name of the state after>
+       :transition <the transition map that was taken>}
+
+  E.g. to record the transition in the value's history. `apply-signal` returns
+  just the `:value`. The `options` are given to `compile`.
 
   Throws if no transition matches the signal (`:tilakone.core/missing-transition`),
   if the guards reject every matching transition
   (`:tilakone.core/rejected-by-guard`), or if the value's current state isn't
-  defined (`:tilakone.core/unknown-state`)."
-  ([fsm value signal] (apply-signal fsm value signal nil))
+  defined (`:tilakone.core/unknown-state`). With the runtime checks of a
+  `:validation` (see `compile`), also if the signal doesn't match the FSM's
+  `:signal-schema` (`:tilakone.core/invalid-signal`), or the new value doesn't
+  match its new state's value schema (`:tilakone.core/invalid-value`): then no
+  new value is returned."
+  ([fsm value signal] (transition fsm value signal nil))
   ([fsm value signal options]
-   (let [fsm    (compile fsm options)
+   (let [fsm        (compile fsm options)
+         _          (check-signal! fsm signal)
          ctx        (context fsm value)
          transition (u/get-transition ctx signal)
-         to-state   (-> transition :to (or (:state ctx)))]
-     (set-state fsm (u/apply-actions ctx signal transition) to-state))))
+         from-state (:state ctx)
+         to-state   (-> transition :to (or from-state))
+         value'     (set-state fsm (u/apply-actions ctx signal transition) to-state)]
+     (check-value! fsm value' to-state)
+     {:value      value'
+      :signal     signal
+      :from       from-state
+      :to         to-state
+      :transition transition})))
+
+(defn apply-signal
+  "Applies the signal to the value, and returns the new value: as updated by the
+  actions, with the new state. See `transition` for what it throws. The
+  `options` are given to `compile`."
+  ([fsm value signal] (apply-signal fsm value signal nil))
+  ([fsm value signal options]
+   (:value (transition fsm value signal options))))
 
 (defn apply-guards
   "Resolves all transitions from the value's current state that match the
@@ -168,15 +224,83 @@
 
 (defn transfers-to
   "Returns the name of the state the signal would transfer the value to if
-  applied, or `nil` if the signal is not allowed. The `options` are given to
-  `compile`."
+  applied, or `nil` if the signal is not allowed: no transition matches it, the
+  guards reject them, or it doesn't match the FSM's `:signal-schema` (with the
+  runtime checks of a `:validation`). The `options` are given to `compile`."
   ([fsm value signal] (transfers-to fsm value signal nil))
   ([fsm value signal options]
-   (->> (apply-guards fsm value signal options)
-        (u/find-first (fn [[_ guard-results]]
-                        (every? :allow? guard-results)))
-        first
-        :to)))
+   (let [fsm (compile fsm options)]
+     (when-not (signal-errors fsm signal)
+       (when-let [[transition] (->> (apply-guards fsm value signal)
+                                    (u/find-first (fn [[_ guard-results]]
+                                                    (every? :allow? guard-results))))]
+         ; A transition without :to stays in the current state:
+         (or (:to transition) (current-state fsm value)))))))
+
+;;
+;; Queries:
+;;
+
+(defn transitions
+  "The transitions of the value's current state, whether their guards allow
+  them or not. The `options` are given to `compile`."
+  ([fsm value] (transitions fsm value nil))
+  ([fsm value options]
+   (let [ctx (context (compile fsm options) value)]
+     (-> ctx (u/current-state) :transitions (vec)))))
+
+(defn allowed-signals
+  "Returns the signals of `candidates` that would be allowed for the value now,
+  see `transfers-to`. E.g. to decide which actions to offer a user, given the
+  signals the user could send:
+
+      (allowed-signals fsm document [{:type :approve, :by user}
+                                     {:type :reject, :by user}])
+
+  The candidates come from the caller, as signals can be any data, and a
+  transition's `:on` can match many signals (`tilakone.core/_`, a custom
+  `:match?`). The `options` are given to `compile`."
+  ([fsm value candidates] (allowed-signals fsm value candidates nil))
+  ([fsm value candidates options]
+   (let [fsm (compile fsm options)]
+     (filterv #(some? (transfers-to fsm value %)) candidates))))
+
+;;
+;; Building variants of a definition, e.g. a customer's version of a default
+;; process. These change `:states`, so the FSM is compiled again on its next use.
+;;
+
+(defn assoc-state
+  "Adds the state to the FSM, or replaces the state with the same `:name`,
+  keeping its position."
+  [fsm state]
+  (let [states (:states fsm)
+        i      (first (keep-indexed (fn [i s] (when (= (:name s) (:name state)) i)) states))]
+    (assoc fsm :states (if i
+                         (assoc (vec states) i state)
+                         (conj (vec states) state)))))
+
+(defn update-state
+  "Updates the state with the name with `(apply f state args)`, keeping its
+  position. Throws if there's no such state."
+  [fsm state-name f & args]
+  (let [state (some #(when (= state-name (:name %)) %) (:states fsm))]
+    (when-not state
+      (throw (ex-info (str "no state " (pr-str state-name))
+                      {:type  ::unknown-state
+                       :state state-name})))
+    (assoc-state fsm (assoc (apply f state args) :name state-name))))
+
+(defn remove-states
+  "Removes the states with the names."
+  [fsm state-names]
+  (let [remove? (set state-names)]
+    (update fsm :states #(into [] (remove (comp remove? :name)) %))))
+
+(defn merge-states
+  "Adds or replaces the states, see `assoc-state`."
+  [fsm states]
+  (reduce assoc-state fsm states))
 
 (comment
 

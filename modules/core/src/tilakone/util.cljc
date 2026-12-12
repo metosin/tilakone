@@ -50,14 +50,22 @@
           states))
 
 (defn compile-fsm
-  "Returns the FSM with its compiled data in the metadata. Returns the FSM as is
-  if it's already compiled from its current `:states`."
+  "Returns the FSM with its compiled data in the metadata, with `extra` data,
+  e.g. the runtime `:checks`. Returns the FSM as is if it's already compiled
+  from its current `:states`."
+  ([fsm] (compile-fsm fsm nil))
+  ([fsm extra]
+   (if (compiled? fsm)
+     fsm
+     (let [states (:states fsm)]
+       (vary-meta fsm assoc ::compiled (merge extra
+                                              {:states states
+                                               :index  (state-index states)}))))))
+
+(defn checks
+  "The runtime checks of a compiled FSM, see `tilakone.validation/Checks`."
   [fsm]
-  (if (compiled? fsm)
-    fsm
-    (let [states (:states fsm)]
-      (vary-meta fsm assoc ::compiled {:states states
-                                       :index  (state-index states)}))))
+  (:checks (compiled fsm)))
 
 (defn state
   "The state with the given name. Uses the compiled index; an uncompiled FSM is
