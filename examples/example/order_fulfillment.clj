@@ -3,13 +3,16 @@
 
   - A default process is defined once. Customers get variants of it, built in
     code with `tk/assoc-state`, `tk/update-state`, `tk/remove-states` and
-    `tk/merge-states`: a big customer approves large orders first, a small
-    shop's supplier ships directly, without picking in our warehouse.
+    `tk/merge-states`: big customers approve orders over their own limit
+    first, a small shop's supplier ships directly, without picking in our
+    warehouse.
   - Most signals come from other systems: the payment provider, the warehouse
     and the carrier. They carry data, e.g. the paid amount or a tracking code.
   - The order keeps its state under `:status`, and a history of its
     transitions.
   - The guards and actions are implemented in a `tilakone.registry`, by name.
+    Most are keywords, but the approval guards are tuples with the customer's
+    limit, e.g. `[:needs-approval 10000]`, checked by their schema.
   - Each variant can be drawn, to review it with the customer.
 
   The orders are kept in an atom."
@@ -62,18 +65,17 @@
 ;; Variants per customer
 ;;
 
-(def approval-limit 10000)
-
-(def bigco-process
-  "Orders over the approval limit need the customer's approval before they can
-  be paid."
-  (-> default-process
+(defn with-approval
+  "Orders over the limit need the customer's approval before they can be paid.
+  The limit is a parameter of the guards, so each customer can have their own."
+  [process limit]
+  (-> process
       (tk/update-state :new update :transitions
                        (fn [transitions]
-                         (into [{:on :submit, :to :awaiting-approval, :guards [:needs-approval]}]
+                         (into [{:on :submit, :to :awaiting-approval, :guards [[:needs-approval limit]]}]
                                (for [t transitions]
                                  (cond-> t
-                                   (= :payment-received (:on t)) (update :guards conj :approved-if-needed))))))
+                                   (= :payment-received (:on t)) (update :guards conj [:approved-if-needed limit]))))))
       (tk/assoc-state {:name        :awaiting-approval
                        :desc        "Waiting for the customer's approval"
                        :transitions [{:on :approved, :to :new, :actions [:record-approval]}
@@ -81,6 +83,9 @@
       (update :signal-schema conj
               [:submit [:map [:type :keyword]]]
               [:approved [:map [:type :keyword]]])))
+
+(def bigco-process (with-approval default-process 10000))
+(def megacorp-process (with-approval default-process 50000))
 
 (def dropship-process
   "The supplier ships directly to the customer: no picking in our warehouse."
@@ -98,35 +103,43 @@
 (defn match? [signal on]
   (= (:type signal) on))
 
-(defn- over-limit? [order]
-  (> (:total order) approval-limit))
+(defn- over-limit? [{[_ limit] :guard} order]
+  (> (:total order) limit))
 
 (def registry
   "The guards and actions of every process, by name. `registry/compile` checks
   that a process only uses these."
   {:guards  {:paid-in-full       {:desc "The payment covers the total"
                                   :fn   (fn [{:keys [signal]} order] (>= (:amount signal) (:total order)))}
-             :needs-approval     {:desc "Over the approval limit, and not approved yet"
-                                  :fn   (fn [_ order] (and (over-limit? order) (not (:approved? order))))}
-             :approved-if-needed {:desc "Under the approval limit, or approved"
-                                  :fn   (fn [_ order] (or (not (over-limit? order)) (:approved? order)))}}
+             ;; [:needs-approval limit], [:approved-if-needed limit]:
+             :needs-approval     {:desc   "Over the approval limit, and not approved yet"
+                                  :schema [:tuple [:= :needs-approval] pos-int?]
+                                  :fn     (fn [fsm order] (and (over-limit? fsm order) (not (:approved? order))))}
+             :approved-if-needed {:desc   "Under the approval limit, or approved"
+                                  :schema [:tuple [:= :approved-if-needed] pos-int?]
+                                  :fn     (fn [fsm order] (or (not (over-limit? fsm order)) (:approved? order)))}}
    :actions {:record-payment  {:fn (fn [{:keys [signal]} order] (assoc order :paid (:amount signal)))}
              :record-tracking {:fn (fn [{:keys [signal]} order] (assoc order :tracking (:tracking signal)))}
              :record-approval {:fn (fn [_ order] (assoc order :approved? true))}
              :refund          {:fn (fn [_ order] (assoc order :refunded (:paid order)))}}})
 
+(def validation
+  (tkm/create (tkm/registry-schemas registry)))
+
 (def processes
   "customer -> the compiled process. A process is checked when it's compiled:
-  a variant that e.g. removes a state but still has a transition to it, or uses
-  a guard that isn't in the registry, fails here, not with an order."
+  a variant that e.g. removes a state but still has a transition to it, uses
+  a guard that isn't in the registry, or gives a guard a wrong parameter,
+  fails here, not with an order."
   (into {}
         (for [[customer process] {:default   default-process
                                   :bigco     bigco-process
+                                  :megacorp  megacorp-process
                                   :smallshop dropship-process}]
           [customer (registry/compile process registry
                                       {:match?     match?
                                        :state-path :status
-                                       :validation (tkm/create (tkm/registry-schemas registry))})])))
+                                       :validation validation})])))
 
 (defn process-for [customer]
   (get processes customer (:default processes)))
@@ -193,13 +206,22 @@
   ;; Big orders of bigco need approval before they can be paid:
   (create-order! 2 :bigco 25000)
   (handle-signal! 2 {:type :payment-received, :amount 25000})
-  ;=> throws: forbidden by guard(s), [:approved-if-needed]
+  ;=> throws: forbidden by guard(s), [[:approved-if-needed 10000]]
   (handle-signal! 2 {:type :submit})
   ;=> {... :status :awaiting-approval ...}
   (handle-signal! 2 {:type :approved})
   ;=> {... :status :new, :approved? true ...}
   (handle-signal! 2 {:type :payment-received, :amount 25000})
   ;=> {... :status :paid ...}
+
+  ;; megacorp has a higher limit:
+  (create-order! 4 :megacorp 25000)
+  (handle-signal! 4 {:type :payment-received, :amount 25000})
+  ;=> {... :status :paid ...}
+
+  ;; The limit is checked by the guard's schema, when the variant is compiled:
+  (registry/compile (with-approval default-process "10000") registry {:validation validation})
+  ;=> throws: invalid FSM: FSM does not match schema
 
   ;; A small shop's orders aren't picked in our warehouse:
   (create-order! 3 :smallshop 80)

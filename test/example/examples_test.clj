@@ -5,6 +5,7 @@
             [clojure.test :refer [deftest is testing use-fixtures]]
             [matcher-combinators.test]
             [tilakone.core :as tk]
+            [tilakone.registry :as registry]
             [tilakone.schema :as tks]
             [example.count-ab-example :as count-ab]
             [example.fn-actions-and-guards :as fn-actions]
@@ -138,7 +139,7 @@
   (testing "bigco's variant: large orders need approval before payment"
     (of/create-order! 2 :bigco 25000)
     (is (thrown-match? ExceptionInfo
-                       {:transitions [{:rejected-by-guards [{:guard :approved-if-needed}]}]}
+                       {:transitions [{:rejected-by-guards [{:guard [:approved-if-needed 10000]}]}]}
                        (of/handle-signal! 2 {:type :payment-received, :amount 25000})))
     (is (= :awaiting-approval (:status (of/handle-signal! 2 {:type :submit}))))
     (is (match? {:status :new, :approved? true} (of/handle-signal! 2 {:type :approved})))
@@ -148,6 +149,21 @@
     (is (= :paid (:status (of/handle-signal! 2 {:type :payment-received, :amount 25000}))))
     (of/create-order! 6 :bigco 500)
     (is (= :paid (:status (of/handle-signal! 6 {:type :payment-received, :amount 500})))))
+
+  (testing "megacorp's variant: the same flow, with a higher limit"
+    (of/create-order! 4 :megacorp 25000)
+    (is (= :paid (:status (of/handle-signal! 4 {:type :payment-received, :amount 25000}))))
+    (of/create-order! 5 :megacorp 60000)
+    (is (= :awaiting-approval (:status (of/handle-signal! 5 {:type :submit})))))
+
+  (testing "the limit is checked by the guard's schema when a variant is compiled"
+    (is (thrown-match? ExceptionInfo
+                       {:type   ::tk/invalid-fsm
+                        :errors [{:type          ::tk/schema-error
+                                  :schema-errors {:states [{:transitions [{:guards [[nil ["should be a positive int"]]]}
+                                                                          {:guards [nil [nil ["should be a positive int"]]]}]}]}}]}
+                       (registry/compile (of/with-approval of/default-process "10000") of/registry
+                                         {:validation of/validation}))))
 
   (testing "smallshop's variant: no picking"
     (of/create-order! 3 :smallshop 80)
