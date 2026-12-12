@@ -145,6 +145,25 @@ optional schema modules: `tilakone.schema/validate-fsm` (Prismatic Schema) or
 `tilakone.malli/validate-fsm` (Malli). Both check the shape first, then call
 `tk/validate`. The core doesn't depend on either.
 
+By default the schemas accept any value, guards, actions, state names and
+signals, as those are your data. Describe them with `fsm-schema`, e.g. to catch
+a misspelled guard in a stored definition:
+
+```clj
+(require '[tilakone.malli :as tkm])
+
+(def document-schema
+  (tkm/fsm-schema {:value  [:map [:title :string]]
+                   :guard  [:enum :has-title?]
+                   :action [:enum :mark-submitted :notify-reviewer]
+                   :state  [:enum :draft :submitted :approved]
+                   :signal [:enum :submit :approve :reject]}))
+
+(tkm/validate-fsm fsm {:schema document-schema})
+```
+
+`tilakone.schema/fsm-schema` takes the same options as Prismatic schemas.
+
 ## Guards and actions
 
 Transitions, and the `:enter`, `:leave` and `:stay` of a state, can have

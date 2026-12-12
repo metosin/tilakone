@@ -35,3 +35,30 @@
                            {:type          :tilakone.core/schema-error
                             :schema-errors some?}
                            (tks/validate-fsm fsm)))))))
+
+
+(def strict
+  "The document FSM's own data, described with fsm-schema."
+  (tks/fsm-schema {:value  {:title s/Str}
+                   :guard  (s/enum :has-title?)
+                   :action (s/enum :mark-submitted :notify)
+                   :state  (s/enum :draft :submitted :approved)
+                   :signal (s/enum :submit :approve :reject)}))
+
+
+(deftest fsm-schema-test
+  (testing "the document matches its own schema; tilakone.core/_ is allowed as a signal"
+    (is (= f/document (tks/validate-fsm f/document {:schema strict}))))
+
+  (testing "the default schema accepts any data, the custom one checks it"
+    (doseq [[desc fsm] [["unknown guard" (assoc-in f/document [:states 0 :transitions 0 :guards] [:has-tilte?])]
+                        ["unknown action" (assoc-in f/document [:states 1 :enter :actions] [:notfy])]
+                        ["wrong value" (assoc f/document :value {:title 42})]
+                        ["unknown signal" (assoc-in f/document [:states 1 :transitions 0 :on] :aprove)]
+                        ["unknown state name" (assoc f/document :state :drafted)]]]
+      (testing desc
+        (is (nil? (s/check tks/FSM fsm)))
+        (is (some? (s/check strict fsm)))
+        (is (thrown-match? ExceptionInfo
+                           {:type :tilakone.core/schema-error}
+                           (tks/validate-fsm fsm {:schema strict})))))))
