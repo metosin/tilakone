@@ -62,9 +62,24 @@
                          {:type ::tk/invalid-fsm, :errors [{} {}]}
                          (registry/compile fsm registry)))))
 
-  (testing "and at runtime, e.g. with an FSM compiled with registry/options"
+  (testing "registry/validation reports them the same way in tk/explain, e.g. before saving a definition"
+    (let [fsm (review [:has-roel :reviewer] [:notify :reviewer])]
+      (is (match? [{:type ::registry/unknown-guard, :state :in-review, :at [:transitions 0 :guards 0]}]
+                  (tk/explain fsm {:validation (registry/validation registry)})))
+      (is (not (tk/validate fsm {:validation (registry/validation registry)})))
+      (is (tk/validate (review [:has-role :reviewer] [:notify :reviewer]) {:validation (registry/validation registry)}))))
+
+  (testing "with another validation, its errors come first"
+    (is (match? [{:type :other}]
+                (tk/explain (review [:has-roel :reviewer] [:notify :reviewer])
+                            {:validation (registry/validation registry (fn [_] [{:type :other, :message "other"}]))}))))
+
+  (testing "an FSM with the wrong shape doesn't throw: the shape is the schema's job"
+    (is (nil? (registry/explain {:states [{:name :a, :transitions {:on :x}, :enter [:x]}]} registry))))
+
+  (testing "and at runtime, e.g. with an FSM not compiled with registry/compile"
     (is (thrown-match? ExceptionInfo
                        {:type ::registry/unknown-action, :action [:notfy :reviewer]}
                        (tk/apply-signal (review [:has-role :reviewer] [:notfy :reviewer])
                                         {:state :draft} :submit
-                                        (registry/options registry))))))
+                                        (select-keys (registry/options registry) [:guard? :action!]))))))

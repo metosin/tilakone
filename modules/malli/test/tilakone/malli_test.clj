@@ -6,6 +6,7 @@
             [tilakone.core :as tk]
             [tilakone.fixtures :as f]
             [tilakone.malli :as tkm]
+            [tilakone.registry :as registry]
             [tilakone.validation :as v])
   (:import (clojure.lang ExceptionInfo)))
 
@@ -201,13 +202,21 @@
     (testing "a :multi on the registry's dispatch, with each entry's schema"
       (is (m/validate (:guard-schema schemas) [:has-role :reviewer]))
       (is (m/validate (:guard-schema schemas) :ready?) "an entry without :schema accepts any value with its name")
-      (is (not (m/validate (:guard-schema schemas) [:has-role :admin])))
-      (is (not (m/validate (:guard-schema schemas) [:no-such-guard]))))
+      (is (not (m/validate (:guard-schema schemas) [:has-role :admin]))))
 
-    (testing "as defaults for create: the shapes of the guards and actions are checked when compiling"
-      (is (tk/compile fsm {:validation (tkm/create schemas)}))
+    (testing "unknown names are left to registry/validation, unless :closed?"
+      (is (m/validate (:guard-schema schemas) [:no-such-guard]))
+      (is (not (m/validate (:guard-schema (tkm/registry-schemas registry {:closed? true})) [:no-such-guard]))))
+
+    (testing "with registry/compile, the shapes are checked by the schemas and the names by the registry"
+      (is (registry/compile fsm registry {:validation (tkm/create schemas)}))
       (is (thrown-match? ExceptionInfo
                          {:type   ::tk/invalid-fsm
                           :errors [{:type ::tk/schema-error}]}
-                         (tk/compile (assoc-in fsm [:states 1 :enter :actions 0 :to] "reviewer")
-                                     {:validation (tkm/create schemas)}))))))
+                         (registry/compile (assoc-in fsm [:states 1 :enter :actions 0 :to] "reviewer")
+                                           registry {:validation (tkm/create schemas)})))
+      (is (thrown-match? ExceptionInfo
+                         {:type   ::tk/invalid-fsm
+                          :errors [{:type ::registry/unknown-guard, :at [:transitions 0 :guards 0]}]}
+                         (registry/compile (assoc-in fsm [:states 1 :transitions 0 :guards 0] [:has-roel :reviewer])
+                                           registry {:validation (tkm/create schemas)}))))))

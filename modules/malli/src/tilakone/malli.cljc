@@ -109,18 +109,26 @@
 (defn registry-schemas
   "The `:guard-schema` and `:action-schema` of a `tilakone.registry` registry:
   a `:multi` on the registry's dispatch, with each entry's `:schema`, or
-  `:any` for an entry without one. Only the names in the registry are valid.
-  For the options of `create`:
+  `:any` for an entry without one. For the options of `create`:
 
-      (tkm/create (tkm/registry-schemas registry))"
-  [registry]
-  (into {}
-        (for [[kind k] [[:guards :guard-schema] [:actions :action-schema]]
-              :let [entries (get registry kind)]
-              :when (seq entries)]
-          [k (into [:multi {:dispatch (registry/dispatch registry kind)}]
-                   (for [[entry-name {:keys [schema]}] entries]
-                     [entry-name (or schema :any)]))])))
+      (registry/compile fsm registry {:validation (tkm/create (tkm/registry-schemas registry))})
+
+  The schemas check the shape of known guards and actions only, and accept
+  any other name: `tilakone.registry/validation` reports unknown names, with
+  where they are. Options:
+
+  - `:closed?`: reject names that aren't in the registry, e.g. to check an
+    FSM without the registry's validation. Default `false`."
+  ([registry] (registry-schemas registry nil))
+  ([registry {:keys [closed?]}]
+   (into {}
+         (for [[kind k] [[:guards :guard-schema] [:actions :action-schema]]
+               :let [entries (get registry kind)]
+               :when (seq entries)]
+           [k (cond-> (into [:multi {:dispatch (registry/dispatch registry kind)}]
+                            (for [[entry-name {:keys [schema]}] entries]
+                              [entry-name (or schema :any)]))
+                (not closed?) (conj [::m/default :any]))]))))
 
 (defn- schema-error [message explain]
   {:type          :tilakone.core/schema-error

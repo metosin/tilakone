@@ -69,16 +69,25 @@
         (f fsm value)
         (unknown! ::unknown-action :action action fsm)))))
 
+(defn- items
+  "The items of x if it's sequential, so that an FSM with the wrong shape
+  doesn't throw here: its shape is the schema's job."
+  [x]
+  (when (sequential? x) x))
+
 (defn- uses
   "Every guard or action of the FSM, with where it is."
   [fsm k]
-  (for [state (:states fsm)
+  (for [state (items (:states fsm))
         :when (map? state)
-        [where x] (concat (for [[i t] (map-indexed vector (:transitions state))
-                                [j x] (map-indexed vector (get t k))]
+        [where x] (concat (for [[i t] (map-indexed vector (items (:transitions state)))
+                                :when (map? t)
+                                [j x] (map-indexed vector (items (get t k)))]
                             [[:transitions i k j] x])
                           (for [hook [:enter :stay :leave]
-                                [j x] (map-indexed vector (get-in state [hook k]))]
+                                :let [h (get state hook)]
+                                :when (map? h)
+                                [j x] (map-indexed vector (items (get h k)))]
                             [[hook k j] x]))]
     {:state (:name state), :at where, :value x}))
 
@@ -96,20 +105,46 @@
       :state   state
       :at      at})))
 
+(defn validation
+  "A validation for the `:validation` option of `tilakone.core/compile`,
+  `explain` and `validate` that checks that the FSM uses only guards and
+  actions in the registry (see `explain`). With another validation, e.g. from
+  `tilakone.malli/create`, its errors are reported first, and its runtime
+  checks are used:
+
+      (tk/explain fsm {:validation (registry/validation registry (tkm/create))})
+
+  Use it to check a definition before saving it, the same way `compile` will."
+  ([registry] (validation registry nil))
+  ([registry inner]
+   (reify
+     v/Validation
+     (-validator [_]
+       (let [valid? (if inner (v/-validator inner) (constantly true))]
+         (fn [fsm] (and (valid? fsm) (nil? (explain fsm registry))))))
+     (-explainer [_]
+       (let [inner-errors (if inner (v/-explainer inner) (constantly nil))]
+         (fn [fsm] (or (seq (inner-errors fsm)) (explain fsm registry)))))
+
+     v/Checks
+     (-checks [_ fsm]
+       (when inner (v/-checks inner fsm))))))
+
 (defn options
-  "The `:guard?` and `:action!` options of `tilakone.core/compile` for the
-  registry."
-  [registry]
-  {:guard?  (guard? registry)
-   :action! (action! registry)})
+  "The options of `tilakone.core/compile` for the registry: `:guard?` and
+  `:action!`, and `:validation` wrapped in `validation`."
+  ([registry] (tilakone.registry/options registry nil))
+  ([registry options]
+   (assoc options
+          :guard?     (guard? registry)
+          :action!    (action! registry)
+          :validation (validation registry (:validation options)))))
 
 (defn compile
-  "Compiles the FSM with the registry's `:guard?` and `:action!`, see
+  "Compiles the FSM with the registry, see `options` and
   `tilakone.core/compile`. Throws `:tilakone.core/invalid-fsm` with the
   `:errors` if the FSM uses guards or actions that aren't in the registry.
   Takes the other options of `tilakone.core/compile`, e.g. `:validation`."
   ([fsm registry] (compile fsm registry nil))
   ([fsm registry options]
-   (when-let [errors (explain fsm registry)]
-     (v/throw-invalid! errors))
-   (tk/compile fsm (merge options (tilakone.registry/options registry)))))
+   (tk/compile fsm (tilakone.registry/options registry options))))
