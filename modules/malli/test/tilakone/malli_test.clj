@@ -182,3 +182,32 @@
                               {:action! (fn [_ v] v)})))
       (is (= {:state :paid, :items ["a"]}
              (tk/apply-signal (tk/compile order {:action! (fn [_ v] v)}) {:state :new, :items ["a"]} {:type :pay}))))))
+
+(def registry
+  {:guards  {:has-role {:schema [:tuple [:= :has-role] [:enum :author :reviewer]]
+                        :fn     (fn [{[_ role] :guard, :keys [signal]} _] (= role (:role signal)))}
+             :ready?   {:fn (fn [_ value] (:ready? value))}}
+   :actions {:notify {:schema [:map [:type [:= :notify]] [:to :keyword]]
+                      :fn     (fn [_ value] value)}}})
+
+(deftest registry-schemas-test
+  (let [schemas (tkm/registry-schemas registry)
+        fsm     {:states [{:name        :draft
+                           :transitions [{:on :submit, :to :in-review, :guards [:ready?]}]}
+                          {:name        :in-review
+                           :enter       {:actions [{:type :notify, :to :reviewer}]}
+                           :transitions [{:on :approve, :to :approved, :guards [[:has-role :reviewer]]}]}
+                          {:name :approved}]}]
+    (testing "a :multi on the registry's dispatch, with each entry's schema"
+      (is (m/validate (:guard-schema schemas) [:has-role :reviewer]))
+      (is (m/validate (:guard-schema schemas) :ready?) "an entry without :schema accepts any value with its name")
+      (is (not (m/validate (:guard-schema schemas) [:has-role :admin])))
+      (is (not (m/validate (:guard-schema schemas) [:no-such-guard]))))
+
+    (testing "as defaults for create: the shapes of the guards and actions are checked when compiling"
+      (is (tk/compile fsm {:validation (tkm/create schemas)}))
+      (is (thrown-match? ExceptionInfo
+                         {:type   ::tk/invalid-fsm
+                          :errors [{:type ::tk/schema-error}]}
+                         (tk/compile (assoc-in fsm [:states 1 :enter :actions 0 :to] "reviewer")
+                                     {:validation (tkm/create schemas)}))))))

@@ -9,12 +9,14 @@
     and the carrier. They carry data, e.g. the paid amount or a tracking code.
   - The order keeps its state under `:status`, and a history of its
     transitions.
+  - The guards and actions are implemented in a `tilakone.registry`, by name.
   - Each variant can be drawn, to review it with the customer.
 
   The orders are kept in an atom."
   (:require [tilakone.core :as tk]
             [tilakone.malli :as tkm]
-            [tilakone.mermaid :as mermaid]))
+            [tilakone.mermaid :as mermaid]
+            [tilakone.registry :as registry]))
 
 ;;
 ;; The default process
@@ -99,32 +101,32 @@
 (defn- over-limit? [order]
   (> (:total order) approval-limit))
 
-(defn guard? [{:keys [guard signal]} order]
-  (case guard
-    :paid-in-full       (>= (:amount signal) (:total order))
-    :needs-approval     (and (over-limit? order) (not (:approved? order)))
-    :approved-if-needed (or (not (over-limit? order)) (:approved? order))))
-
-(defn action! [{:keys [action signal]} order]
-  (case action
-    :record-payment  (assoc order :paid (:amount signal))
-    :record-tracking (assoc order :tracking (:tracking signal))
-    :record-approval (assoc order :approved? true)
-    :refund          (assoc order :refunded (:paid order))))
+(def registry
+  "The guards and actions of every process, by name. `registry/compile` checks
+  that a process only uses these."
+  {:guards  {:paid-in-full       {:desc "The payment covers the total"
+                                  :fn   (fn [{:keys [signal]} order] (>= (:amount signal) (:total order)))}
+             :needs-approval     {:desc "Over the approval limit, and not approved yet"
+                                  :fn   (fn [_ order] (and (over-limit? order) (not (:approved? order))))}
+             :approved-if-needed {:desc "Under the approval limit, or approved"
+                                  :fn   (fn [_ order] (or (not (over-limit? order)) (:approved? order)))}}
+   :actions {:record-payment  {:fn (fn [{:keys [signal]} order] (assoc order :paid (:amount signal)))}
+             :record-tracking {:fn (fn [{:keys [signal]} order] (assoc order :tracking (:tracking signal)))}
+             :record-approval {:fn (fn [_ order] (assoc order :approved? true))}
+             :refund          {:fn (fn [_ order] (assoc order :refunded (:paid order)))}}})
 
 (def processes
   "customer -> the compiled process. A process is checked when it's compiled:
-  a variant that e.g. removes a state but still has a transition to it fails
-  here, not with an order."
+  a variant that e.g. removes a state but still has a transition to it, or uses
+  a guard that isn't in the registry, fails here, not with an order."
   (into {}
-        (for [[customer process] {:default  default-process
-                                  :bigco    bigco-process
+        (for [[customer process] {:default   default-process
+                                  :bigco     bigco-process
                                   :smallshop dropship-process}]
-          [customer (tk/compile process {:guard?     guard?
-                                         :action!    action!
-                                         :match?     match?
-                                         :state-path :status
-                                         :validation (tkm/create)})])))
+          [customer (registry/compile process registry
+                                      {:match?     match?
+                                       :state-path :status
+                                       :validation (tkm/create (tkm/registry-schemas registry))})])))
 
 (defn process-for [customer]
   (get processes customer (:default processes)))

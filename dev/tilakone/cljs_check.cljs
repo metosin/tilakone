@@ -6,5 +6,6 @@
             [tilakone.dot]
             [tilakone.mermaid]
             [tilakone.plantuml]
+            [tilakone.registry]
             [tilakone.util]
             [tilakone.validation]))
