@@ -1,0 +1,88 @@
+(ns tilakone.diagram
+  "The model shared by the diagram formats (`tilakone.dot`, `tilakone.plantuml`,
+  `tilakone.mermaid`): the states and transitions of an FSM, with labels, in a
+  form that's easy to print."
+  (:require [clojure.string :as str]
+            [tilakone.core :as tk]))
+
+
+(defn label
+  "A readable label for a state name, signal, guard or action: keywords without
+  the leading colon, strings as they are, `tilakone.core/_` as `*`, anything
+  else printed as data."
+  [x]
+  (cond
+    (= x tk/_)  "*"
+    (keyword? x) (subs (str x) 1)
+    (string? x) x
+    :else       (pr-str x)))
+
+
+(defn- list-label [xs {:keys [label]}]
+  (str/join ", " (map label xs)))
+
+
+(defn- guards-and-actions-label
+  "E.g. `[guard-1, guard-2] / action-1, action-2`, like UML transition labels."
+  [{:keys [guards actions]} {:keys [guards? actions?] :as options}]
+  (->> [(when (and guards? (seq guards)) (str "[" (list-label guards options) "]"))
+        (when (and actions? (seq actions)) (str "/ " (list-label actions options)))]
+       (remove nil?)
+       (str/join " ")))
+
+
+(defn- transition-label [transition options]
+  (->> [((:label options) (:on transition))
+        (guards-and-actions-label transition options)]
+       (remove str/blank?)
+       (str/join " ")))
+
+
+(defn- state-details
+  "The lines describing a state besides its name: its `:desc`, and its
+  `:enter`, `:leave` and `:stay` guards and actions."
+  [state options]
+  (->> (concat
+        [(when (:desc? options) (:desc state))]
+        (for [k [:enter :stay :leave]
+              :let [s (guards-and-actions-label (get state k) options)]
+              :when (seq s)]
+          (str (name k) " " s)))
+       (remove str/blank?)))
+
+
+(defn model
+  "Returns `{:states [...], :transitions [...]}` for the FSM:
+
+  - each state: `{:id \"s0\", :name <the state name>, :label \"draft\",
+    :details [\"...\"], :current? true/false}`
+  - each transition: `{:from \"s0\", :to \"s1\", :label \"submit [guard] / action\"}`
+
+  Ids are generated, as state names can be any values. Options:
+
+  - `:value`: the current value, to mark its state as current. Read with
+    `tilakone.core/current-state`, so the FSM's `:state-path` etc. apply.
+  - `:guards?`, `:actions?`: show guards and actions, default `true`.
+  - `:desc?`: show the states' `:desc`, default `true`.
+  - `:label`: a function that returns the text for a state name, signal, guard
+    or action, e.g. to show `{:type :notify, :to :reviewer}` as
+    `notify reviewer`. Default `label`."
+  ([fsm] (model fsm nil))
+  ([fsm options]
+   (let [options (merge {:guards? true, :actions? true, :desc? true, :label label} options)
+         states  (:states fsm)
+         ids     (into {} (map-indexed (fn [i state] [(:name state) (str "s" i)]) states))
+         current (when (contains? options :value)
+                   (tk/current-state fsm (:value options)))]
+     {:states      (vec (for [state states]
+                          {:id       (ids (:name state))
+                           :name     (:name state)
+                           :label    ((:label options) (:name state))
+                           :details  (vec (state-details state options))
+                           :current? (and (contains? options :value) (= current (:name state)))}))
+      :transitions (vec (for [state      states
+                              transition (:transitions state)
+                              :let [to (get transition :to (:name state))]]
+                          {:from  (ids (:name state))
+                           :to    (or (ids to) (str "unknown:" ((:label options) to)))
+                           :label (transition-label transition options)}))})))
