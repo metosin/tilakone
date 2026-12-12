@@ -16,12 +16,10 @@
                  "modules/core/src"
                  "modules/schema/src"
                  "modules/malli/src"
-                 "modules/graph/src"
                  "examples"]
   :test-paths ["modules/core/test"
                "modules/schema/test"
                "modules/malli/test"
-               "modules/graph/test"
                "test"]
   :profiles {:dev {:dependencies [[org.clojure/clojure "1.12.8"]
                                   ; Dev workflow:
@@ -31,7 +29,6 @@
                                   [metosin/malli "0.20.4"]
                                   ; Lets Malli evaluate functions in stored schemas, e.g. {:dispatch first}:
                                   [org.babashka/sci "0.15.60"]
-                                  [dorothy "0.0.7"]
                                   ; Test:
                                   [eftest "0.6.0"]
                                   [nubank/matcher-combinators "3.11.0"]]}
@@ -42,4 +39,4 @@
            :report       eftest.report.pretty/report}
   :aliases {"cljs-check" ["with-profile" "+cljs" "run" "-m" "cljs.main"
                           "-t" "node" "-d" "target/cljs/out" "-o" "target/cljs/main.js"
-                          "-c" "tilakone.core"]})
+                          "-c" "tilakone.cljs-check"]})

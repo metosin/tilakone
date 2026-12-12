@@ -237,6 +237,40 @@ If no transition matches the signal, or guards reject every matching
 transition, `apply-signal` throws an `ex-info` with `:type`
 `:tilakone.core/missing-transition` or `:tilakone.core/rejected-by-guard`.
 
+## Diagrams
+
+As an FSM is data, it can be drawn. Like `malli.dot` and `malli.plantuml`, these
+return the diagram as a string in each format:
+
+- `tilakone.dot/transform`: [Graphviz](https://graphviz.org/) DOT, e.g. for
+  `dot -Tsvg`
+- `tilakone.plantuml/transform`: [PlantUML](https://plantuml.com/state-diagram)
+- `tilakone.mermaid/transform`: [Mermaid](https://mermaid.js.org/syntax/stateDiagram.html),
+  which GitHub and many other tools render in Markdown
+
+```clj
+(require '[tilakone.mermaid :as mermaid])
+
+(println (mermaid/transform document-fsm {:value doc}))
+```
+
+```mermaid
+stateDiagram-v2
+  state "draft" as s0
+  state "submitted" as s1
+  state "approved" as s2
+  s0 --> s1 : submit [has-title?] / mark-submitted
+  s1 --> s2 : approve
+  s1 --> s0 : reject
+  classDef current stroke:#f0a030,stroke-width:4px
+  class s0 current
+```
+
+Options: `:value` highlights the value's current state, `:guards?`,
+`:actions?` and `:desc?` hide parts, and `:label` turns state names, signals,
+guards and actions into text, e.g. `{:type :notify, :to :reviewer}` into
+`notify reviewer`.
+
 ## Compared to reduce-fsm
 
 [cdorrat/reduce-fsm](https://github.com/cdorrat/reduce-fsm) is an excellent,

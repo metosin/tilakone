@@ -54,6 +54,9 @@
   `(tk/explain fsm {:validation (tilakone.schema/create)})` or the same options with `tk/compile`. `:transitions` is
   optional in the schema, and `:match?`, `:guard?` and `:action!` must be functions (a
   keyword no longer passes).
+- Diagrams: `tilakone.dot/transform`, `tilakone.plantuml/transform` and `tilakone.mermaid/transform` return an FSM as
+  a Graphviz DOT, PlantUML or Mermaid state diagram, like `malli.dot` and `malli.plantuml`. The old, never released
+  `graph` module (dorothy, Swing) is removed. ([#21](https://github.com/metosin/tilakone/issues/21))
 - Fixed: error messages in ClojureScript use `goog.string/format` ([#1](https://github.com/metosin/tilakone/pull/1)).
 - New example `examples/example/document_workflow.clj`: definitions and entities in a database, versioned definitions,
   guards and actions with parameters, signals with data, and stored Malli schema options. The examples are run by

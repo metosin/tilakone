@@ -81,7 +81,6 @@ jobs:
         clj-kondo: 2026.10.26
         cljfmt: 0.16.6
     - name: clj-kondo
-      # The graph module is not released and not linted yet
       run: clj-kondo --lint modules/core/src modules/core/test modules/schema/src modules/schema/test modules/malli/src modules/malli/test examples test
     - name: cljfmt check
       run: ./cljfmt.sh check
