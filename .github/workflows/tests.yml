@@ -69,16 +69,19 @@ jobs:
       run: lein cljs-check
 
   lint:
-    name: clj-kondo
+    name: Lint and format check
 
     runs-on: ubuntu-latest
 
     steps:
     - uses: actions/checkout@v7
-    - name: Setup clj-kondo
+    - name: Setup clj-kondo and cljfmt
       uses: DeLaGuardo/setup-clojure@13.7.0
       with:
         clj-kondo: 2026.10.26
-    - name: Lint
+        cljfmt: 0.16.6
+    - name: clj-kondo
       # The graph module is not released and not linted yet
       run: clj-kondo --lint modules/core/src modules/core/test modules/schema/src modules/schema/test modules/malli/src modules/malli/test examples test
+    - name: cljfmt check
+      run: ./cljfmt.sh check
