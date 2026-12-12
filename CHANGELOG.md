@@ -33,16 +33,19 @@
   an uncompiled FSM, throws `:tilakone.core/invalid-fsm` with the `:errors` if the FSM is invalid.
   ([#18](https://github.com/metosin/tilakone/issues/18))
 - `tk/compile` takes options: `:guard?`, `:action!` and `:match?` are added to the FSM (handy for definitions stored
-  as data), and `:explain` is a function returning more errors, checked first. `tk/explain`, `tk/validate`,
-  `apply-signal`, `apply-guards` and `transfers-to` take the same options as an optional last argument.
+  as data), and `:validation` checks the shape and your own data first, like reitit coercion: e.g.
+  `(tilakone.malli/create)`, any `tilakone.validation/Validation` (a fast validator and an explainer), or a plain
+  function returning errors. `tk/explain`, `tk/validate`, `apply-signal`, `apply-guards` and `transfers-to` take the
+  same options as an optional last argument.
 - Running a guard without `:guard?` or an action without `:action!` throws `:tilakone.core/missing-guard-fn` /
   `:tilakone.core/missing-action-fn` with the state, signal and guard or action. Before, it failed with a
   NullPointerException, or in ClojureScript the guard silently rejected the transition.
-- New module `metosin/tilakone.malli`: Malli schemas for the FSM shape. Both schema modules have `explainer`, for the
-  `:explain` option, and `fsm-schema`, which builds the FSM schema with your own schemas for the value, guards,
-  actions, state names and signals (`tilakone.core/_` is always allowed as a signal).
+- New module `metosin/tilakone.malli`: Malli schemas for the FSM shape. Both schema modules have `create`, returning a
+  validation for the `:validation` option, and `fsm-schema`. Their options describe your own data: the value, guards,
+  actions, state names and signals (`tilakone.core/_` is always allowed as a signal). Malli's are data, so they can be
+  stored with the definition.
 - **Breaking:** The Schema module only describes the shape: `validate-fsm` and `validate-states` are removed, use
-  `(tk/explain fsm {:explain (tilakone.schema/explainer)})` or the same options with `tk/compile`. `:transitions` and
+  `(tk/explain fsm {:validation (tilakone.schema/create)})` or the same options with `tk/compile`. `:transitions` and
   the current `:state` are optional in the schema, and `:match?`, `:guard?` and `:action!` must be functions (a
   keyword no longer passes).
 - Fixed: error messages in ClojureScript use `goog.string/format` ([#1](https://github.com/metosin/tilakone/pull/1)).

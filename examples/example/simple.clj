@@ -25,7 +25,7 @@
 
 ; Check the shape (tilakone.schema) and that the parts fit together:
 
-(tk/explain count-ab-process {:explain (tks/explainer)})
+(tk/explain count-ab-process {:validation (tks/create)})
 ;=> nil
 
 (tk/explain (assoc-in count-ab-process [:states 1 :transitions 1 :to] :unknown))

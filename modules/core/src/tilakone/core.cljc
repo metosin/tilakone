@@ -24,9 +24,10 @@
   Running a guard without `:guard?` or an action without `:action!` throws
   `:tilakone.core/missing-guard-fn` / `:tilakone.core/missing-action-fn`.
 
-  Takes the options of `compile`. With `:explain`, e.g. `tilakone.malli/explainer`
-  or `tilakone.schema/explainer` to also check the shape of the data and your own
-  data, its errors are returned first, without the checks above."
+  Takes the options of `compile`. With `:validation`, e.g. from
+  `tilakone.malli/create` or `tilakone.schema/create` to also check the shape of
+  the data and your own data, its errors are returned first, without the checks
+  above."
   ([fsm] (explain fsm nil))
   ([fsm options]
    (v/explain fsm options)))
@@ -34,10 +35,11 @@
 
 (defn validate
   "Returns `true` if the FSM is valid, see `explain`. Takes the options of
-  `compile`."
+  `compile`. Uses the fast validator of the `:validation` option, not its
+  explainer."
   ([fsm] (validate fsm nil))
   ([fsm options]
-   (nil? (explain fsm options))))
+   (v/valid? fsm options)))
 
 
 (defn compile
@@ -64,12 +66,15 @@
 
   - `:guard?`, `:action!`, `:match?`: the functions, added to the FSM. Useful
     when the definition is data, e.g. from a database.
-  - `:explain`: a function of the FSM that returns a seq of errors (maps with
-    `:type` and `:message`), or `nil`. Its errors are reported first, without
-    the checks of `explain`. E.g. `tilakone.malli/explainer` or
-    `tilakone.schema/explainer` to check the shape and your own data.
+  - `:validation`: checks the shape of the data and your own data, e.g.
+    `(tilakone.malli/create {:schema ...})` or `(tilakone.schema/create ...)`,
+    or any `tilakone.validation/Validation`. Its errors are reported first,
+    without the checks of `explain`. Its fast validator is used, and its
+    explainer only if the FSM is invalid. A plain function of the FSM that
+    returns a seq of errors (maps with `:type` and `:message`) or `nil` works
+    too.
 
-  The functions are added first, so `:explain` sees them. An FSM that is
+  The functions are added first, so `:validation` sees them. An FSM that is
   already compiled is not checked again: only the functions are added.
 
   `explain`, `validate`, `apply-signal`, `apply-guards` and `transfers-to` take
@@ -79,8 +84,10 @@
    (let [fsm (merge fsm (select-keys options [:guard? :action! :match?]))]
      (if (u/compiled? fsm)
        fsm
-       (do (when-let [errors (explain fsm options)]
-             (v/throw-invalid! errors))
+       (do (when-not (validate fsm options)
+             (v/throw-invalid! (or (explain fsm options)
+                                   [{:type    ::invalid-fsm
+                                     :message "the :validation's validator rejected the FSM, but its explainer found no errors"}])))
            (u/compile-fsm fsm))))))
 
 

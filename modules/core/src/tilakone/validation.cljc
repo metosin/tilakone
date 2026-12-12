@@ -93,14 +93,51 @@
                 (current-state-errors fsm states))))))
 
 
+;;
+;; Pluggable validation, like reitit coercion: tilakone.malli/create and
+;; tilakone.schema/create return implementations that check the shape of the
+;; data with their library, using its fast validator and its explainer.
+;;
+
+
+(defprotocol Validation
+  (-validator [this]
+    "Returns a function of an FSM that returns `true` if it's valid. The fast path.")
+  (-explainer [this]
+    "Returns a function of an FSM that returns a seq of errors (maps with `:type`
+    and `:message`), or `nil` if it's valid."))
+
+
+; A plain function is an explainer, for one-off checks:
+(extend-protocol Validation
+  #?(:clj clojure.lang.Fn :cljs function)
+  (-validator [f] (fn [fsm] (nil? (seq (f fsm)))))
+  (-explainer [f] f))
+
+
+(defn- with-functions [fsm options]
+  (merge fsm (select-keys options [:guard? :action! :match?])))
+
+
 (defn explain
-  "The errors of the FSM: from the `:explain` option first, and if it finds none,
-  from `errors`. The functions in the options are added to the FSM first."
+  "The errors of the FSM: from the `:validation` option first, and if it finds
+  none, from `errors`. The functions in the options are added to the FSM first."
   [fsm options]
-  (let [fsm (merge fsm (select-keys options [:guard? :action! :match?]))]
-    (or (when-let [explain (:explain options)]
-          (seq (explain fsm)))
+  (let [fsm (with-functions fsm options)]
+    (or (when-let [validation (:validation options)]
+          (seq ((-explainer validation) fsm)))
         (errors fsm))))
+
+
+(defn valid?
+  "`true` if the FSM is valid. Uses the fast validator of the `:validation`
+  option."
+  [fsm options]
+  (let [fsm        (with-functions fsm options)
+        validation (:validation options)]
+    (and (or (nil? validation)
+             (boolean ((-validator validation) fsm)))
+         (nil? (errors fsm)))))
 
 
 (defn throw-invalid! [errors]

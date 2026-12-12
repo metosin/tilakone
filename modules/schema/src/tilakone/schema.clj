@@ -1,11 +1,12 @@
 (ns tilakone.schema
-  "The shape of a tilakone FSM as Prismatic Schema schemas. `explainer` checks an
-  FSM against them, for the `:explain` option of `tilakone.core/explain` and
-  `tilakone.core/compile`.
+  "The shape of a tilakone FSM as Prismatic Schema schemas. `create` returns a
+  validation for the `:validation` option of `tilakone.core/compile`, `explain`
+  and `validate`, like `reitit.coercion.schema/create`.
 
   `fsm-schema` builds the FSM schema with your own schemas for the parts that are
   your data: the value, guards, actions, state names and signals."
-  (:require [schema.core :as s]))
+  (:require [schema.core :as s]
+            [tilakone.validation :as v]))
 
 
 (def StateName s/Any)
@@ -85,21 +86,26 @@
   (fsm-schema))
 
 
-(defn explainer
-  "Returns a function that checks the shape of an FSM against the schema
-  (default `FSM`, e.g. from `fsm-schema`), and returns `nil` if it matches, or
-  a seq of one error with `:type` `:tilakone.core/schema-error` and the
+(defn create
+  "Returns a validation for the `:validation` option of `tilakone.core/compile`,
+  `explain` and `validate`. It checks the FSM against the schema, and reports a
+  mismatch as one error with `:type` `:tilakone.core/schema-error` and the
   `:schema-errors`.
 
-  Use it as the `:explain` option of `tilakone.core/explain` or
-  `tilakone.core/compile`:
-
-      (tk/explain definition {:explain (explainer my-fsm-schema)})"
-  ([] (explainer FSM))
-  ([schema]
-   (let [checker (s/checker schema)]
-     (fn [fsm]
-       (when-let [schema-errors (checker fsm)]
-         [{:type          :tilakone.core/schema-error
-           :message       "FSM does not match schema"
-           :schema-errors schema-errors}])))))
+  Options:
+  - `:schema` the FSM schema, e.g. from `fsm-schema`. Default: built with
+    `fsm-schema` from the other options.
+  - the options of `fsm-schema` (`:value`, `:guard`, `:action`, `:state`,
+    `:signal`)."
+  ([] (create {}))
+  ([{:keys [schema] :as options}]
+   (let [schema  (or schema (fsm-schema (dissoc options :schema)))
+         checker (s/checker schema)]
+     (reify v/Validation
+       (-validator [_] (fn [fsm] (nil? (checker fsm))))
+       (-explainer [_]
+         (fn [fsm]
+           (when-let [schema-errors (checker fsm)]
+             [{:type          :tilakone.core/schema-error
+               :message       "FSM does not match schema"
+               :schema-errors schema-errors}])))))))

@@ -2,7 +2,8 @@
   (:require [clojure.test :refer [deftest is testing]]
             [matcher-combinators.test]
             [tilakone.core :as tk]
-            [tilakone.fixtures :as f])
+            [tilakone.fixtures :as f]
+            [tilakone.validation :as v])
   (:import (clojure.lang ExceptionInfo)))
 
 
@@ -55,14 +56,43 @@
 
 (deftest explain-option-test
   (let [fsm (get-in f/invalid ["unknown target state" :fsm])]
-    (testing "errors from :explain are returned first, without the core checks"
+    (testing "errors from :validation are returned first, without the core checks"
       (is (= [{:type :my/error, :message "mine"}]
-             (tk/explain fsm {:explain (constantly [{:type :my/error, :message "mine"}])}))))
-    (testing "if :explain finds nothing, the core checks run"
+             (tk/explain fsm {:validation (constantly [{:type :my/error, :message "mine"}])}))))
+    (testing "if :validation finds nothing, the core checks run"
       (is (match? [{:type ::tk/unknown-target-state}]
-                  (tk/explain fsm {:explain (constantly nil)}))))
-    (testing ":explain sees the functions from the options"
+                  (tk/explain fsm {:validation (constantly nil)}))))
+    (testing ":validation sees the functions from the options"
       (is (tk/validate f/document {:guard?  f/guard?
-                                   :explain (fn [fsm]
+                                   :validation (fn [fsm]
                                               (when-not (identical? f/guard? (:guard? fsm))
                                                 [{:type :my/error, :message "no guard?"}]))})))))
+
+
+(deftest validation-protocol-test
+  (let [calls      (atom {:validator 0, :explainer 0})
+        validation (reify v/Validation
+                     (-validator [_] (fn [fsm]
+                                       (swap! calls update :validator inc)
+                                       (not= :bad (:value fsm))))
+                     (-explainer [_] (fn [fsm]
+                                       (swap! calls update :explainer inc)
+                                       (when (= :bad (:value fsm))
+                                         [{:type :my/bad-value, :message "bad value"}]))))]
+
+    (testing "validate and compile of a valid FSM use only the fast validator"
+      (is (tk/validate f/document {:validation validation}))
+      (tk/compile f/document {:validation validation})
+      (is (= {:validator 2, :explainer 0} @calls)))
+
+    (testing "compile of an invalid FSM explains it once"
+      (reset! calls {:validator 0, :explainer 0})
+      (is (thrown-match? ExceptionInfo
+                         {:type   ::tk/invalid-fsm
+                          :errors [{:type :my/bad-value}]}
+                         (tk/compile (assoc f/document :value :bad) {:validation validation})))
+      (is (= {:validator 1, :explainer 1} @calls)))
+
+    (testing "explain uses the explainer"
+      (is (match? [{:type :my/bad-value}]
+                  (tk/explain (assoc f/document :value :bad) {:validation validation}))))))

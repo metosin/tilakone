@@ -1,12 +1,13 @@
 (ns tilakone.malli
-  "The shape of a tilakone FSM as Malli schemas. `explainer` checks an FSM
-  against them, for the `:explain` option of `tilakone.core/explain` and
-  `tilakone.core/compile`.
+  "The shape of a tilakone FSM as Malli schemas. `create` returns a validation
+  for the `:validation` option of `tilakone.core/compile`, `explain` and
+  `validate`, like `reitit.coercion.malli/create`.
 
   `fsm-schema` builds the FSM schema with your own schemas for the parts that are
   your data: the value, guards, actions, state names and signals."
   (:require [malli.core :as m]
-            [malli.error :as me]))
+            [malli.error :as me]
+            [tilakone.validation :as v]))
 
 
 (def ^:private defaults
@@ -66,22 +67,32 @@
   (fsm-schema))
 
 
-(defn explainer
-  "Returns a function that checks the shape of an FSM against the schema
-  (default `FSM`, e.g. from `fsm-schema`), and returns `nil` if it matches, or
-  a seq of one error with `:type` `:tilakone.core/schema-error`, the humanized
-  `:schema-errors` and the malli `:explain`.
+(defn create
+  "Returns a validation for the `:validation` option of `tilakone.core/compile`,
+  `explain` and `validate`. It checks the FSM against the schema with Malli's
+  fast validator, and explains it only when it's invalid, as one error with
+  `:type` `:tilakone.core/schema-error`, the humanized `:schema-errors` and the
+  malli `:explain`.
 
-  Use it as the `:explain` option of `tilakone.core/explain` or
-  `tilakone.core/compile`:
+  Options:
+  - `:schema` the FSM schema, e.g. from `fsm-schema`. Default: built with
+    `fsm-schema` from the other options.
+  - the options of `fsm-schema` (`:value`, `:guard`, `:action`, `:state`,
+    `:signal`). As Malli schemas are data, these can be stored together with
+    the FSM definition, e.g. in a database:
 
-      (tk/explain definition {:explain (explainer my-fsm-schema)})"
-  ([] (explainer FSM))
-  ([schema]
-   (let [explainer (m/explainer schema)]
-     (fn [fsm]
-       (when-let [explain (explainer fsm)]
-         [{:type          :tilakone.core/schema-error
-           :message       "FSM does not match schema"
-           :schema-errors (me/humanize explain)
-           :explain       explain}])))))
+      (tk/compile definition {:validation (create (:schema stored))})"
+  ([] (create {}))
+  ([{:keys [schema] :as options}]
+   (let [schema    (or schema (fsm-schema (dissoc options :schema)))
+         validator (m/validator schema)
+         explainer (m/explainer schema)]
+     (reify v/Validation
+       (-validator [_] validator)
+       (-explainer [_]
+         (fn [fsm]
+           (when-let [explain (explainer fsm)]
+             [{:type          :tilakone.core/schema-error
+               :message       "FSM does not match schema"
+               :schema-errors (me/humanize explain)
+               :explain       explain}])))))))

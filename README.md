@@ -149,42 +149,55 @@ action without its function throws `:tilakone.core/missing-guard-fn` or
 the FSM is invalid.
 
 The shape of the data (which keys, which types) can be checked with the
-optional schema modules, `tilakone.schema` (Prismatic Schema) or
-`tilakone.malli` (Malli). The core doesn't depend on either. Give their
-`explainer` as the `:explain` option; its errors are reported first:
+optional schema modules, `tilakone.malli` (Malli) or `tilakone.schema`
+(Prismatic Schema). The core doesn't depend on either. Like reitit coercion,
+their `create` returns a validation for the `:validation` option. Its errors
+are reported first, and its fast validator is used, with the explainer only
+when the FSM is invalid:
 
 ```clj
 (require '[tilakone.malli :as tkm])
 
+(def validation (tkm/create))
+
 ;; e.g. before storing a definition: errors as data
-(tk/explain definition {:explain (tkm/explainer)})
+(tk/explain definition {:validation validation})
 
 ;; when loading it: throws if it's invalid
-(tk/compile definition {:guard?   guard?
-                        :action!  action!
-                        :explain  (tkm/explainer)})
+(tk/compile definition {:guard?     guard?
+                        :action!    action!
+                        :validation validation})
 ```
 
 By default the schemas accept any value, guards, actions, state names and
-signals, as those are your data. Describe them with `fsm-schema`, e.g. to catch
-a misspelled guard in a stored definition:
+signals, as those are your data. Describe them with the options of `create`,
+e.g. to catch a misspelled guard in a stored definition:
 
 ```clj
-(def document-schema
-  (tkm/fsm-schema {:value  [:map [:title :string]]
-                   :guard  [:enum :has-title?]
-                   :action [:enum :mark-submitted :notify-reviewer]
-                   :state  [:enum :draft :submitted :approved]
-                   :signal [:enum :submit :approve :reject]}))
+(def validation
+  (tkm/create {:value  [:map [:title :string]]
+               :guard  [:enum :has-title?]
+               :action [:enum :mark-submitted :notify-reviewer]
+               :state  [:enum :draft :submitted :approved]
+               :signal [:enum :submit :approve :reject]}))
 
-(tk/explain definition {:explain (tkm/explainer document-schema)})
+(tk/explain definition {:validation validation})
 ;=> ({:type          :tilakone.core/schema-error
 ;     :message       "FSM does not match schema"
 ;     :schema-errors {:states [{:transitions [{:guards [["should be :has-title?"]]}]}]}
 ;     ...})
 ```
 
-`tilakone.schema/fsm-schema` takes the same options as Prismatic schemas.
+As Malli schemas are data, these options can be stored together with the
+definition, e.g. per customer in a database, and given to `create` when
+loading it. `tkm/fsm-schema` returns the whole FSM schema built from the same
+options, and `(tkm/create {:schema ...})` takes a ready-made one.
+
+`tilakone.schema/create` takes the same options as Prismatic schemas, which are
+code, so they can't be stored as data.
+
+For a one-off check, `:validation` can also be a plain function of the FSM
+that returns a seq of errors (maps with `:type` and `:message`) or `nil`.
 
 ## Guards and actions
 
