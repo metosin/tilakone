@@ -137,7 +137,7 @@
                                    (-> signal pr-str)))
                   {:tilakone.core/type   :tilakone.core/error
                    :tilakone.core/error  :tilakone.core/rejected-by-guard
-                   :tilakone.core/state  (-> fsm (current-state))
+                   :tilakone.core/state  (-> fsm (current-state) :tilakone.core/name)
                    :tilakone.core/signal signal
                    ; Every candidate transition, with the guards that rejected it:
                    :tilakone.core/transitions transition-checks})))

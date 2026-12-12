@@ -131,6 +131,7 @@
       (let [ctx (with-allow fsm #{:a->a :a-> :a->c})]
         (is (thrown-match? ExceptionInfo
                            {:tilakone.core/error       :tilakone.core/rejected-by-guard
+                            :tilakone.core/state       :a
                             :tilakone.core/signal      \a
                             :tilakone.core/transitions [{:tilakone.core/allow?             false
                                                          :tilakone.core/transition         {:tilakone.core/to :a}
