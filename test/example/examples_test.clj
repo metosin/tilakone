@@ -10,7 +10,8 @@
             [example.fn-actions-and-guards :as fn-actions]
             [example.light-machine :as light]
             [example.simple :as simple]
-            [example.document-workflow :as wf])
+            [example.document-workflow :as wf]
+            [example.order-fulfillment :as of])
   (:import (clojure.lang ExceptionInfo)))
 
 (deftest small-examples-test
@@ -32,6 +33,7 @@
   (fn [test]
     (let [definitions @wf/definitions]
       (reset! wf/documents {})
+      (reset! of/orders {})
       (test)
       (reset! wf/definitions definitions))))
 
@@ -108,3 +110,53 @@
     (is (match? {:workflow {:customer :acme, :version 2, :state :draft}}
                 (wf/handle-signal! 3 {:type :withdraw, :by wf/ann})))
     (is (= [] (wf/actions-for 2 wf/ann)))))
+
+(deftest order-fulfillment-test
+  (testing "the default process, with signals from other systems"
+    (of/create-order! 1 :acme 120)
+    (is (= [:payment-received :cancel] (of/next-steps 1)))
+    (is (thrown-match? ExceptionInfo
+                       {:type        ::tk/rejected-by-guard
+                        :transitions [{:rejected-by-guards [{:guard :paid-in-full}]}]}
+                       (of/handle-signal! 1 {:type :payment-received, :amount 100})))
+    (of/handle-signal! 1 {:type :payment-received, :amount 120})
+    (of/handle-signal! 1 {:type :picked})
+    (is (= {:id       1, :customer :acme, :status :shipped, :total 120, :paid 120, :tracking "JJ123"
+            :history  [{:from :new, :to :paid, :signal :payment-received}
+                       {:from :paid, :to :picked, :signal :picked}
+                       {:from :picked, :to :shipped, :signal :shipped}]}
+           (of/handle-signal! 1 {:type :shipped, :tracking "JJ123"}))))
+
+  (testing "signals from other systems are checked"
+    (of/create-order! 7 :acme 10)
+    (of/handle-signal! 7 {:type :payment-received, :amount 10})
+    (of/handle-signal! 7 {:type :picked})
+    (is (thrown-match? ExceptionInfo
+                       {:type ::tk/invalid-signal, :errors [{:schema-errors {:tracking ["missing required key"]}}]}
+                       (of/handle-signal! 7 {:type :shipped}))))
+
+  (testing "bigco's variant: large orders need approval before payment"
+    (of/create-order! 2 :bigco 25000)
+    (is (thrown-match? ExceptionInfo
+                       {:transitions [{:rejected-by-guards [{:guard :approved-if-needed}]}]}
+                       (of/handle-signal! 2 {:type :payment-received, :amount 25000})))
+    (is (= :awaiting-approval (:status (of/handle-signal! 2 {:type :submit}))))
+    (is (match? {:status :new, :approved? true} (of/handle-signal! 2 {:type :approved})))
+    (is (= [{:type :payment-received, :amount 25000}]
+           (tk/allowed-signals (of/process-for :bigco) (get @of/orders 2)
+                               [{:type :submit} {:type :payment-received, :amount 25000}])))
+    (is (= :paid (:status (of/handle-signal! 2 {:type :payment-received, :amount 25000}))))
+    (of/create-order! 6 :bigco 500)
+    (is (= :paid (:status (of/handle-signal! 6 {:type :payment-received, :amount 500})))))
+
+  (testing "smallshop's variant: no picking"
+    (of/create-order! 3 :smallshop 80)
+    (of/handle-signal! 3 {:type :payment-received, :amount 80})
+    (is (= [:shipped :cancel] (of/next-steps 3)))
+    (is (str/includes? (of/diagram :smallshop 3) "s1 --> s2 : shipped / record-tracking"))
+    (is (str/includes? (of/diagram :smallshop 3) "class s1 current"))
+    (is (not (str/includes? (of/diagram :smallshop) "picked"))))
+
+  (testing "a broken variant is caught when it's checked"
+    (is (match? [{:type ::tk/unknown-target-state, :to :picked}]
+                (tk/explain (tk/remove-states of/default-process [:picked]))))))
