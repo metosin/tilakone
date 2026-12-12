@@ -92,16 +92,19 @@
     {:state (:name state), :at where, :value x}))
 
 (defn explain
-  "The guards and actions of the FSM that aren't in the registry, as errors
+  "The guards and actions of the FSM that aren't in the registry
   (`:tilakone.registry/unknown-guard`, `:tilakone.registry/unknown-action`),
-  or `nil`."
+  or whose entry has no `:fn` (`:tilakone.registry/missing-fn`), as errors, or
+  `nil`."
   [fsm registry]
   (seq
    (for [[kind k type] [[:guards :guards ::unknown-guard] [:actions :actions ::unknown-action]]
          {:keys [state at value]} (uses fsm k)
-         :when (not (entry registry kind value))]
-     {:type    type
-      :message (str "state " (pr-str state) " uses " (name kind) " " (pr-str value) ", not in the registry")
+         :let [e (entry registry kind value)]
+         :when (not (:fn e))]
+     {:type    (if e ::missing-fn type)
+      :message (str "state " (pr-str state) " uses " (name kind) " " (pr-str value)
+                    (if e ", but its registry entry has no :fn" ", not in the registry"))
       :state   state
       :at      at})))
 

@@ -62,6 +62,11 @@
                          {:type ::tk/invalid-fsm, :errors [{} {}]}
                          (registry/compile fsm registry)))))
 
+  (testing "an entry without :fn, e.g. only a :desc, is reported too"
+    (is (match? [{:type ::registry/missing-fn, :state :draft, :at [:transitions 0 :actions 0]}]
+                (registry/explain (review [:has-role :reviewer] [:notify :reviewer])
+                                  (assoc-in registry [:actions :mark-submitted] {:desc "Marks it submitted"})))))
+
   (testing "registry/validation reports them the same way in tk/explain, e.g. before saving a definition"
     (let [fsm (review [:has-roel :reviewer] [:notify :reviewer])]
       (is (match? [{:type ::registry/unknown-guard, :state :in-review, :at [:transitions 0 :guards 0]}]
