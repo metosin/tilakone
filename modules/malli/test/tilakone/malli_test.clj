@@ -158,6 +158,23 @@
                                     :schema-errors {:paid-by ["missing required key"]}}]}
                          (tk/apply-signal fsm {:state :paid, :items ["a"], :paid-by "ann"} {:type :pay, :by "bob"}))))
 
+    (testing "options for the compiled FSM are used by the checks"
+      (is (thrown-match? ExceptionInfo
+                         {:type ::tk/invalid-signal}
+                         (tk/apply-signal (tk/compile order) {:state :new, :items ["a"]} {:type :pay}
+                                          {:validation (tkm/create)}))
+          "a :validation given later")
+      (is (= {:status :paid, :items ["a"], :paid-by "ann"}
+             (tk/apply-signal (assoc fsm :value-schema [:map [:items [:vector :string]]])
+                              {:status :new, :items ["a"]} {:type :pay, :by "ann"}
+                              {:state-path :status}))
+          "another :state-path and :value-schema")
+      (is (thrown-match? ExceptionInfo
+                         {:type ::tk/invalid-signal}
+                         (tk/apply-signal (assoc fsm :signal-schema [:map [:type [:enum :pay]] [:by :int]])
+                                          {:state :new, :items ["a"]} {:type :pay, :by "ann"}))
+          "a changed :signal-schema"))
+
     (testing "without :validation, there are no runtime checks"
       (is (= {:state :paid, :items ["a"]}
              (tk/apply-signal (tk/compile (dissoc order :signal-schema :value-schema))

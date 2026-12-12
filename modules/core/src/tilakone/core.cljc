@@ -89,21 +89,30 @@
     that the new value of `apply-signal` matches its new state's value schema
     (`:value-schema`), see `transition`.
 
-  The options are added first, so `:validation` sees them. A fsm that is
-  already compiled is not checked again: only the options are added.
+  The options are added first, so `:validation` sees them. An FSM that is
+  already compiled is returned as is, with the options added, unless they
+  change what it was compiled from: its `:states`, schemas, or how the state is
+  read and written (`:state-path`, `:get-state`, `:set-state`), or give another
+  `:validation`. Then it's checked and compiled again. Without a `:validation`
+  option, the one it was compiled with is used again, so e.g. a variant built
+  from a compiled FSM keeps its checks.
 
   `explain`, `validate`, `apply-signal`, `apply-guards` and `transfers-to` take
   the same options as an optional last argument."
   ([fsm] (compile fsm nil))
   ([fsm options]
-   (let [fsm (v/with-options fsm options)]
-     (if (u/compiled? fsm)
+   (let [fsm        (v/with-options fsm options)
+         previous   (u/validation fsm)
+         validation (or (:validation options) previous)
+         options    (assoc options :validation validation)]
+     (if (and (u/compiled? fsm) (identical? validation previous))
        fsm
        (do (when-not (validate fsm options)
              (v/throw-invalid! (or (explain fsm options)
                                    [{:type    ::invalid-fsm
                                      :message "the :validation's validator rejected the FSM, but its explainer found no errors"}])))
-           (u/compile-fsm fsm {:checks (some-> (:validation options) (v/-checks fsm))}))))))
+           (u/compile-fsm fsm {:validation validation
+                               :checks     (some-> validation (v/-checks fsm))}))))))
 
 ;;
 ;; Reading and writing the current state in the value:
