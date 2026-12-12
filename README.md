@@ -121,8 +121,10 @@ uncompiled one. It stays compiled when `:state` or `:value` change, and
 
 `tk/validate` checks that the parts of an FSM fit together, and returns a seq
 of errors (or `nil`): duplicate state names, transitions to undefined states,
-guards or actions without a `:guard?` or `:action!` function, and an undefined
-current state.
+and an undefined current state. It checks only the data, so a definition loaded
+from a database can be validated before the `:guard?` and `:action!` functions
+are attached. Running a guard or action without its function throws
+`:tilakone.core/missing-guard-fn` or `:tilakone.core/missing-action-fn`.
 
 ```clj
 (tk/validate {:states [{:name :a, :transitions [{:on :x, :to :b}]}]})

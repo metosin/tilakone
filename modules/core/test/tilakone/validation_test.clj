@@ -36,7 +36,7 @@
   (testing "compile throws with all errors"
     (is (thrown-match? ExceptionInfo
                        {:type   ::tk/invalid-fsm
-                        :errors [{:type ::tk/missing-action-fn}
+                        :errors [{:type ::tk/duplicate-state}
                                  {:type ::tk/unknown-state}]}
                        (tk/compile (get-in f/invalid ["several errors" :fsm])))))
 

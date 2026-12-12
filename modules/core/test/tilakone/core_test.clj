@@ -99,11 +99,10 @@
 
 (deftest apply-guards-test
   (let [with-allow (fn [allow]
-                     {:states  states
-                      :state   :a
-                      :guard?  (fn [{:keys [guard]} _value]
-                                 (allow guard))
-                      :action! (fn [_ value] value)})]
+                     {:states states
+                      :state  :a
+                      :guard? (fn [{:keys [guard]} _value]
+                                (allow guard))})]
     (testing "don't allow anything, report all transitions with all guards returning `false`"
       (is (match? [[{:to :a} [{:guard :a->a, :allow? false}
                                   {:guard :a,,,, :allow? false}]]
@@ -139,10 +138,9 @@
 
 (deftest transfers-to-test
   (let [with-allow (fn [allow]
-                     {:states  states
-                      :state   :a
-                      :guard?  (fn [{:keys [guard]} _value] (allow guard))
-                      :action! (fn [_ value] value)})]
+                     {:states states
+                      :state  :a
+                      :guard? (fn [{:keys [guard]} _value] (allow guard))})]
     (testing "don't allow anything, can't transfer anywhere"
       (is (nil? (tk/transfers-to (with-allow #{}) \a))))
 
@@ -235,3 +233,36 @@
       (is (match? {:state :submitted
                    :value {:state :whatever, :states [], :complete? true}}
                   (tk/apply-signal (assoc fsm :value {:state :whatever, :states [], :complete? true}) :submit))))))
+
+
+(deftest missing-callback-test
+  (let [fsm {:states [{:name        :draft
+                       :transitions [{:on :submit, :to :submitted, :guards [:has-title?]}
+                                     {:on :touch, :actions [:touch]}]}
+                      {:name :submitted}]
+             :state  :draft}]
+
+    (testing "a definition without functions is valid, and can be queried where no guards run"
+      (is (nil? (tk/validate fsm))))
+
+    (testing "running a guard without :guard? throws"
+      (is (thrown-match? ExceptionInfo
+                         {:type   ::tk/missing-guard-fn
+                          :state  :draft
+                          :signal :submit
+                          :guard  :has-title?}
+                         (tk/apply-signal fsm :submit)))
+      (is (thrown-with-msg? ExceptionInfo
+                            #"guard :has-title\? in state \[:draft\], but the FSM has no :guard\? function"
+                            (tk/apply-signal fsm :submit))))
+
+    (testing "running an action without :action! throws"
+      (is (thrown-match? ExceptionInfo
+                         {:type   ::tk/missing-action-fn
+                          :state  :draft
+                          :signal :touch
+                          :action :touch}
+                         (tk/apply-signal fsm :touch))))
+
+    (testing "transfers-to doesn't need :action!"
+      (is (= :submitted (tk/transfers-to (assoc fsm :guard? (constantly true)) :submit))))))

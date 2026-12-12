@@ -36,6 +36,7 @@
                                           {:name :b, :transitions [{:on :x, :to :a}]}]
                                  :state  :a}
    "without current state"      (dissoc document :state :value)
+   "definition without functions" (dissoc document :guard? :action!)
    "any values as state names"  {:states [{:name "green", :transitions [{:on "TIMER", :to "yellow"}]}
                                           {:name "yellow", :transitions [{:on "TIMER", :to "green"}]}]
                                  :state  "green"}
@@ -59,14 +60,6 @@
    {:fsm   (assoc document :state :deleted)
     :types #{::tk/unknown-state}}
 
-   "guards without guard?"
-   {:fsm   (dissoc document :guard?)
-    :types #{::tk/missing-guard-fn}}
-
-   "actions without action!"
-   {:fsm   (dissoc document :action!)
-    :types #{::tk/missing-action-fn}}
-
    "states not a vector"
    {:fsm   (assoc document :states {:draft {}})
     :types #{::tk/invalid-states}}
@@ -77,9 +70,9 @@
 
    "several errors"
    {:fsm   (-> document
-               (dissoc :action!)
+               (update :states conj {:name :draft, :transitions []})
                (assoc :state :deleted))
-    :types #{::tk/missing-action-fn ::tk/unknown-state}}})
+    :types #{::tk/duplicate-state ::tk/unknown-state}}})
 
 
 (def invalid-shape

@@ -17,9 +17,12 @@
   - `:states` is a vector of maps, each with a `:name`
   - no two states have the same name (`:tilakone.core/duplicate-state`)
   - every transition's `:to` is a defined state (`:tilakone.core/unknown-target-state`)
-  - guards are used only with a `:guard?` function, actions only with an
-    `:action!` function (`:tilakone.core/missing-guard-fn`, `:tilakone.core/missing-action-fn`)
   - the current `:state`, if given, is a defined state (`:tilakone.core/unknown-state`)
+
+  Only the data is checked, so a definition without the `:guard?` and `:action!`
+  functions (e.g. loaded from a database, before attaching them) can be
+  validated. Running a guard without `:guard?` or an action without `:action!`
+  throws `:tilakone.core/missing-guard-fn` / `:tilakone.core/missing-action-fn`.
 
   The shape of the data (keys and types) can be checked with the optional
   tilakone.schema or tilakone.malli modules."

@@ -69,25 +69,6 @@
               :to         to}))))
 
 
-(defn- uses? [k states]
-  (some (fn [state]
-          (or (some (comp seq k) (:transitions state))
-              (some (comp seq k) [(:enter state) (:leave state) (:stay state)])))
-        (filter map? states)))
-
-
-(defn- callback-errors [fsm states]
-  (concat
-    (when (and (uses? :guards states) (not (:guard? fsm)))
-      [(error :tilakone.core/missing-guard-fn
-              "the FSM has guards but no :guard? function"
-              {})])
-    (when (and (uses? :actions states) (not (:action! fsm)))
-      [(error :tilakone.core/missing-action-fn
-              "the FSM has actions but no :action! function"
-              {})])))
-
-
 (defn- current-state-errors [fsm states]
   (let [state-name (:state fsm)]
     (when (and (contains? fsm :state)
@@ -109,7 +90,6 @@
                 {})]
         (concat (state-errors states)
                 (transition-errors states)
-                (callback-errors fsm states)
                 (current-state-errors fsm states))))))
 
 
