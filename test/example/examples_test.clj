@@ -150,6 +150,11 @@
     (of/create-order! 6 :bigco 500)
     (is (= :paid (:status (of/handle-signal! 6 {:type :payment-received, :amount 500})))))
 
+  (testing "the approval guards' limit in the diagram"
+    (is (str/includes? (of/diagram :bigco)
+                       "s0 --> s1 : payment-received [paid-in-full, approved-if-needed (limit 10000)] / record-payment"))
+    (is (str/includes? (of/diagram :megacorp) "submit [needs-approval (limit 50000)]")))
+
   (testing "megacorp's variant: the same flow, with a higher limit"
     (of/create-order! 4 :megacorp 25000)
     (is (= :paid (:status (of/handle-signal! 4 {:type :payment-received, :amount 25000}))))

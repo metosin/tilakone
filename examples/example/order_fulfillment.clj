@@ -17,6 +17,7 @@
 
   The orders are kept in an atom."
   (:require [tilakone.core :as tk]
+            [tilakone.diagram :as tkd]
             [tilakone.malli :as tkm]
             [tilakone.mermaid :as mermaid]
             [tilakone.registry :as registry]))
@@ -172,11 +173,23 @@
   (let [order (get @orders id)]
     (mapv :on (tk/transitions (process-for (:customer order)) order))))
 
+(defn- label
+  "Labels for the diagram: the approval guards' limit is shown readably,
+  `[:needs-approval 10000]` as `needs-approval (limit 10000)`."
+  [x]
+  (if (vector? x)
+    (let [[guard limit] x]
+      (str (tkd/label guard) " (limit " limit ")"))
+    (tkd/label x)))
+
 (defn diagram
   "The customer's process as a Mermaid diagram, e.g. to review it with the
   customer. With an order id, the order's state is marked."
-  ([customer] (mermaid/transform (process-for customer)))
-  ([customer id] (mermaid/transform (process-for customer) {:value (get @orders id)})))
+  ([customer] (diagram customer nil))
+  ([customer id]
+   (mermaid/transform (process-for customer)
+                      {:value (some->> id (get @orders))
+                       :label label})))
 
 ;;
 ;; Try it:
