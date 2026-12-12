@@ -262,7 +262,7 @@ stateDiagram-v2
   s0 --> s1 : submit [has-title?] / mark-submitted
   s1 --> s2 : approve
   s1 --> s0 : reject
-  classDef current fill:#ffd966,color:#000000
+  classDef current stroke:#f0a030,stroke-width:4px
   class s0 current
 ```
 
