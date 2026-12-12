@@ -120,7 +120,23 @@
 ;;
 
 
+(defn- missing-fn! [type fn-key data-key data fsm]
+  (throw (ex-info (fmt "%s %s in state [%s], but the FSM has no %s function"
+                       (name data-key)
+                       (pr-str data)
+                       (pr-str (-> fsm :state))
+                       fn-key)
+                  {:type    type
+                   :state   (-> fsm :state)
+                   :signal  (-> fsm :signal)
+                   data-key data})))
+
+
 (defn- try-guard [fsm value guard]
+  ; Checked outside the try, so that a missing function is an error and not a
+  ; rejected guard:
+  (when-not (-> fsm :guard?)
+    (missing-fn! :tilakone.core/missing-guard-fn :guard? :guard guard fsm))
   (try
     (let [guard?   (-> fsm :guard?)
           response (guard? (assoc fsm :guard guard) value)]
@@ -229,6 +245,8 @@
         value   (-> fsm :value)
         fsm     (callback-fsm fsm signal)]
     (reduce (fn [value action]
+              (when-not action!
+                (missing-fn! :tilakone.core/missing-action-fn :action! :action action fsm))
               (action! (assoc fsm :action action) value))
             value
             (get-transition-actions fsm transition))))

@@ -43,8 +43,12 @@ Optionally, the modules can be required separately:
 
 ```clj
 [metosin/tilakone.core "1.0.0-SNAPSHOT"]
-[metosin/tilakone.schema "1.0.0-SNAPSHOT"]
+[metosin/tilakone.schema "1.0.0-SNAPSHOT"]  ; Prismatic Schema for the FSM shape
+[metosin/tilakone.malli "1.0.0-SNAPSHOT"]   ; Malli schemas for the FSM shape
 ```
+
+`metosin/tilakone` bundles the core and the Schema module; the Malli module is
+added separately.
 
 ## Intro
 
@@ -103,15 +107,97 @@ All functions accept the FSM as plain data. If you apply many signals or run
 many queries on the same machine, compile it once with `tk/compile`:
 
 ```clj
-(def machine (tk/compile {:states [...], :action! action!}))
+;; e.g. a definition stored in a database, as data:
+(def machine
+  (tk/compile (load-definition db)
+              {:guard?  guard?      ; the functions are added to the FSM
+               :action! action!}))
 
-;; e.g. an entity's state from the database:
+;; and an entity's state:
 (tk/apply-signal (merge machine {:state :draft, :value entity}) :submit)
 ```
 
 The compiled FSM is the same map, so it prints, compares and stores like the
 uncompiled one. It stays compiled when `:state` or `:value` change, and
 `apply-signal` returns a compiled FSM.
+
+`apply-signal`, `apply-guards` and `transfers-to` also take the options of
+`tk/compile` as an optional last argument, e.g.
+`(tk/apply-signal fsm :submit {:guard? guard?, :action! action!})`.
+
+## Validation
+
+`tk/explain` checks that the parts of an FSM fit together, and returns a seq of
+errors, or `nil` (`tk/validate` returns `true` or `false`): duplicate state
+names, transitions to undefined states, and an undefined current state. It
+checks only the data, so a definition loaded from a database can be checked
+before the `:guard?` and `:action!` functions are attached. Running a guard or
+action without its function throws `:tilakone.core/missing-guard-fn` or
+`:tilakone.core/missing-action-fn`.
+
+```clj
+(tk/explain {:states [{:name :a, :transitions [{:on :x, :to :b}]}]})
+;=> ({:type       :tilakone.core/unknown-target-state
+;     :message    "state [:a] has transition [on :x] to unknown state [:b]"
+;     :state      :a
+;     :to         :b
+;     :transition {:on :x, :to :b}})
+```
+
+`tk/compile`, and so every function given an uncompiled FSM, throws an
+`ex-info` with `:type` `:tilakone.core/invalid-fsm` and the same `:errors` if
+the FSM is invalid.
+
+The shape of the data (which keys, which types) can be checked with the
+optional schema modules, `tilakone.malli` (Malli) or `tilakone.schema`
+(Prismatic Schema). The core doesn't depend on either. Like reitit coercion,
+their `create` returns a validation for the `:validation` option. Its errors
+are reported first, and its fast validator is used, with the explainer only
+when the FSM is invalid:
+
+```clj
+(require '[tilakone.malli :as tkm])
+
+(def validation (tkm/create))
+
+;; e.g. before storing a definition: errors as data
+(tk/explain definition {:validation validation})
+
+;; when loading it: throws if it's invalid
+(tk/compile definition {:guard?     guard?
+                        :action!    action!
+                        :validation validation})
+```
+
+By default the schemas accept any value, guards, actions, state names and
+signals, as those are your data. Describe them with the options of `create`,
+e.g. to catch a misspelled guard in a stored definition:
+
+```clj
+(def validation
+  (tkm/create {:value  [:map [:title :string]]
+               :guard  [:enum :has-title?]
+               :action [:enum :mark-submitted :notify-reviewer]
+               :state  [:enum :draft :submitted :approved]
+               :signal [:enum :submit :approve :reject]}))
+
+(tk/explain definition {:validation validation})
+;=> ({:type          :tilakone.core/schema-error
+;     :message       "FSM does not match schema"
+;     :schema-errors {:states [{:transitions [{:guards [["should be :has-title?"]]}]}]}
+;     ...})
+```
+
+As Malli schemas are data, these options can be stored together with the
+definition, e.g. per customer in a database, and given to `create` when
+loading it. `tkm/fsm-schema` returns the whole FSM schema built from the same
+options, and `(tkm/create {:schema ...})` takes a ready-made one.
+
+`tilakone.schema/create` takes the same options as Prismatic schemas, which are
+code, so they can't be stored as data.
+
+For a one-off check, `:validation` can also be a plain function of the FSM
+that returns a seq of errors (maps with `:type` and `:message`) or `nil`.
 
 ## Guards and actions
 

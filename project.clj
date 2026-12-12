@@ -15,16 +15,19 @@
   :source-paths ["dev"
                  "modules/core/src"
                  "modules/schema/src"
+                 "modules/malli/src"
                  "modules/graph/src"
                  "examples"]
   :test-paths ["modules/core/test"
                "modules/schema/test"
+               "modules/malli/test"
                "modules/graph/test"]
   :profiles {:dev {:dependencies [[org.clojure/clojure "1.12.8"]
                                   ; Dev workflow:
                                   [org.clojure/tools.namespace "1.5.1"]
                                   ; Module deps:
                                   [prismatic/schema "1.4.2"]
+                                  [metosin/malli "0.20.4"]
                                   [dorothy "0.0.7"]
                                   ; Test:
                                   [eftest "0.6.0"]

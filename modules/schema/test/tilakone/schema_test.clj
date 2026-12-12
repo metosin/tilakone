@@ -1,50 +1,96 @@
 (ns tilakone.schema-test
   (:require [clojure.test :refer [deftest is testing]]
             [matcher-combinators.test]
-            [tilakone.core :as tk :refer [_]]
-            [tilakone.schema :as s])
+            [schema.core :as s]
+            [tilakone.core :as tk]
+            [tilakone.fixtures :as f]
+            [tilakone.validation :as v]
+            [tilakone.schema :as tks])
   (:import (clojure.lang ExceptionInfo)))
 
 
-;;
-;; Tests:
-;;
+(def shape-invalid-in-invalid
+  "FSMs in f/invalid that don't match the schema already."
+  #{"states not a vector" "state without name"})
 
 
-(def unknown-target-states
-  [{:name        :start
-    :transitions [{:to :found-a
-                       :on \a}]}
-   {:name        :found-a
-    :transitions [{:to :found-x}]}])
+(deftest create-test
+  (let [validation (tks/create)]
+    (testing "valid FSMs"
+      (doseq [[desc fsm] f/valid]
+        (testing desc
+          (is (nil? ((v/-explainer validation) fsm)))
+          (is (nil? (tk/explain fsm {:validation validation}))))))
+
+    (testing "FSMs whose parts don't fit together match the schema; tk/explain then reports the core errors"
+      (doseq [[desc {:keys [fsm types]}] f/invalid
+              :when (not (shape-invalid-in-invalid desc))]
+        (testing desc
+          (is (nil? ((v/-explainer validation) fsm)))
+          (is (= types (set (map :type (tk/explain fsm {:validation validation}))))))))
+
+    (testing "FSMs with the wrong shape: only the schema error is reported"
+      (doseq [[desc fsm] (merge f/invalid-shape
+                                (-> f/invalid
+                                    (select-keys shape-invalid-in-invalid)
+                                    (update-vals :fsm)))]
+        (testing desc
+          (is (match? [{:type          :tilakone.core/schema-error
+                        :message       "FSM does not match schema"
+                        :schema-errors some?}]
+                      (tk/explain fsm {:validation validation}))))))))
 
 
-(deftest validate-states-test
-  (testing "valid states data"
-    (is (s/validate-states [{:name        :a
-                             :enter       {:guards [:->a], :actions [:->a]}
-                             :stay        {:guards [:a], :actions [:a]}
-                             :leave       {:guards [:a->], :actions [:a->]}
-                             :transitions [{:on \a, :to :a, :guards [:a->a], :actions [:a->a]}
-                                               {:on \b, :to :b, :guards [:a->b], :actions [:a->b]}
-                                               {:on _,, :to :c, :guards [:a->c], :actions [:a->c]}]}
+(def strict
+  "The document FSM's own data, described with fsm-schema."
+  (tks/fsm-schema {:value  {:title s/Str}
+                   :guard  (s/enum :has-title?)
+                   :action (s/enum :mark-submitted :notify)
+                   :state  (s/enum :draft :submitted :approved)
+                   :signal (s/enum :submit :approve :reject)}))
 
-                            {:name        :b
-                             :enter       {:guards [:->b], :actions [:->b]}
-                             :stay        {:guards [:b], :actions [:b]}
-                             :leave       {:guards [:b->], :actions [:b->]}
-                             :transitions [{:on \a, :to :a, :guards [:b->a], :actions [:b->a]}
-                                               {:on \b, :to :b, :guards [:b->b], :actions [:b->b]}]}
 
-                            {:name  :c
-                             :enter {:guards [:->c], :actions [:->c]}}])))
+(deftest fsm-schema-test
+  (testing "the document matches its own schema; tilakone.core/_ is allowed as a signal"
+    (is (nil? ((v/-explainer (tks/create {:schema strict})) f/document)))
+    (is (tk/validate f/document {:validation (tks/create {:schema strict})})))
 
-  (testing "unknown target states"
-    (is (thrown-with-msg? ExceptionInfo
-                          #"^unknown target states: state \[:found-a\] has transition \[anonymous\] to unknown state \[:found-x\]$"
-                          (s/validate-states unknown-target-states)))
+  (testing "the default schema accepts any data, the custom one checks it"
+    (doseq [[desc fsm _path] [["unknown guard" (assoc-in f/document [:states 0 :transitions 0 :guards] [:has-tilte?])
+                              [:states 0 :transitions 0 :guards 0]]
+                             ["unknown action" (assoc-in f/document [:states 1 :enter :actions] [:notfy])
+                              [:states 1 :enter :actions 0]]
+                             ["wrong value" (assoc f/document :value {:title 42})
+                              [:value :title]]
+                             ["unknown signal" (assoc-in f/document [:states 1 :transitions 0 :on] :aprove)
+                              [:states 1 :transitions 0 :on]]
+                             ["unknown state name" (assoc f/document :state :drafted)
+                              [:state]]]]
+      (testing desc
+        (is (nil? ((v/-explainer (tks/create)) fsm)))
+        (is (match? [{:type          :tilakone.core/schema-error
+                      :schema-errors some?}]
+                    (tk/explain fsm {:validation (tks/create {:schema strict})})))))))
+
+
+(deftest validation-with-compile-test
+  (testing "compile with the validation checks the shape, your own data and the structure"
+    (is (tk/compile (dissoc f/document :guard? :action!)
+                    {:guard? f/guard?, :action! f/action!, :validation (tks/create {:schema strict})}))
     (is (thrown-match? ExceptionInfo
-                       {:type   :tilakone.core/unknown-target-states
-                        :errors [{:state      {:name :found-a}
-                                  :transition {:to :found-x}}]}
-                       (s/validate-states unknown-target-states)))))
+                       {:type   :tilakone.core/invalid-fsm
+                        :errors [{:type :tilakone.core/schema-error}]}
+                       (tk/compile (assoc-in f/document [:states 0 :transitions 0 :guards] [:has-tilte?])
+                                   {:validation (tks/create {:schema strict})})))
+    (is (thrown-match? ExceptionInfo
+                       {:type   :tilakone.core/invalid-fsm
+                        :errors [{:type :tilakone.core/duplicate-state}]}
+                       (tk/compile (get-in f/invalid ["duplicate state" :fsm])
+                                   {:validation (tks/create)})))))
+
+
+(deftest create-with-fsm-schema-options-test
+  (let [validation (tks/create {:guard (s/enum :has-title?)})]
+    (is (tk/validate f/document {:validation validation}))
+    (is (not (tk/validate (assoc-in f/document [:states 0 :transitions 0 :guards] [:has-tilte?])
+                          {:validation validation})))))
