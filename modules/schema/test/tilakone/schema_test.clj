@@ -1,50 +1,37 @@
 (ns tilakone.schema-test
   (:require [clojure.test :refer [deftest is testing]]
             [matcher-combinators.test]
-            [tilakone.core :as tk :refer [_]]
-            [tilakone.schema :as s])
+            [schema.core :as s]
+            [tilakone.fixtures :as f]
+            [tilakone.schema :as tks])
   (:import (clojure.lang ExceptionInfo)))
 
 
-;;
-;; Tests:
-;;
+(deftest validate-fsm-test
+  (testing "valid FSMs"
+    (doseq [[desc fsm] f/valid]
+      (testing desc
+        (is (= fsm (tks/validate-fsm fsm)))
+        (is (nil? (s/check tks/FSM fsm))))))
 
+  (testing "FSMs whose parts don't fit together pass the schema, then fail core validation"
+    (doseq [[desc {:keys [fsm types]}] f/invalid
+            ; These don't match the schema already:
+            :when (not (#{"states not a vector" "state without name"} desc))]
+      (testing desc
+        (is (nil? (s/check tks/FSM fsm)))
+        (is (thrown-match? ExceptionInfo
+                           {:type   :tilakone.core/invalid-fsm
+                            :errors (fn [errors] (= types (set (map :type errors))))}
+                           (tks/validate-fsm fsm))))))
 
-(def unknown-target-states
-  [{:name        :start
-    :transitions [{:to :found-a
-                       :on \a}]}
-   {:name        :found-a
-    :transitions [{:to :found-x}]}])
-
-
-(deftest validate-states-test
-  (testing "valid states data"
-    (is (s/validate-states [{:name        :a
-                             :enter       {:guards [:->a], :actions [:->a]}
-                             :stay        {:guards [:a], :actions [:a]}
-                             :leave       {:guards [:a->], :actions [:a->]}
-                             :transitions [{:on \a, :to :a, :guards [:a->a], :actions [:a->a]}
-                                               {:on \b, :to :b, :guards [:a->b], :actions [:a->b]}
-                                               {:on _,, :to :c, :guards [:a->c], :actions [:a->c]}]}
-
-                            {:name        :b
-                             :enter       {:guards [:->b], :actions [:->b]}
-                             :stay        {:guards [:b], :actions [:b]}
-                             :leave       {:guards [:b->], :actions [:b->]}
-                             :transitions [{:on \a, :to :a, :guards [:b->a], :actions [:b->a]}
-                                               {:on \b, :to :b, :guards [:b->b], :actions [:b->b]}]}
-
-                            {:name  :c
-                             :enter {:guards [:->c], :actions [:->c]}}])))
-
-  (testing "unknown target states"
-    (is (thrown-with-msg? ExceptionInfo
-                          #"^unknown target states: state \[:found-a\] has transition \[anonymous\] to unknown state \[:found-x\]$"
-                          (s/validate-states unknown-target-states)))
-    (is (thrown-match? ExceptionInfo
-                       {:type   :tilakone.core/unknown-target-states
-                        :errors [{:state      {:name :found-a}
-                                  :transition {:to :found-x}}]}
-                       (s/validate-states unknown-target-states)))))
+  (testing "FSMs with the wrong shape fail the schema"
+    (doseq [[desc fsm] (merge f/invalid-shape
+                              (-> f/invalid
+                                  (select-keys ["states not a vector" "state without name"])
+                                  (update-vals :fsm)))]
+      (testing desc
+        (is (thrown-match? ExceptionInfo
+                           {:type          :tilakone.core/schema-error
+                            :schema-errors some?}
+                           (tks/validate-fsm fsm)))))))

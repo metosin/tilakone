@@ -1,7 +1,8 @@
 (ns tilakone.schema
-  (:require [clojure.string :as str]
-            [schema.core :as s :refer [defschema]])
-  (:import (clojure.lang IFn)))
+  "The shape of a tilakone FSM as Prismatic Schema schemas. `validate-fsm` checks
+  the shape, then the structure with `tilakone.core/validate`."
+  (:require [schema.core :as s :refer [defschema]]
+            [tilakone.validation :as v]))
 
 
 (def StateName s/Any)
@@ -9,10 +10,12 @@
 (def Action s/Any)
 (def Matcher s/Any)
 (def Guard s/Any)
+(def Fn (s/pred fn? 'fn?))
 
 
-(def state-actions-and-guards {(s/optional-key :actions) [Action]
-                               (s/optional-key :guards)  [Guard]})
+(defschema GuardsAndActions {(s/optional-key :guards)  [Guard]
+                             (s/optional-key :actions) [Action]
+                             s/Keyword                 s/Any})
 
 
 (defschema Transition {(s/optional-key :name)    TransitionName
@@ -24,59 +27,36 @@
                        s/Keyword                 s/Any})
 
 
-(defschema State {:name                   StateName
-                  (s/optional-key :desc)  s/Str
-                  :transitions            [Transition]
-                  (s/optional-key :enter) state-actions-and-guards
-                  (s/optional-key :stay)  state-actions-and-guards
-                  (s/optional-key :leave) state-actions-and-guards
-                  s/Keyword               s/Any})
+(defschema State {:name                         StateName
+                  (s/optional-key :desc)        s/Str
+                  (s/optional-key :transitions) [Transition]
+                  (s/optional-key :enter)       GuardsAndActions
+                  (s/optional-key :stay)        GuardsAndActions
+                  (s/optional-key :leave)       GuardsAndActions
+                  s/Keyword                     s/Any})
 
 
 (defschema FSM {:states                   [State]
-                :state                    StateName
+                (s/optional-key :state)   StateName
                 (s/optional-key :value)   s/Any
-                (s/optional-key :match?)  IFn
-                (s/optional-key :guard?)  IFn
-                (s/optional-key :action!) IFn
+                (s/optional-key :match?)  Fn
+                (s/optional-key :guard?)  Fn
+                (s/optional-key :action!) Fn
                 s/Keyword                 s/Any})
 
 
-(defn validate-states [states]
-  (let [known-state? (->> states
-                          (map :name)
-                          (set))
-        errors       (mapcat (fn [state]
-                               (->> state
-                                    :transitions
-                                    (remove (fn [{:keys [to]}]
-                                              (or (nil? to)
-                                                  (known-state? to))))
-                                    (map (fn [transition]
-                                           {:state      state
-                                            :transition transition
-                                            :message    (format "state [%s] has transition [%s] to unknown state [%s]"
-                                                                (-> state :name)
-                                                                (-> transition :name (or "anonymous"))
-                                                                (-> transition :to))}))))
-                             states)]
-    (when (seq errors)
-      (throw (ex-info (str "unknown target states: " (->> errors
-                                                          (map :message)
-                                                          (str/join ", ")))
-                      {:type   :tilakone.core/unknown-target-states
-                       :errors errors}))))
-  states)
+(def ^:private fsm-checker (s/checker FSM))
 
 
-(def fsm-checker (s/checker FSM))
-
-
-(defn validate-fsm [fsm]
+(defn validate-fsm
+  "Checks the shape of the FSM against the `FSM` schema, then its structure with
+  `tilakone.core/validate`. Throws an `ex-info` with `:type`
+  `:tilakone.core/schema-error` (and the `:schema-errors`) or
+  `:tilakone.core/invalid-fsm` (and the `:errors`). Returns the FSM if it's
+  valid."
+  [fsm]
   (when-let [schema-errors (fsm-checker fsm)]
     (throw (ex-info "FSM does not match schema"
                     {:type          :tilakone.core/schema-error
-                     :schema-errors schema-errors
-                     :fsm           fsm})))
-  (validate-states (:states fsm))
-  fsm)
+                     :schema-errors schema-errors})))
+  (v/validate! fsm))
