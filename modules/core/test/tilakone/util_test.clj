@@ -165,10 +165,10 @@
       (is (match? {:tilakone.core/to :a} (u/get-transition (with-allow #{:a->a :a}) \a)))
       (is (= [:a->a :a] @trace)))
 
-    (testing "all guards of a rejected transition are run"
+    (testing "guards of a transition stop at the first one that rejects it"
       (reset! trace [])
       (is (match? {:tilakone.core/to :c} (u/get-transition (with-allow #{:a :a-> :a->c :->c}) \a)))
-      (is (= [:a->a :a :a-> :a->c :->c] @trace)))))
+      (is (= [:a->a :a-> :a->c :->c] @trace)))))
 
 
 ;;

@@ -99,16 +99,20 @@
 
 
 (defn- check-transition
-  "Runs all guards of the transition. Returns a map with `:tilakone.core/allow?`
-  and `:tilakone.core/transition`, plus `:tilakone.core/rejected-by-guards` (the
-  results of the guards that rejected the transition) if it was not allowed."
+  "Runs the guards of the transition until one rejects it. Returns a map with
+  `:tilakone.core/allow?` and `:tilakone.core/transition`, plus
+  `:tilakone.core/rejected-by-guards` (the result of the guard that rejected the
+  transition) if it was not allowed."
   [fsm signal transition]
-  (let [rejected (->> (apply-guards fsm signal transition)
-                      (remove :tilakone.core/allow?)
-                      (vec))]
-    (cond-> {:tilakone.core/allow?     (empty? rejected)
+  (let [fsm      (assoc fsm :tilakone.core/signal signal)
+        rejected (some (fn [guard]
+                         (let [result (try-guard fsm guard)]
+                           (when-not (:tilakone.core/allow? result)
+                             result)))
+                       (get-transition-guards fsm transition))]
+    (cond-> {:tilakone.core/allow?     (nil? rejected)
              :tilakone.core/transition transition}
-      (seq rejected) (assoc :tilakone.core/rejected-by-guards rejected))))
+      rejected (assoc :tilakone.core/rejected-by-guards [rejected]))))
 
 
 (defn- missing-transition! [fsm signal]
