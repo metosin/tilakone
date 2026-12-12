@@ -18,8 +18,7 @@
 
 
 (def ^:private defaults
-  {:value  s/Any
-   :guard  Guard
+  {:guard  Guard
    :action Action
    :state  StateName
    :signal Matcher})
@@ -52,30 +51,28 @@
 
 
 (defn fsm-schema
-  "Returns the Schema of an FSM. Options, each a schema, default `s/Any`:
+  "Returns the Schema of a machine. Options, each a schema, default `s/Any`:
 
-  - `:value`  the application value (`:value`)
   - `:guard`  a guard (an item of `:guards`)
   - `:action` an action (an item of `:actions`)
-  - `:state`  a state name (`:name`, `:to` and the current `:state`)
+  - `:state`  a state name (`:name` and `:to`)
   - `:signal` a signal matcher (`:on`); `tilakone.core/_` is always allowed
 
   For example:
 
-      (fsm-schema {:value  {:title s/Str}
-                   :guard  (s/enum :has-title? :is-reviewer?)
+      (fsm-schema {:guard  (s/enum :has-title? :is-reviewer?)
                    :action (s/enum :notify-reviewer)
                    :state  (s/enum :draft :submitted :approved)})"
   ([] (fsm-schema {}))
   ([options]
-   (let [{:keys [value state]} (merge defaults options)]
-     {:states                   [(:state (options->schemas options))]
-      (s/optional-key :state)   state
-      (s/optional-key :value)   value
-      (s/optional-key :match?)  Fn
-      (s/optional-key :guard?)  Fn
-      (s/optional-key :action!) Fn
-      s/Keyword                 s/Any})))
+   {:states                      [(:state (options->schemas options))]
+    (s/optional-key :state-path) s/Any
+    (s/optional-key :get-state)  Fn
+    (s/optional-key :set-state)  Fn
+    (s/optional-key :match?)     Fn
+    (s/optional-key :guard?)     Fn
+    (s/optional-key :action!)    Fn
+    s/Keyword                    s/Any}))
 
 
 (def GuardsAndActions (:guards-and-actions (options->schemas {})))
@@ -95,7 +92,7 @@
   Options:
   - `:schema` the FSM schema, e.g. from `fsm-schema`. Default: built with
     `fsm-schema` from the other options.
-  - the options of `fsm-schema` (`:value`, `:guard`, `:action`, `:state`,
+  - the options of `fsm-schema` (`:guard`, `:action`, `:state`,
     `:signal`)."
   ([] (create {}))
   ([{:keys [schema] :as options}]
