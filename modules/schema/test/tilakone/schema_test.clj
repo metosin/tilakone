@@ -2,6 +2,7 @@
   (:require [clojure.test :refer [deftest is testing]]
             [matcher-combinators.test]
             [schema.core :as s]
+            [tilakone.core :as tk]
             [tilakone.fixtures :as f]
             [tilakone.schema :as tks])
   (:import (clojure.lang ExceptionInfo)))
@@ -62,3 +63,17 @@
         (is (thrown-match? ExceptionInfo
                            {:type :tilakone.core/schema-error}
                            (tks/validate-fsm fsm {:schema strict})))))))
+
+
+(deftest validator-with-compile-test
+  (testing "compile with the validator checks the shape, your own data and the structure"
+    (is (tk/compile (dissoc f/document :guard? :action!)
+                    {:guard? f/guard?, :action! f/action!, :validate (tks/validator strict)}))
+    (is (thrown-match? ExceptionInfo
+                       {:type :tilakone.core/schema-error}
+                       (tk/compile (assoc-in f/document [:states 0 :transitions 0 :guards] [:has-tilte?])
+                                   {:validate (tks/validator strict)})))
+    (is (thrown-match? ExceptionInfo
+                       {:type :tilakone.core/invalid-fsm}
+                       (tk/compile (get-in f/invalid ["duplicate state" :fsm])
+                                   {:validate (tks/validator)})))))

@@ -49,11 +49,26 @@
   Compiling validates the FSM (see `validate`) and throws an `ex-info` with
   `:type` `:tilakone.core/invalid-fsm` and the `:errors` if it's invalid. As
   uncompiled FSMs are compiled on each call, they are also validated on each
-  call."
-  [fsm]
-  (if (u/compiled? fsm)
-    fsm
-    (-> fsm (v/validate!) (u/compile-fsm))))
+  call.
+
+  Options:
+
+  - `:guard?`, `:action!`, `:match?`: the functions, added to the FSM. Useful
+    when the definition is data, e.g. from a database.
+  - `:validate`: a function of the FSM that throws if it's invalid, run before
+    the checks of `validate`. E.g. `tilakone.malli/validator` or
+    `tilakone.schema/validator` to check the shape and your own data.
+
+  The functions are added first, so `:validate` sees them. An FSM that is
+  already compiled is not validated again: only the functions are added."
+  ([fsm] (compile fsm {}))
+  ([fsm options]
+   (let [fsm (merge fsm (select-keys options [:guard? :action! :match?]))]
+     (if (u/compiled? fsm)
+       fsm
+       (do (when-let [validate (:validate options)]
+             (validate fsm))
+           (-> fsm (v/validate!) (u/compile-fsm)))))))
 
 
 (defn apply-signal

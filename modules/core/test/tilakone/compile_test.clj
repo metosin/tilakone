@@ -70,3 +70,38 @@
 
   (testing "unknown state"
     (is (nil? (u/state (tk/compile count-ab) :unknown)))))
+
+
+(deftest compile-options-test
+  (let [definition {:states [{:name        :draft
+                              :transitions [{:on :submit, :to :submitted
+                                             :guards [:has-title?], :actions [:mark-submitted]}]}
+                             {:name :submitted}]}
+        guard?     (fn [_ doc] (some? (:title doc)))
+        action!    (fn [_ doc] (assoc doc :submitted? true))]
+
+    (testing "the functions are added to the FSM"
+      (let [machine (tk/compile definition {:guard? guard?, :action! action!})]
+        (is (u/compiled? machine))
+        (is (identical? guard? (:guard? machine)))
+        (is (match? {:state :submitted, :value {:title "x", :submitted? true}}
+                    (tk/apply-signal (merge machine {:state :draft, :value {:title "x"}}) :submit)))))
+
+    (testing ":validate runs once, after the functions are added, before the core checks"
+      (let [calls (atom [])]
+        (tk/compile definition {:guard?   guard?
+                                :validate (fn [fsm] (swap! calls conj (contains? fsm :guard?)))})
+        (is (= [true] @calls)))
+      (is (thrown-match? clojure.lang.ExceptionInfo
+                         {:type :my/invalid}
+                         (tk/compile (assoc definition :state :unknown)
+                                     {:validate (fn [_] (throw (ex-info "no" {:type :my/invalid})))}))))
+
+    (testing "an already compiled FSM is not validated again, only the functions are added"
+      (let [machine (tk/compile definition)
+            calls   (atom 0)
+            result  (tk/compile machine {:guard?   guard?
+                                         :validate (fn [_] (swap! calls inc))})]
+        (is (= 0 @calls))
+        (is (identical? guard? (:guard? result)))
+        (is (u/compiled? result))))))

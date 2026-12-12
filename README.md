@@ -107,9 +107,13 @@ All functions accept the FSM as plain data. If you apply many signals or run
 many queries on the same machine, compile it once with `tk/compile`:
 
 ```clj
-(def machine (tk/compile {:states [...], :action! action!}))
+;; e.g. a definition stored in a database, as data:
+(def machine
+  (tk/compile (load-definition db)
+              {:guard?  guard?      ; the functions are added to the FSM
+               :action! action!}))
 
-;; e.g. an entity's state from the database:
+;; and an entity's state:
 (tk/apply-signal (merge machine {:state :draft, :value entity}) :submit)
 ```
 
@@ -141,17 +145,28 @@ FSM is invalid. This is useful when state machines are data from a database or
 a user.
 
 The shape of the data (which keys, which types) can be checked with the
-optional schema modules: `tilakone.schema/validate-fsm` (Prismatic Schema) or
-`tilakone.malli/validate-fsm` (Malli). Both check the shape first, then call
-`tk/validate`. The core doesn't depend on either.
+optional schema modules, `tilakone.schema` (Prismatic Schema) or
+`tilakone.malli` (Malli). The core doesn't depend on either. Give their
+`validator` to `tk/compile`, which runs it and then the checks of
+`tk/validate`, once:
+
+```clj
+(require '[tilakone.malli :as tkm])
+
+(tk/compile (load-definition db)
+            {:guard?   guard?
+             :action!  action!
+             :validate (tkm/validator)})
+```
+
+To check a definition without compiling it, e.g. before storing it, use
+`validate-fsm`: it checks the shape, then calls `tk/validate`.
 
 By default the schemas accept any value, guards, actions, state names and
 signals, as those are your data. Describe them with `fsm-schema`, e.g. to catch
 a misspelled guard in a stored definition:
 
 ```clj
-(require '[tilakone.malli :as tkm])
-
 (def document-schema
   (tkm/fsm-schema {:value  [:map [:title :string]]
                    :guard  [:enum :has-title?]
@@ -159,7 +174,8 @@ a misspelled guard in a stored definition:
                    :state  [:enum :draft :submitted :approved]
                    :signal [:enum :submit :approve :reject]}))
 
-(tkm/validate-fsm fsm {:schema document-schema})
+(tk/compile definition {:validate (tkm/validator document-schema)})
+(tkm/validate-fsm definition {:schema document-schema})
 ```
 
 `tilakone.schema/fsm-schema` takes the same options as Prismatic schemas.

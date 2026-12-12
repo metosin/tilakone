@@ -36,6 +36,9 @@
   NullPointerException, or in ClojureScript the guard silently rejected the transition.
   ([#18](https://github.com/metosin/tilakone/issues/18))
 - New module `metosin/tilakone.malli`: Malli schemas for the FSM shape, and `validate-fsm`.
+- `tk/compile` takes options: `:guard?`, `:action!` and `:match?` are added to the FSM (handy for definitions stored as
+  data), and `:validate` is run before the core checks, e.g. `(tilakone.malli/validator schema)`. Both schema modules
+  have `validator`, which checks the shape and throws `:tilakone.core/schema-error`.
 - `fsm-schema` in both schema modules builds the FSM schema with your own schemas for the value, guards, actions, state
   names and signals (`tilakone.core/_` is always allowed as a signal). `validate-fsm` takes it as the `:schema` option.
 - **Breaking:** The Schema module checks only the shape, and its `validate-fsm` then calls `tk/validate`.
