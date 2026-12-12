@@ -4,7 +4,6 @@
             [tilakone.core :as tk :refer [_]]
             [tilakone.util :as u]))
 
-
 (def count-ab
   {:states  [{:name        :start
               :transitions [{:on \a, :to :found-a}
@@ -17,10 +16,8 @@
               (case action
                 :inc-val (update value :count inc)))})
 
-
 (defn run [fsm input]
   (reduce #(tk/apply-signal fsm %1 %2) {:state :start, :count 0} input))
-
 
 (deftest compile-test
   (let [compiled (tk/compile count-ab)]
@@ -50,7 +47,6 @@
         (is (not (u/compiled? fsm)))
         (is (match? {:state :other} (tk/apply-signal fsm {:state :start} \a)))))))
 
-
 (deftest state-lookup-test
   (testing "with duplicate state names, the lookup finds the first one (tk/compile rejects them)"
     (let [fsm {:states [{:name :a, :desc "first"}
@@ -61,7 +57,6 @@
   (testing "unknown state"
     (is (nil? (u/state (tk/compile count-ab) :unknown)))))
 
-
 (def definition
   {:states [{:name        :draft
              :transitions [{:on :submit, :to :submitted
@@ -70,7 +65,6 @@
 
 (def guard? (fn [_ doc] (some? (:title doc))))
 (def action! (fn [_ doc] (assoc doc :submitted? true)))
-
 
 (deftest compile-options-test
   (testing "the functions are added to the FSM"
@@ -101,7 +95,6 @@
       (is (= 0 @calls))
       (is (identical? guard? (:guard? result)))
       (is (u/compiled? result)))))
-
 
 (deftest options-argument-test
   (let [options {:guard? guard?, :action! action!}

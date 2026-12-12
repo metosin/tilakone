@@ -3,11 +3,9 @@
   (:require [tilakone.util :as u]
             [tilakone.validation :as v]))
 
-
 (def _
   "Special value to denote that the transition matches any signal"
   ::_)
-
 
 ;;
 ;; The FSM is the definition: `:states`, the functions and options. The
@@ -17,7 +15,6 @@
 ;;   (tk/apply-signal fsm {:state :draft, :title "Report"} :submit)
 ;;   ;=> {:state :submitted, :title "Report"}
 ;;
-
 
 (defn explain
   "Checks the FSM, and returns a seq of errors, or `nil` if it's valid. Each
@@ -44,7 +41,6 @@
   ([fsm options]
    (v/explain fsm options)))
 
-
 (defn validate
   "Returns `true` if the FSM is valid, see `explain`. Takes the options of
   `compile`. Uses the fast validator of the `:validation` option, not its
@@ -52,7 +48,6 @@
   ([fsm] (validate fsm nil))
   ([fsm options]
    (v/valid? fsm options)))
-
 
 (defn compile
   "Compiles the FSM for repeated use and returns it. The result is the same
@@ -105,16 +100,13 @@
                                      :message "the :validation's validator rejected the FSM, but its explainer found no errors"}])))
            (u/compile-fsm fsm))))))
 
-
 ;;
 ;; Reading and writing the current state in the value:
 ;;
 
-
 (defn- state-path [fsm]
   (let [p (:state-path fsm :state)]
     (if (sequential? p) (vec p) [p])))
-
 
 (defn current-state
   "The name of the current state in the value, read with the FSM's
@@ -124,12 +116,10 @@
     (get-state value)
     (get-in value (state-path fsm))))
 
-
 (defn- set-state [fsm value state]
   (if-let [set-state (:set-state fsm)]
     (set-state value state)
     (assoc-in value (state-path fsm) state)))
-
 
 (defn- context
   "The internal view of a compiled FSM and a value: the FSM with the
@@ -142,11 +132,9 @@
                        :state state-name})))
     (assoc fsm :state state-name :value value)))
 
-
 ;;
 ;; Signals:
 ;;
-
 
 (defn apply-signal
   "Applies the signal to the value, and returns the new value: as updated by the
@@ -164,7 +152,6 @@
          to-state   (-> transition :to (or (:state ctx)))]
      (set-state fsm (u/apply-actions ctx signal transition) to-state))))
 
-
 (defn apply-guards
   "Resolves all transitions from the value's current state that match the
   signal, and returns a seq of tuples of `[transition guard-results]`, where
@@ -179,7 +166,6 @@
           (map (fn [transition]
                  [transition (u/apply-guards ctx signal transition)]))))))
 
-
 (defn transfers-to
   "Returns the name of the state the signal would transfer the value to if
   applied, or `nil` if the signal is not allowed. The `options` are given to
@@ -191,7 +177,6 @@
                         (every? :allow? guard-results)))
         first
         :to)))
-
 
 (comment
 
@@ -224,5 +209,4 @@
      ; second argument:
      :guard?     (fn [{:keys [signal state guard] :as fsm} value] ... true/false)
      :action!    (fn [{:keys [signal state action] :as fsm} value] ... value)}) ; returns the new value
-
   )

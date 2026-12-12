@@ -3,10 +3,8 @@
   so that they agree on what is valid."
   (:require [tilakone.core :as tk]))
 
-
 (def guard? (fn [_fsm _value] true))
 (def action! (fn [_fsm value] value))
-
 
 (def document
   {:states  [{:name        :draft
@@ -26,12 +24,10 @@
    :guard?  guard?
    :action! action!})
 
-
 (def document-value
   "A value (the user's data) for the document FSM, with its current state."
   {:state :draft
    :title "Report"})
-
 
 (def valid
   "FSMs that are valid for core validation and for the schema modules."
@@ -44,7 +40,6 @@
    "custom match?"                {:states [{:name :a, :transitions [{:on #{:x :y}}]}]
                                    :match? (fn [signal on] (contains? on signal))}
    "state in a path"              (assoc document :state-path [:workflow :state])})
-
 
 (def invalid
   "FSMs whose parts don't fit together, with the error types core validation
@@ -74,7 +69,6 @@
                (update :states conj {:name :draft, :transitions []})
                (assoc :state :draft))
     :types #{::tk/duplicate-state ::tk/instance-in-fsm}}})
-
 
 (def invalid-shape
   "FSMs whose parts fit together, but whose data has the wrong shape. Only the

@@ -19,7 +19,6 @@
             [tilakone.core :as tk]
             [tilakone.malli :as tkm]))
 
-
 ;;
 ;; Stored in the database: definitions per customer and version, as EDN.
 ;;
@@ -37,69 +36,62 @@
 ;; dependencies. Without sci, use e.g. an `:or` of tuples instead.
 ;;
 
-
 (def schema-options
   (pr-str
-    {:guard  [:multi {:dispatch 'first}
-              [:has-role [:tuple [:= :has-role] [:enum :author :reviewer]]]
-              [:not-submitter [:tuple [:= :not-submitter]]]]
-     :action [:multi {:dispatch :type}
-              [:record [:map [:type [:= :record]] [:key :keyword]]]
-              [:notify [:map [:type [:= :notify]] [:to [:enum :reviewer :submitter]]]]
-              [:store-comment [:map [:type [:= :store-comment]]]]]
-     :signal [:enum :submit :approve :reject :withdraw]}))
-
+   {:guard  [:multi {:dispatch 'first}
+             [:has-role [:tuple [:= :has-role] [:enum :author :reviewer]]]
+             [:not-submitter [:tuple [:= :not-submitter]]]]
+    :action [:multi {:dispatch :type}
+             [:record [:map [:type [:= :record]] [:key :keyword]]]
+             [:notify [:map [:type [:= :notify]] [:to [:enum :reviewer :submitter]]]]
+             [:store-comment [:map [:type [:= :store-comment]]]]]
+    :signal [:enum :submit :approve :reject :withdraw]}))
 
 (def definition-v1
   (pr-str
-    {:states [{:name        :draft
-               :transitions [{:on      :submit
-                              :to      :in-review
-                              :actions [{:type :record, :key :submitted-by}
-                                        {:type :notify, :to :reviewer}]}]}
-              {:name        :in-review
-               :schema      [:map [:title :string] [:amount 'pos-int?] [:submitted-by :string]]
-               :transitions [{:on      :approve
-                              :to      :approved
-                              :guards  [[:has-role :reviewer] [:not-submitter]]
-                              :actions [{:type :record, :key :approved-by}
-                                        {:type :notify, :to :submitter}]}
-                             {:on      :reject
-                              :to      :draft
-                              :guards  [[:has-role :reviewer]]
-                              :actions [{:type :store-comment}
-                                        {:type :notify, :to :submitter}]}]}
-              {:name        :approved
-               :schema      [:map [:title :string] [:amount 'pos-int?] [:approved-by :string]]
-               :transitions []}]}))
-
+   {:states [{:name        :draft
+              :transitions [{:on      :submit
+                             :to      :in-review
+                             :actions [{:type :record, :key :submitted-by}
+                                       {:type :notify, :to :reviewer}]}]}
+             {:name        :in-review
+              :schema      [:map [:title :string] [:amount 'pos-int?] [:submitted-by :string]]
+              :transitions [{:on      :approve
+                             :to      :approved
+                             :guards  [[:has-role :reviewer] [:not-submitter]]
+                             :actions [{:type :record, :key :approved-by}
+                                       {:type :notify, :to :submitter}]}
+                            {:on      :reject
+                             :to      :draft
+                             :guards  [[:has-role :reviewer]]
+                             :actions [{:type :store-comment}
+                                       {:type :notify, :to :submitter}]}]}
+             {:name        :approved
+              :schema      [:map [:title :string] [:amount 'pos-int?] [:approved-by :string]]
+              :transitions []}]}))
 
 (def definition-v2
   "Version 2: the submitter can withdraw a document from review."
   (-> definition-v1
       (edn/read-string)
       (update-in [:states 1 :transitions] conj {:on      :withdraw
-                                               :to      :draft
-                                               :guards  [[:has-role :author]]
-                                               :actions [{:type :notify, :to :reviewer}]})
+                                                :to      :draft
+                                                :guards  [[:has-role :author]]
+                                                :actions [{:type :notify, :to :reviewer}]})
       (pr-str)))
-
 
 (def definitions
   "[customer version] -> the stored definition"
   (atom {[:acme 1] {:fsm definition-v1, :schema schema-options}}))
 
-
 (def documents
   "id -> document"
   (atom {}))
-
 
 ;;
 ;; In the code: the schema of all documents. The states add their own
 ;; requirements on top of it.
 ;;
-
 
 (def Document
   [:map
@@ -112,13 +104,10 @@
    [:comment {:optional true} :string]
    [:notifications {:optional true} [:vector [:map [:to :keyword] [:about :keyword] [:by :string]]]]])
 
-
 (def ^:private explainer (memoize m/explainer))
-
 
 (defn- state-schema [fsm state-name]
   (some #(when (= state-name (:name %)) (:schema %)) (:states fsm)))
-
 
 (defn check-document!
   "Throws if the document doesn't match `Document`, or the schema of its
@@ -133,18 +122,14 @@
                        :errors (me/humanize explain)})))
     doc))
 
-
 ;;
 ;; In the code: what the guards, actions and signals mean.
 ;;
 
-
 (defn signal-type [signal] (:type signal))
-
 
 (defn match? [signal on]
   (= (signal-type signal) on))
-
 
 (defn guard? [{:keys [guard signal]} doc]
   (let [[guard-type arg] guard
@@ -153,7 +138,6 @@
       :has-field     (some? (get doc arg))
       :has-role      (contains? (:roles user) arg)
       :not-submitter (not= (:id user) (:submitted-by doc)))))
-
 
 (defn action! [{:keys [action signal]} doc]
   (let [user (:by signal)]
@@ -165,31 +149,27 @@
                               :about (signal-type signal)
                               :by    (:id user)}))))
 
-
 ;;
 ;; Loading a definition: attach the code, check it against its own schema
 ;; options, and compile it. Stored versions never change, so the compiled FSM
 ;; can be cached forever per customer and version.
 ;;
 
-
 (def fsm-for
   (memoize
-    (fn [customer version]
-      (let [{:keys [fsm schema]} (get @definitions [customer version])]
-        (tk/compile (edn/read-string fsm)
-                    {:guard?     guard?
-                     :action!    action!
-                     :match?     match?
-                     :state-path [:workflow :state]
-                     :validation (tkm/create (edn/read-string schema))})))))
-
+   (fn [customer version]
+     (let [{:keys [fsm schema]} (get @definitions [customer version])]
+       (tk/compile (edn/read-string fsm)
+                   {:guard?     guard?
+                    :action!    action!
+                    :match?     match?
+                    :state-path [:workflow :state]
+                    :validation (tkm/create (edn/read-string schema))})))))
 
 ;;
 ;; Saving a new definition version: check it first, and report the errors as
 ;; data, e.g. to the person editing the process.
 ;;
-
 
 (defn- state-schema-errors
   "The states' own schemas must be valid Malli schemas."
@@ -202,7 +182,6 @@
     {:type    ::invalid-state-schema
      :message (str "state " (pr-str state-name) " has an invalid :schema: " error)}))
 
-
 (defn save-definition! [customer version fsm-edn]
   (let [schema (:schema (get @definitions [customer 1]))
         fsm    (edn/read-string fsm-edn)
@@ -213,13 +192,11 @@
       (do (swap! definitions assoc [customer version] {:fsm fsm-edn, :schema schema})
           {:saved [customer version]}))))
 
-
 ;;
 ;; Documents: each one follows the definition version it was created with.
 ;; Moving documents to a new version is an explicit migration, not something
 ;; that happens when a definition is edited.
 ;;
-
 
 (defn create-document! [id customer fields]
   (let [version (->> (keys @definitions)
@@ -233,11 +210,9 @@
     (swap! documents assoc id doc)
     doc))
 
-
 (defn fsm-of [doc]
   (let [{:keys [customer version]} (:workflow doc)]
     (fsm-for customer version)))
-
 
 (defn handle-signal!
   "Applies the signal to the document, checks the result against the schemas,
@@ -250,22 +225,18 @@
     (swap! documents assoc id doc')
     doc'))
 
-
 (defn allowed?
   "Would the signal be allowed? E.g. to decide which buttons to show."
   [id signal]
   (let [doc (get @documents id)]
     (some? (tk/transfers-to (fsm-of doc) doc signal))))
 
-
 ;;
 ;; Try it:
 ;;
 
-
 (def ann {:id "ann", :roles #{:author}})
 (def rita {:id "rita", :roles #{:author :reviewer}})
-
 
 (comment
 
@@ -333,6 +304,5 @@
 
   (allowed? 2 {:type :withdraw, :by rita})
   ;=> false, document 2 follows version 1
-
   )
 

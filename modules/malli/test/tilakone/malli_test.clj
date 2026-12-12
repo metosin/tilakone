@@ -8,11 +8,9 @@
             [tilakone.malli :as tkm])
   (:import (clojure.lang ExceptionInfo)))
 
-
 (def shape-invalid-in-invalid
   "FSMs in f/invalid that don't match the schema already."
   #{"states not a vector" "state without name"})
-
 
 (deftest create-test
   (let [validation (tkm/create)]
@@ -40,14 +38,12 @@
                         :schema-errors some?}]
                       (tk/explain fsm {:validation validation}))))))))
 
-
 (def strict
   "The document FSM's own data, described with fsm-schema."
   (tkm/fsm-schema {:guard  [:enum :has-title?]
                    :action [:enum :mark-submitted :notify]
                    :state  [:enum :draft :submitted :approved]
                    :signal [:enum :submit :approve :reject]}))
-
 
 (deftest fsm-schema-test
   (testing "the document matches its own schema; tilakone.core/_ is allowed as a signal"
@@ -69,7 +65,6 @@
                       :schema-errors (fn [errors] (some? (get-in errors path)))}]
                     (tk/explain fsm {:validation (tkm/create {:schema strict})})))))))
 
-
 (deftest validation-with-compile-test
   (testing "compile with the validation checks the shape, your own data and the structure"
     (is (tk/compile (dissoc f/document :guard? :action!)
@@ -84,7 +79,6 @@
                         :errors [{:type :tilakone.core/duplicate-state}]}
                        (tk/compile (get-in f/invalid ["duplicate state" :fsm])
                                    {:validation (tkm/create)})))))
-
 
 (deftest stored-schema-test
   (testing "the fsm-schema options are data, so they can be stored with the definition and given to create"

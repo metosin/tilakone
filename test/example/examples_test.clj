@@ -12,7 +12,6 @@
             [example.document-workflow :as wf])
   (:import (clojure.lang ExceptionInfo)))
 
-
 (deftest small-examples-test
   (is (= [2 0 1]
          (->> ["abaaabc" "aaacb" "bbbcab"]
@@ -28,14 +27,12 @@
   (is (= {:state :start, :count 2}
          (reduce #(tk/apply-signal simple/count-ab-process %1 %2) {:state :start, :count 0} "abaaabc"))))
 
-
 (use-fixtures :each
   (fn [test]
     (let [definitions @wf/definitions]
       (reset! wf/documents {})
       (test)
       (reset! wf/definitions definitions))))
-
 
 (deftest document-workflow-test
   (testing "submit and reject"

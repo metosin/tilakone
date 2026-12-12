@@ -9,13 +9,11 @@
             [malli.error :as me]
             [tilakone.validation :as v]))
 
-
 (def ^:private defaults
   {:guard  :any
    :action :any
    :state  :any
    :signal :any})
-
 
 (defn fsm-schema
   "Returns the Malli schema of a machine. Options, each a Malli schema, default
@@ -60,11 +58,9 @@
       [:guard? {:optional true} fn?]
       [:action! {:optional true} fn?]])))
 
-
 (def FSM
   "The FSM schema with the default options: your data can be anything."
   (fsm-schema))
-
 
 (defn create
   "Returns a validation for the `:validation` option of `tilakone.core/compile`,
