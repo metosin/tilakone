@@ -87,7 +87,7 @@
                 "  s0 --> s1 : submit [has-title?] / notify"
                 "  s0 --> s0 : edit / save"
                 "  s1 --> s0 : *"
-                "  classDef current fill:#ffd966"
+                "  classDef current fill:#ffd966,color:#000000"
                 "  class s1 current")
          (mermaid/transform fsm {:value {:state :review}})))
   (is (not (str/includes? (mermaid/transform fsm) "classDef"))

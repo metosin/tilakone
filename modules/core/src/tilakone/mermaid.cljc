@@ -29,6 +29,6 @@
        (doseq [{:keys [from to label]} transitions]
          (println (str "  " from " --> " to " : " (text label))))
        (when-let [current (seq (filter :current? states))]
-         (println "  classDef current fill:#ffd966")
+         (println "  classDef current fill:#ffd966,color:#000000")
          (doseq [{:keys [id]} current]
            (println (str "  class " id " current"))))))))
