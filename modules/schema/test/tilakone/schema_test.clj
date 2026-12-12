@@ -86,4 +86,9 @@
     (testing "a new value that doesn't match its new state's schema: the state's map is merged on the base"
       (is (thrown-match? ExceptionInfo
                          {:type ::tk/invalid-value, :state :paid, :errors [{:type ::tk/schema-error}]}
-                         (tk/apply-signal fsm {:state :paid, :items ["a"], :paid-by "ann"} {:type :pay, :by "bob"}))))))
+                         (tk/apply-signal fsm {:state :paid, :items ["a"], :paid-by "ann"} {:type :pay, :by "bob"})))))
+
+  (testing "without a base schema, states without their own schema accept any value"
+    (let [fsm (tk/compile (dissoc order :value-schema) {:validation (tks/create)})]
+      (is (= {:state :shipped, :paid-by "ann"}
+             (tk/apply-signal fsm {:state :paid, :paid-by "ann"} {:type :ship, :by "ann"}))))))

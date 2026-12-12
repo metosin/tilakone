@@ -95,6 +95,7 @@
         checker       (memoize (fn [state-name]
                                  (let [state-schema (get state-schemas state-name)]
                                    (s/checker (cond
+                                                (and (nil? state-schema) (nil? base)) s/Any
                                                 (nil? state-schema) base
                                                 (nil? base) state-schema
                                                 (and (map? base) (map? state-schema)) (merge base state-schema)
