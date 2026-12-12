@@ -21,7 +21,8 @@
   :test-paths ["modules/core/test"
                "modules/schema/test"
                "modules/malli/test"
-               "modules/graph/test"]
+               "modules/graph/test"
+               "test"]
   :profiles {:dev {:dependencies [[org.clojure/clojure "1.12.8"]
                                   ; Dev workflow:
                                   [org.clojure/tools.namespace "1.5.1"]

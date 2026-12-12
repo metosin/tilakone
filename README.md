@@ -105,6 +105,12 @@ the document the process is about:
   `ex-info`.
 
 More examples are in [examples/](examples/example).
+[document_workflow.clj](examples/example/document_workflow.clj) is a realistic
+one: the FSM definitions and the documents they control both live in a
+database, guards and actions are data with parameters, signals carry data (who
+did it, a comment), each document follows the definition version it was created
+with, and a new version is checked against its stored Malli schema before it's
+saved.
 
 ## Compiling
 

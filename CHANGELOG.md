@@ -54,6 +54,9 @@
   optional in the schema, and `:match?`, `:guard?` and `:action!` must be functions (a
   keyword no longer passes).
 - Fixed: error messages in ClojureScript use `goog.string/format` ([#1](https://github.com/metosin/tilakone/pull/1)).
+- New example `examples/example/document_workflow.clj`: definitions and entities in a database, versioned definitions,
+  guards and actions with parameters, signals with data, and stored Malli schema options. The examples are run by
+  tests. ([#30](https://github.com/metosin/tilakone/issues/30))
 - Maintenance: CI on GitHub Actions (tests on Java 11–25, ClojureScript compile check, clj-kondo), tests use
   matcher-combinators, LICENSE file added.
 
