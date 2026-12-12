@@ -60,8 +60,11 @@
     `tilakone.schema/validator` to check the shape and your own data.
 
   The functions are added first, so `:validate` sees them. An FSM that is
-  already compiled is not validated again: only the functions are added."
-  ([fsm] (compile fsm {}))
+  already compiled is not validated again: only the functions are added.
+
+  `apply-signal`, `apply-guards` and `transfers-to` take the same options as an
+  optional last argument, and give them to `compile`."
+  ([fsm] (compile fsm nil))
   ([fsm options]
    (let [fsm (merge fsm (select-keys options [:guard? :action! :match?]))]
      (if (u/compiled? fsm)
@@ -74,15 +77,16 @@
 (defn apply-signal
   "Accepts a FSM (Finite State Machine) and a signal, applies the signal to the FSM
   and returns (possibly) updated FSM: the new `:state`, and the `:value` returned
-  by the actions."
-  [fsm signal]
-  (let [fsm        (compile fsm)
-        from-state (-> fsm :state)
-        transition (-> fsm (u/get-transition signal))
-        to-state   (-> transition :to (or from-state))]
-    (assoc fsm
-           :value (u/apply-actions fsm signal transition)
-           :state to-state)))
+  by the actions. The `options` are given to `compile`."
+  ([fsm signal] (apply-signal fsm signal nil))
+  ([fsm signal options]
+   (let [fsm        (compile fsm options)
+         from-state (-> fsm :state)
+         transition (-> fsm (u/get-transition signal))
+         to-state   (-> transition :to (or from-state))]
+     (assoc fsm
+            :value (u/apply-actions fsm signal transition)
+            :state to-state))))
 
 
 (defn apply-guards
@@ -90,23 +94,26 @@
   signal, returns seq of tuples of `[transition guard-results]`, where `guard-results` is
   a seq of results reported by guards, each result is a map with `:allow?` (boolean
   indicating guard verdict), `:guard` (the guard data from fsm), and `:result` (the
-  return value of guard, or an exception)."
-  [fsm signal]
-  (let [fsm (compile fsm)]
-    (->> (u/get-transitions fsm signal)
-         (map (fn [transition]
-                [transition (u/apply-guards fsm signal transition)])))))
+  return value of guard, or an exception). The `options` are given to `compile`."
+  ([fsm signal] (apply-guards fsm signal nil))
+  ([fsm signal options]
+   (let [fsm (compile fsm options)]
+     (->> (u/get-transitions fsm signal)
+          (map (fn [transition]
+                 [transition (u/apply-guards fsm signal transition)]))))))
 
 
 (defn transfers-to
   "Accepts a FSM and a signal, returns the name of the state the signal would
-  transfer the FSM if applied. Returns `nil` if signal is not allowed."
-  [fsm signal]
-  (->> (apply-guards (compile fsm) signal)
-       (u/find-first (fn [[_ guard-results]]
-                       (every? :allow? guard-results)))
-       first
-       :to))
+  transfer the FSM if applied. Returns `nil` if signal is not allowed. The
+  `options` are given to `compile`."
+  ([fsm signal] (transfers-to fsm signal nil))
+  ([fsm signal options]
+   (->> (apply-guards fsm signal options)
+        (u/find-first (fn [[_ guard-results]]
+                        (every? :allow? guard-results)))
+        first
+        :to)))
 
 
 (comment

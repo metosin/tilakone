@@ -105,3 +105,29 @@
         (is (= 0 @calls))
         (is (identical? guard? (:guard? result)))
         (is (u/compiled? result))))))
+
+
+(deftest options-argument-test
+  (let [definition {:states [{:name        :draft
+                              :transitions [{:on :submit, :to :submitted
+                                             :guards [:has-title?], :actions [:mark-submitted]}]}
+                             {:name :submitted}]
+                    :state  :draft
+                    :value  {:title "x"}}
+        options    {:guard?  (fn [_ doc] (some? (:title doc)))
+                    :action! (fn [_ doc] (assoc doc :submitted? true))}]
+
+    (testing "apply-signal, apply-guards and transfers-to give their options to compile"
+      (is (match? {:state :submitted, :value {:submitted? true}}
+                  (tk/apply-signal definition :submit options)))
+      (is (match? [[{:to :submitted} [{:guard :has-title?, :allow? true}]]]
+                  (tk/apply-guards definition :submit options)))
+      (is (= :submitted (tk/transfers-to definition :submit options))))
+
+    (testing ":validate runs for an uncompiled FSM, not for a compiled one"
+      (let [calls    (atom 0)
+            options' (assoc options :validate (fn [_] (swap! calls inc)))]
+        (tk/transfers-to definition :submit options')
+        (is (= 1 @calls))
+        (tk/transfers-to (tk/compile definition options) :submit options')
+        (is (= 1 @calls))))))

@@ -121,6 +121,10 @@ The compiled FSM is the same map, so it prints, compares and stores like the
 uncompiled one. It stays compiled when `:state` or `:value` change, and
 `apply-signal` returns a compiled FSM.
 
+`apply-signal`, `apply-guards` and `transfers-to` also take the options of
+`tk/compile` as an optional last argument, e.g.
+`(tk/apply-signal fsm :submit {:guard? guard?, :action! action!})`.
+
 ## Validation
 
 `tk/validate` checks that the parts of an FSM fit together, and returns a seq
