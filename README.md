@@ -192,7 +192,6 @@ a misspelled guard in a stored definition:
 (def validation
   (tkm/create {:guard  [:enum :has-title?]
                :action [:enum :mark-submitted :notify-reviewer]
-               :state  [:enum :draft :submitted :approved]
                :signal [:enum :submit :approve :reject]}))
 
 (tk/explain definition {:validation validation})
