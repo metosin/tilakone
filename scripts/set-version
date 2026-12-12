@@ -7,7 +7,7 @@ set -euo pipefail
 
 version=$1
 
-for f in modules/core/project.clj modules/schema/project.clj modules/uber/project.clj; do
+for f in modules/core/project.clj modules/schema/project.clj modules/malli/project.clj modules/uber/project.clj; do
   sed -i -E "s/(defproject metosin\/tilakone[a-z.]*) \"[^\"]+\"/\1 \"$version\"/; s/(\[metosin\/tilakone[a-z.]*) \"[^\"]+\"\]/\1 \"$version\"]/g" "$f"
 done
 sed -i -E "s/(\[metosin\/tilakone[a-z.]*) \"[^\"]+\"\]/\1 \"$version\"]/g" README.md

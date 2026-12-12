@@ -81,4 +81,4 @@ jobs:
         clj-kondo: 2026.10.26
     - name: Lint
       # The graph module is not released and not linted yet
-      run: clj-kondo --lint modules/core/src modules/core/test modules/schema/src modules/schema/test
+      run: clj-kondo --lint modules/core/src modules/core/test modules/schema/src modules/schema/test modules/malli/src modules/malli/test
