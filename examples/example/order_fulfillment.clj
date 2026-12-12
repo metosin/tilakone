@@ -227,5 +227,4 @@
   (tk/explain (tk/remove-states default-process [:picked]))
   ;=> ({:type :tilakone.core/unknown-target-state
   ;     :message "state [:paid] has transition [on :picked] to unknown state [:picked]", ...})
-
   )
