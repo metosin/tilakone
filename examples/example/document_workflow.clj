@@ -9,8 +9,9 @@
   - Each document stores its current state, and the customer and version of the
     definition it follows, under `:workflow`.
   - The documents have a schema in the code, and each state can add its own
-    requirements, stored with the definition: a document in review must have
-    a title and an amount.
+    entry requirements, stored with the definition: a document can only enter
+    review with a title and an amount. A guard checks them before the
+    transition, using the target state it gets from tilakone.
 
   The database is simulated with atoms."
   (:require [clojure.edn :as edn]
@@ -29,7 +30,10 @@
 ;; definition is checked.
 ;;
 ;; States can carry their own data too: here a `:schema` with what a document
-;; in that state must have. It's checked when a document enters the state.
+;; must have to enter the state. The `[:matches-state-schema]` guard in the
+;; state's `:enter` checks it before the transition. As guards run before the
+;; actions, it can only require what the document has before the transition,
+;; not fields that the actions set, like `:submitted-by`.
 ;;
 ;; The guard schema dispatches on `first`, a function. Malli evaluates it with
 ;; sci, so it can be stored as data too: add `org.babashka/sci` to your
@@ -40,7 +44,8 @@
   (pr-str
    {:guard  [:multi {:dispatch 'first}
              [:has-role [:tuple [:= :has-role] [:enum :author :reviewer]]]
-             [:not-submitter [:tuple [:= :not-submitter]]]]
+             [:not-submitter [:tuple [:= :not-submitter]]]
+             [:matches-state-schema [:tuple [:= :matches-state-schema]]]]
     :action [:multi {:dispatch :type}
              [:record [:map [:type [:= :record]] [:key :keyword]]]
              [:notify [:map [:type [:= :notify]] [:to [:enum :reviewer :submitter]]]]
@@ -55,7 +60,8 @@
                              :actions [{:type :record, :key :submitted-by}
                                        {:type :notify, :to :reviewer}]}]}
              {:name        :in-review
-              :schema      [:map [:title :string] [:amount 'pos-int?] [:submitted-by :string]]
+              :schema      [:map [:title :string] [:amount 'pos-int?]]
+              :enter       {:guards [[:matches-state-schema]]}
               :transitions [{:on      :approve
                              :to      :approved
                              :guards  [[:has-role :reviewer] [:not-submitter]]
@@ -67,7 +73,8 @@
                              :actions [{:type :store-comment}
                                        {:type :notify, :to :submitter}]}]}
              {:name        :approved
-              :schema      [:map [:title :string] [:amount 'pos-int?] [:approved-by :string]]
+              :schema      [:map [:title :string] [:amount 'pos-int?]]
+              :enter       {:guards [[:matches-state-schema]]}
               :transitions []}]}))
 
 (def definition-v2
@@ -89,7 +96,7 @@
   (atom {}))
 
 ;;
-;; In the code: the schema of all documents. The states add their own
+;; In the code: the schema of all documents. The states add their own entry
 ;; requirements on top of it.
 ;;
 
@@ -131,13 +138,17 @@
 (defn match? [signal on]
   (= (signal-type signal) on))
 
-(defn guard? [{:keys [guard signal]} doc]
+(defn guard?
+  "`:to-state` is the target state of the transition being taken."
+  [{:keys [guard signal to-state] :as fsm} doc]
   (let [[guard-type arg] guard
         user             (:by signal)]
     (case guard-type
-      :has-field     (some? (get doc arg))
-      :has-role      (contains? (:roles user) arg)
-      :not-submitter (not= (:id user) (:submitted-by doc)))))
+      :has-role             (contains? (:roles user) arg)
+      :not-submitter        (not= (:id user) (:submitted-by doc))
+      :matches-state-schema (if-let [schema (state-schema fsm to-state)]
+                              (nil? ((explainer schema) doc))
+                              true))))
 
 (defn action! [{:keys [action signal]} doc]
   (let [user (:by signal)]
@@ -267,18 +278,17 @@
   ;             :transitions [{:rejected-by-guards [{:guard [:not-submitter], ...}], ...}], ...}
 
   ;; A document without an amount can't enter review: the :in-review state's
-  ;; schema requires it. Nothing is saved, the document stays in :draft.
+  ;; schema requires it. The guard checks it before the transition, so the
+  ;; :submit button isn't offered, and the document stays in :draft.
   (create-document! 4 :acme {:title "No amount"})
 
   (allowed? 4 {:type :submit, :by ann})
-  ;=> true: the state's schema is checked only after the transition, as guards
-  ;   don't see the target state (https://github.com/metosin/tilakone/issues/33)
+  ;=> false
 
   (handle-signal! 4 {:type :submit, :by ann})
-  ;=> throws: invalid document in state :in-review
-  ;   ex-data: {:type   :example.document-workflow/invalid-document
-  ;             :state  :in-review
-  ;             :errors {:amount ["missing required key"]}}
+  ;=> throws: transition from state [:draft] with signal [{:type :submit, ...}] forbidden by guard(s)
+  ;   ex-data: {:type :tilakone.core/rejected-by-guard
+  ;             :transitions [{:rejected-by-guards [{:guard [:matches-state-schema], ...}], ...}], ...}
 
   ;; The documents' own schema is checked too:
   (create-document! 5 :acme {:title "Lots", :amount "lots"})

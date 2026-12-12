@@ -56,14 +56,17 @@
                         :transitions [{:rejected-by-guards [{:guard [:not-submitter]}]}]}
                        (wf/handle-signal! 2 {:type :approve, :by wf/rita}))))
 
-  (testing "a document can't enter a state whose schema it doesn't match; nothing is saved"
+  (testing "a document can't enter a state whose schema it doesn't match: the guard sees the target state"
     (wf/create-document! 4 :acme {:title "No amount"})
+    (is (not (wf/allowed? 4 {:type :submit, :by wf/ann})))
     (is (thrown-match? ExceptionInfo
-                       {:type   ::wf/invalid-document
-                        :state  :in-review
-                        :errors {:amount ["missing required key"]}}
+                       {:type        ::tk/rejected-by-guard
+                        :transitions [{:rejected-by-guards [{:guard [:matches-state-schema]}]}]}
                        (wf/handle-signal! 4 {:type :submit, :by wf/ann})))
-    (is (match? {:workflow {:state :draft}} (get @wf/documents 4))))
+    (is (match? {:workflow {:state :draft}} (get @wf/documents 4)))
+    (swap! wf/documents assoc-in [4 :amount] 10)
+    (is (wf/allowed? 4 {:type :submit, :by wf/ann}))
+    (is (match? {:workflow {:state :in-review}} (wf/handle-signal! 4 {:type :submit, :by wf/ann}))))
 
   (testing "documents are checked against the Document schema"
     (is (thrown-match? ExceptionInfo
