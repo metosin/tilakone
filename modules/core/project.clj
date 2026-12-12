@@ -1,4 +1,4 @@
-(defproject metosin/tilakone.core "0.0.5-SNAPSHOT"
+(defproject metosin/tilakone.core "1.0.0-SNAPSHOT"
   :description "Minimal finite state machine library"
   :url "https://github.com/metosin/tilakone"
   :license {:name "Eclipse Public License"

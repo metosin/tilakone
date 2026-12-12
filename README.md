@@ -30,17 +30,20 @@ Status: maintained again, preparing a new release.
 
 Tested with Clojure `1.12` on Java 11, 17, 21 and 25. The core also compiles with ClojureScript.
 
+The next version isn't released yet. To try it, install it to your local Maven
+repository with `./scripts/lein-modules install`.
+
 All bundled:
 
 ```clj
-[metosin/tilakone "0.0.4"]
+[metosin/tilakone "1.0.0-SNAPSHOT"]
 ```
 
 Optionally, the modules can be required separately:
 
 ```clj
-[metosin/tilakone.core "0.0.4"]
-[metosin/tilakone.schema "0.0.4"]
+[metosin/tilakone.core "1.0.0-SNAPSHOT"]
+[metosin/tilakone.schema "1.0.0-SNAPSHOT"]
 ```
 
 ## Intro
