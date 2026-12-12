@@ -1,5 +1,16 @@
 (defproject metosin/tilakone.root "0.0.0"
+  ;; See modules/*/project.clj for the projects used when releasing.
+  ;; This project.clj is just for local development.
   :description "Minimal finite state machine library"
+  :url "https://github.com/metosin/tilakone"
+  :license {:name "Eclipse Public License"
+            :url "http://www.eclipse.org/legal/epl-v10.html"}
+  :scm {:name "git"
+        :url "https://github.com/metosin/tilakone"}
+  :deploy-repositories [["releases" {:url "https://repo.clojars.org/"
+                                     :sign-releases false
+                                     :username :env/CLOJARS_USER
+                                     :password :env/CLOJARS_DEPLOY_TOKEN}]]
   :dependencies []
   :source-paths ["dev"
                  "modules/core/src"
@@ -9,28 +20,20 @@
   :test-paths ["modules/core/test"
                "modules/schema/test"
                "modules/graph/test"]
-  :profiles {:dev  {:dependencies [[org.clojure/clojure "1.10.0"]
-                                   ; Dev workflow:
-                                   [org.clojure/tools.namespace "0.2.11"]
-                                   ; Module deps:
-                                   [prismatic/schema "1.1.9"]
-                                   [dorothy "0.0.7"]
-                                   ; Test:
-                                   [eftest "0.5.4"]
-                                   [metosin/testit "0.4.0-SNAPSHOT"]
-                                   ; Perf test:
-                                   [criterium "0.4.4"]
-                                   [reduce-fsm "0.1.4"]]}
-             :perf {:jvm-opts ^:replace ["-server"
-                                         "-Xms2g"
-                                         "-Xmx2g"
-                                         "-Dclojure.compiler.direct-linking=true"]}}
-  :plugins [[lein-eftest "0.5.4"]]
+  :profiles {:dev {:dependencies [[org.clojure/clojure "1.12.8"]
+                                  ; Dev workflow:
+                                  [org.clojure/tools.namespace "1.5.1"]
+                                  ; Module deps:
+                                  [prismatic/schema "1.4.2"]
+                                  [dorothy "0.0.7"]
+                                  ; Test:
+                                  [eftest "0.6.0"]
+                                  [nubank/matcher-combinators "3.11.0"]]}
+             ;; Checks that the .cljc sources compile with ClojureScript: lein cljs-check
+             :cljs {:dependencies [[org.clojure/clojurescript "1.12.145"]]}}
+  :plugins [[lein-eftest "0.6.0"]]
   :eftest {:multithread? false
            :report       eftest.report.pretty/report}
-  :test-selectors {:default (constantly true)
-                   :all     (constantly true)}
-  :aliases {"perf"      ["with-profile" "default,dev,perf"]
-            "perf-test" ["perf" "run" "-m" "example.perf-test"]}
-  :license {:name "Eclipse Public License"
-            :url  "http://www.eclipse.org/legal/epl-v10.html"})
+  :aliases {"cljs-check" ["with-profile" "+cljs" "run" "-m" "cljs.main"
+                          "-t" "node" "-d" "target/cljs/out" "-o" "target/cljs/main.js"
+                          "-c" "tilakone.core"]})
