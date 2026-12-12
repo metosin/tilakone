@@ -82,29 +82,29 @@ Here's the same example with _tilakone_:
 ; State definitions, pure data here:
 
 (def count-ab-states
-  [{::tk/name        :start
-    ::tk/transitions [{::tk/on \a, ::tk/to :found-a}
-                      {::tk/on _}]}
-   {::tk/name        :found-a
-    ::tk/transitions [{::tk/on \a}
-                      {::tk/on \b, ::tk/to :start, ::tk/actions [:inc-val]}
-                      {::tk/on _, ::tk/to :start}]}])
+  [{:name        :start
+    :transitions [{:on \a, :to :found-a}
+                  {:on _}]}
+   {:name        :found-a
+    :transitions [{:on \a}
+                  {:on \b, :to :start, :actions [:inc-val]}
+                  {:on _, :to :start}]}])
 
 ; FSM has states, a function to execute actions, and current state and value:
 
 (def count-ab
-  {::tk/states  count-ab-states
-   ::tk/action! (fn [{::tk/keys [action] :as fsm}]
-                  (case action
-                    :inc-val (update fsm :count inc)))
-   ::tk/state   :start
-   :count       0})
+  {:states  count-ab-states
+   :action! (fn [{:keys [action]} value]
+              (case action
+                :inc-val (inc value)))
+   :state   :start
+   :value   0})
 
 ; Lets apply same inputs to our FSM:
 
 (->> ["abaaabc" "aaacb" "bbbcab"]
      (map (partial reduce tk/apply-signal count-ab))
-     (map :count))
+     (map :value))
 ;=> (2 0 1)
 ```
 
@@ -123,6 +123,28 @@ value. Note that the state and value can be any clojure value.
 
 The `tilakone.core/apply-signal` function accepts an FSM and a signal. It
 returns the FSM with possibly updated state and value. 
+
+## Guards and actions
+
+Transitions, and the `:enter`, `:leave` and `:stay` of a state, can have
+`:guards` and `:actions`. They are data too: tilakone calls the `:guard?` and
+`:action!` functions of the FSM with them.
+
+```clj
+{:guard?  (fn [{:keys [signal guard] :as fsm} value] ... truthy/falsey)
+ :action! (fn [{:keys [signal action] :as fsm} value] ... new-value)}
+```
+
+- The first argument is the FSM (without `:value`), with the `:signal` and the
+  `:guard` or `:action` being run.
+- The second argument is the current value. Guards return truthy to allow the
+  transition, actions return the new value.
+- Your application data lives under `:value`, so it never mixes with tilakone's
+  own keys.
+
+If no transition matches the signal, or guards reject every matching
+transition, `apply-signal` throws an `ex-info` with `:type`
+`:tilakone.core/missing-transition` or `:tilakone.core/rejected-by-guard`.
 
 ## Documentation
 

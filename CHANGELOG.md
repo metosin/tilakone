@@ -1,21 +1,28 @@
 # Unreleased  Breaking changes
 
-- **Breaking:** The FSM data is no longer under the `:tilakone.core/process` key; states, state, etc. are now at the top
-  level. The "top level" was sometimes named `ctx`; it is now consistently named `fsm` everywhere.
-- **Breaking:** `match?` takes two arguments, the signal and the `:tilakone.core/on` of the transition, and returns
-  truthy if the signal matches the second argument.
-- **Breaking:** `guard?` and `action!` are called with one argument, the FSM, which has the signal under
-  `:tilakone.core/signal` and the guard or action under `:tilakone.core/guard` or `:tilakone.core/action`. `action!`
-  returns the (possibly updated) FSM.
+- **Breaking:** Plain keys instead of `:tilakone.core/*` keys, as in other Metosin libraries: `:states`, `:state`,
+  `:name`, `:desc`, `:transitions`, `:on`, `:to`, `:guards`, `:actions`, `:enter`, `:leave`, `:stay`, `:match?`,
+  `:guard?`, `:action!`. The any-signal marker `_` is still `:tilakone.core/_`.
+  ([#14](https://github.com/metosin/tilakone/issues/14))
+- **Breaking:** Application data lives under `:value`, separate from tilakone's own data, so it can't collide with it.
+  `guard?` and `action!` are called as `(fn [fsm value] ...)`: the FSM (without `:value`) has the `:signal` and the
+  `:guard` or `:action`, and the second argument is the value. Actions return the new value instead of the FSM.
+  ([#13](https://github.com/metosin/tilakone/issues/13))
+- **Breaking:** The FSM data is no longer under the `:tilakone.core/process` key; it is at the top level. The "top
+  level" was sometimes named `ctx`; it is now consistently named `fsm` everywhere.
+- **Breaking:** `match?` takes two arguments, the signal and the `:on` of the transition, and returns truthy if the
+  signal matches the second argument.
 - **Breaking:** `apply-guards` returns a result for every guard, not only for the guards that rejected the transition.
-  Each result is a map with `:tilakone.core/allow?`, `:tilakone.core/guard` and `:tilakone.core/result`.
-- **Breaking:** In the `:tilakone.core/rejected-by-guard` error data, `:tilakone.core/state` is the name of the current
-  state, as in the `:tilakone.core/missing-transition` error. Before, it was the whole state map.
-- When guards reject every candidate transition, the `:tilakone.core/rejected-by-guard` error data has
-  `:tilakone.core/transitions`: each candidate transition with `:tilakone.core/allow?`, `:tilakone.core/transition`
-  and `:tilakone.core/rejected-by-guards` (the result of the first guard that rejected it). Guards still stop at the
-  first rejecting one; use `apply-guards` to get the results of all guards. Adapted from the
-  [cloudpermit fork](https://github.com/cloudpermit/tilakone).
+  Each result is a map with `:allow?`, `:guard` and `:result`.
+- **Breaking:** Error data has plain keys and a namespaced `:type`: `{:type :tilakone.core/missing-transition, :state
+  :b, :signal \x}` and `{:type :tilakone.core/rejected-by-guard, ...}`. This replaces the `:tilakone.core/type` and
+  `:tilakone.core/error` pair. In both errors `:state` is the name of the current state (before, the rejected-by-guard
+  error had the whole state map). The schema module's errors have `:type` `:tilakone.core/unknown-target-states` and
+  `:tilakone.core/schema-error`.
+- When guards reject every candidate transition, the `:tilakone.core/rejected-by-guard` error has `:transitions`: each
+  candidate transition with `:allow?`, `:transition` and `:rejected-by-guards` (the result of the first guard that
+  rejected it). Guards still stop at the first rejecting one; use `apply-guards` to get the results of all guards.
+  Adapted from the [cloudpermit fork](https://github.com/cloudpermit/tilakone).
 - Fixed: error messages in ClojureScript use `goog.string/format` ([#1](https://github.com/metosin/tilakone/pull/1)).
 - Maintenance: CI on GitHub Actions (tests on Java 11–25, ClojureScript compile check, clj-kondo), tests use
   matcher-combinators, LICENSE file added.
