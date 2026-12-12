@@ -1,12 +1,17 @@
 # Unreleased  Breaking changes
 
-Changed internal state-machine representation, previously context had states, state, etc under `:tilakone.core/process` 
-key. This superfluous key is now removed, all data is now at top level.
-
-The "top level" was sometimes named as `ctx`, now it's consistently named as `fsm` everywhere.
-    
-Breaking change: `match?` now accepts two arguments, the signal and the `:tilakone.core/on` of the transition, and is
-expected to return truthy if the signal matches the second argument.
+- **Breaking:** The FSM data is no longer under the `:tilakone.core/process` key; states, state, etc. are now at the top
+  level. The "top level" was sometimes named `ctx`; it is now consistently named `fsm` everywhere.
+- **Breaking:** `match?` takes two arguments, the signal and the `:tilakone.core/on` of the transition, and returns
+  truthy if the signal matches the second argument.
+- **Breaking:** `guard?` and `action!` are called with one argument, the FSM, which has the signal under
+  `:tilakone.core/signal` and the guard or action under `:tilakone.core/guard` or `:tilakone.core/action`. `action!`
+  returns the (possibly updated) FSM.
+- **Breaking:** `apply-guards` returns a result for every guard, not only for the guards that rejected the transition.
+  Each result is a map with `:tilakone.core/allow?`, `:tilakone.core/guard` and `:tilakone.core/result`.
+- Fixed: error messages in ClojureScript use `goog.string/format` ([#1](https://github.com/metosin/tilakone/pull/1)).
+- Maintenance: CI on GitHub Actions (tests on Java 11–25, ClojureScript compile check, clj-kondo), tests use
+  matcher-combinators, LICENSE file added.
 
 
 # 0.0.4  (2019/01/19)  Breaking changes

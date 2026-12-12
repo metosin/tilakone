@@ -2,7 +2,7 @@
 
 Minimalistic finite state machine (FSM) in Clojure.
 
-Status: [Deprecated](https://github.com/topics/metosin-deprecated).
+Status: maintained again, preparing a new release.
 
 > [!WARNING]
 > This README documents **unreleased** changes on the default branch. The latest
@@ -24,10 +24,11 @@ Status: [Deprecated](https://github.com/topics/metosin-deprecated).
 >    _source: [wiktionary.org](https://en.wiktionary.org/wiki/state_machine)_
 
 [![Clojars Project](https://img.shields.io/clojars/v/metosin/tilakone.svg)](https://clojars.org/metosin/tilakone)
+[![testsuite](https://github.com/metosin/tilakone/actions/workflows/tests.yml/badge.svg)](https://github.com/metosin/tilakone/actions/workflows/tests.yml)
 
 ## Usage
 
-Tested with Clojure `1.10.0`
+Tested with Clojure `1.12` on Java 11, 17, 21 and 25. The core also compiles with ClojureScript.
 
 All bundled:
 
