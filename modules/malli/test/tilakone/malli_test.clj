@@ -162,9 +162,18 @@
     (testing "options for the compiled FSM are used by the checks"
       (is (thrown-match? ExceptionInfo
                          {:type ::tk/invalid-signal}
-                         (tk/apply-signal (tk/compile order) {:state :new, :items ["a"]} {:type :pay}
+                         (tk/apply-signal (tk/compile (tk/compile order) {:validation (tkm/create)})
+                                          {:state :new, :items ["a"]} {:type :pay}))
+          "a :validation given later to compile")
+      (is (match? {:state :paid}
+                  (tk/apply-signal (tk/compile order) {:state :new, :items ["a"]} {:type :pay}
+                                   {:validation (tkm/create)}))
+          "a :validation given to apply-signal is ignored for a compiled FSM")
+      (is (thrown-match? ExceptionInfo
+                         {:type ::tk/invalid-signal}
+                         (tk/apply-signal order {:state :new, :items ["a"]} {:type :pay}
                                           {:validation (tkm/create)}))
-          "a :validation given later")
+          "but used for an uncompiled one")
       (is (= {:status :paid, :items ["a"], :paid-by "ann"}
              (tk/apply-signal (assoc fsm :value-schema [:map [:items [:vector :string]]])
                               {:status :new, :items ["a"]} {:type :pay, :by "ann"}

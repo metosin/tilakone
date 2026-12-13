@@ -164,12 +164,29 @@ loading it:
 (tk/apply-signal document-fsm document :submit)
 ```
 
-The compiled FSM is the same map, so it prints, compares and stores like the
-uncompiled one. An uncompiled FSM is compiled, and checked, on every call.
+An uncompiled FSM is compiled, and checked, on every call, and that costs
+more than the signal itself: in the benchmarks (`lein perf`), a signal to a
+50-state FSM takes about 20 µs compiled and 300 µs uncompiled, and to a
+200-state FSM checked with `tilakone.malli/create`, 23 µs compiled and 1.4 ms
+uncompiled, 60 times as long. The cost grows with the size of the FSM and its
+validation.
 
-`apply-signal`, `apply-guards` and `transfers-to` also take the options of
-`tk/compile` as an optional last argument, e.g.
+The compiled FSM is the same map, so it prints, compares and stores like the
+uncompiled one. The compiled data is kept in its metadata, which doesn't
+survive everything: storing the FSM in a database and reading it back,
+`(into {} fsm)`, or serializing it drops it, and the FSM is then uncompiled
+again. Changing its `:states` (e.g. with `tk/assoc-state`) makes it stale.
+Compile the FSM after loading it, and keep the compiled one.
+
+`apply-signal`, `apply-guards`, `transfers-to`, `allowed-signals` and the other
+functions that take a value also take the options of `tk/compile` as an
+optional last argument, e.g.
 `(tk/apply-signal fsm document :submit {:guard? guard?, :action! action!})`.
+For an FSM that has been compiled, they ignore the `:validation` option: the FSM
+keeps the validation it was compiled with, so options built anew for each call,
+e.g. `(registry/options registry)` in a request handler, don't check the whole
+FSM again on each call. To give a compiled FSM another validation, call
+`tk/compile`.
 
 ## Validation
 

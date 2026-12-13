@@ -44,6 +44,12 @@ migrate definitions and entities stored in a database.
 - `tk/compile` compiles an FSM for repeated use (an index of the states by name), like `m/validator` in malli. All
   functions still accept uncompiled FSMs and compile them on each call, so compiling is only an optimization. The
   compiled FSM is the same map. ([#24](https://github.com/metosin/tilakone/issues/24))
+- `apply-signal`, `transition`, `apply-guards`, `transfers-to`, `allowed-signals`, `transitions`, `active-states` and
+  `in-state?` don't compile an already compiled FSM again because their options have another `:validation`: they ignore
+  it, and the FSM keeps the validation it was compiled with. Before, options built for each call, e.g.
+  `(registry/options registry)` or `{:validation (tkm/create)}`, checked and compiled the whole FSM on every call,
+  about 60 times as slow for a 200-state FSM in the benchmarks. Only `tk/compile` gives a compiled FSM another validation. An
+  uncompiled FSM is still checked with the given `:validation`.
 - `tk/explain` checks that the parts of an FSM fit together and returns the errors (`tk/validate` returns a boolean):
   duplicate states, transitions to undefined states. It checks only the data, so
   definitions without the functions (e.g. from a database) can be checked. `tk/compile`, and so every function given

@@ -98,3 +98,27 @@
                        (tk/apply-signal (review [:has-role :reviewer] [:notfy :reviewer])
                                         {:state :draft} :submit
                                         (select-keys (registry/options registry) [:guard? :action!]))))))
+
+(deftest runtime-options-test
+  (testing "(registry/options registry) in each call doesn't check a compiled FSM again"
+    (let [calls   (atom 0)
+          options (fn [] (assoc (registry/options registry {:validation (fn [_] (swap! calls inc) nil)})
+                                :match? #(= (:type %1) %2)))
+          fsm     (registry/compile (review [:has-role :reviewer] [:notify :reviewer]) registry
+                                    {:validation (fn [_] (swap! calls inc) nil)})]
+      (is (= 1 @calls))
+      (is (match? {:state :in-review, :submitted? true}
+                  (tk/apply-signal fsm {:state :draft} {:type :submit} (options))))
+      (is (= [{:type :approve, :role :reviewer}]
+             (tk/allowed-signals fsm {:state :in-review}
+                                 [{:type :approve, :role :reviewer} {:type :approve, :role :author}]
+                                 (options))))
+      (is (= 1 @calls))))
+
+  (testing "an uncompiled FSM is still checked against the registry on each call"
+    (is (thrown-match? ExceptionInfo
+                       {:type   ::tk/invalid-fsm
+                        :errors [{:type ::registry/unknown-action}]}
+                       (tk/apply-signal (review [:has-role :reviewer] [:notfy :reviewer])
+                                        {:state :draft} :submit
+                                        (registry/options registry))))))
