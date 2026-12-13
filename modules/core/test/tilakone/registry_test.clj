@@ -62,6 +62,16 @@
                          {:type ::tk/invalid-fsm, :errors [{} {}]}
                          (registry/compile fsm registry)))))
 
+  (testing "guards and actions of substates are checked too"
+    (is (match? [{:type ::registry/unknown-guard, :state :pending, :at [:transitions 0 :guards 0]}
+                 {:type ::registry/unknown-action, :state :pending, :at [:enter :actions 0]}]
+                (registry/explain {:states [{:name   :in-review
+                                             :states [{:name        :pending
+                                                       :enter       {:actions [:nope]}
+                                                       :transitions [{:on :approve, :to :approved, :guards [:nope]}]}
+                                                      {:name :approved}]}]}
+                                  registry))))
+
   (testing "an entry without :fn, e.g. only a :desc, is reported too"
     (is (match? [{:type ::registry/missing-fn, :state :draft, :at [:transitions 0 :actions 0]}]
                 (registry/explain (review [:has-role :reviewer] [:notify :reviewer])

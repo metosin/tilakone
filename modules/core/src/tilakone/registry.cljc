@@ -24,6 +24,7 @@
   the FSM's `:guard-schema` and `:action-schema` from them."
   (:refer-clojure :exclude [compile])
   (:require [tilakone.core :as tk]
+            [tilakone.util :as u]
             [tilakone.validation :as v]))
 
 (defn default-dispatch
@@ -76,9 +77,10 @@
   (when (sequential? x) x))
 
 (defn- uses
-  "Every guard or action of the FSM, with where it is."
+  "Every guard or action of the FSM, substates included, with where it is in
+  its state."
   [fsm k]
-  (for [state (items (:states fsm))
+  (for [state (u/all-states (items (:states fsm)))
         :when (map? state)
         [where x] (concat (for [[i t] (map-indexed vector (items (:transitions state)))
                                 :when (map? t)
