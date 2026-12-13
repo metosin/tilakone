@@ -43,7 +43,10 @@
                     :dependencies [[com.clojure-goes-fast/clj-async-profiler "1.9.0"]]
                     :jvm-opts     ["-Djdk.attach.allowAttachSelf"
                                    "-XX:+UnlockDiagnosticVMOptions"
-                                   "-XX:+DebugNonSafepoints"]}}
+                                   "-XX:+DebugNonSafepoints"]}
+             ;; Code blocks of README.md as tests: lein test-docs
+             :gen-doc-tests {:test-paths   ^:replace ["target/test-doc-blocks/test"]
+                             :dependencies [[com.github.lread/test-doc-blocks "1.2.22"]]}}
   :plugins [[lein-eftest "0.6.0"]]
   :eftest {:multithread? false
            :report       eftest.report.pretty/report}
@@ -51,4 +54,7 @@
                           "-t" "node" "-d" "target/cljs/out" "-o" "target/cljs/main.js"
                           "-c" "tilakone.cljs-check"]
             "perf"       ["with-profile" "+perf" "run" "-m" "tilakone.perf"]
-            "prof"       ["with-profile" "+prof" "run" "-m" "tilakone.prof"]})
+            "prof"       ["with-profile" "+prof" "run" "-m" "tilakone.prof"]
+            "test-docs"  ["with-profile" "+gen-doc-tests" "do"
+                          ["run" "-m" "lread.test-doc-blocks" "gen-tests" "README.md"]
+                          ["test"]]})

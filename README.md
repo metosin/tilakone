@@ -46,12 +46,14 @@ repository with `./scripts/lein-modules install`.
 
 All bundled:
 
+<!-- :test-doc-blocks/skip -->
 ```clj
 [metosin/tilakone "1.0.0-SNAPSHOT"]
 ```
 
 Optionally, the modules can be required separately:
 
+<!-- :test-doc-blocks/skip -->
 ```clj
 [metosin/tilakone.core "1.0.0-SNAPSHOT"]
 [metosin/tilakone.schema "1.0.0-SNAPSHOT"]  ; Prismatic Schema for the FSM shape
@@ -97,11 +99,11 @@ the document the process is about:
 (as-> doc doc
   (tk/apply-signal document-fsm doc :submit)
   (tk/apply-signal document-fsm doc :approve))
-;=> {:id 1, :state :approved, :title "Quarterly report", :submitted? true}
+;; => {:id 1, :state :approved, :title "Quarterly report", :submitted? true}
 
 ; Would :submit be allowed for a document without a title?
 (tk/transfers-to document-fsm (dissoc doc :title) :submit)
-;=> nil
+;; => nil
 ```
 
 - `:states` are the states and their transitions. A transition moves to the
@@ -138,6 +140,7 @@ All functions accept the FSM as plain data. If you apply many signals or run
 many queries with the same FSM, compile it once with `tk/compile`, e.g. when
 loading it:
 
+<!-- :test-doc-blocks/skip -->
 ```clj
 ;; e.g. a definition stored in a database, as data:
 (def document-fsm
@@ -170,7 +173,7 @@ action without its function throws `:tilakone.core/missing-guard-fn` or
 
 ```clj
 (tk/explain {:states [{:name :a, :transitions [{:on :x, :to :b}]}]})
-;=> ({:type       :tilakone.core/unknown-target-state
+;; => ({:type       :tilakone.core/unknown-target-state
 ;     :message    "state [:a] has transition [on :x] to unknown state [:b]"
 ;     :state      :a
 ;     :to         :b
@@ -188,6 +191,7 @@ their `create` returns a validation for the `:validation` option. Its errors
 are reported first, and its fast validator is used, with the explainer only
 when the FSM is invalid:
 
+<!-- :test-doc-blocks/skip -->
 ```clj
 (require '[tilakone.malli :as tkm])
 
@@ -207,6 +211,7 @@ when the FSM is invalid:
 Guards, actions, signals and values are your data. An FSM can describe them
 with schemas, as part of the definition:
 
+<!-- :test-doc-blocks/skip -->
 ```clj
 {:guard-schema  [:enum :has-title?]
  :action-schema [:enum :mark-submitted :notify-reviewer]
@@ -248,6 +253,7 @@ Transitions, and the `:enter`, `:leave` and `:stay` of a state, can have
 `:guards` and `:actions`. They are data too: tilakone calls the `:guard?` and
 `:action!` functions of the FSM with them.
 
+<!-- :test-doc-blocks/skip -->
 ```clj
 {:guard?  (fn [{:keys [signal state transition to-state guard] :as fsm} value] ... truthy/falsey)
  :action! (fn [{:keys [signal state transition to-state action] :as fsm} value] ... new-value)}
@@ -318,17 +324,17 @@ state to its current substate:
               {:name :approved}]}))
 
 (tk/apply-signal review-fsm {:state :draft} :submit)
-;=> {:state {:in-review :pending}}
+;; => {:state {:in-review :pending}}
 
 ; :withdraw is defined once, on :in-review, and works from all its substates:
 (tk/apply-signal review-fsm {:state {:in-review :changes-requested}} :withdraw)
-;=> {:state :draft}
+;; => {:state :draft}
 
 (tk/active-states review-fsm {:state {:in-review :changes-requested}})
-;=> [:in-review :changes-requested]
+;; => [:in-review :changes-requested]
 
 (tk/in-state? review-fsm {:state {:in-review :changes-requested}} :in-review)
-;=> true
+;; => true
 ```
 
 - A signal goes to the innermost state first, then to its parent, up to the
@@ -376,15 +382,17 @@ substate is a region, with its own substates:
                   :paid? (contains? active :paid)))}))
 
 (def order (tk/apply-signal order-fsm {:state :new} :place))
-;=> {:state {:fulfillment {:payment :unpaid, :shipping :packing}}}
+
+order
+;; => {:state {:fulfillment {:payment :unpaid, :shipping :packing}}}
 
 (tk/transfers-to order-fsm order :ship)
-;=> nil
+;; => nil
 
 (as-> order order
   (tk/apply-signal order-fsm order :pay)
   (tk/apply-signal order-fsm order :ship))
-;=> {:state {:fulfillment {:payment :paid, :shipping :shipped}}}
+;; => {:state {:fulfillment {:payment :paid, :shipping :shipped}}}
 ```
 
 - A signal goes to every region. If several regions have a transition for
@@ -403,7 +411,7 @@ innermost states, a set, and back:
 
 ```clj
 (tk/state->leaves order-fsm {:fulfillment {:payment :paid, :shipping :packing}})
-;=> #{:paid :packing}
+;; => #{:paid :packing}
 ```
 
 A set fits in a database column (e.g. an array), and it survives changes to
@@ -418,15 +426,17 @@ you change a chart that has values stored, check them, e.g. with
 `tk/active-states`, which returns `nil` for a state that isn't valid.
 
 To store the set, read and write it with the `:get-state` and `:set-state`
-options. They get only the value, so they use a compiled chart of their own:
+options. They get only the value, so they use the chart compiled without
+them, here the `order-fsm` from above:
 
 ```clj
-(def chart (tk/compile order-definition))
+(def stored-order-fsm
+  (tk/compile order-fsm
+              {:get-state (fn [order] (tk/leaves->state order-fsm (:states order)))
+               :set-state (fn [order state] (assoc order :states (tk/state->leaves order-fsm state)))}))
 
-(def order-fsm
-  (tk/compile order-definition
-              {:get-state (fn [order] (tk/leaves->state chart (:states order)))
-               :set-state (fn [order state] (assoc order :states (tk/state->leaves chart state)))}))
+(tk/apply-signal stored-order-fsm {:states #{:unpaid :packing}} :pay)
+;; => {:states #{:paid :packing}}
 ```
 
 [insurance_claim.clj](examples/example/insurance_claim.clj) is a bigger
@@ -496,6 +506,7 @@ guards and actions into text, e.g. `{:type :notify, :to :reviewer}` into
 older and more widely used FSM library. It defines the FSM with macros, and
 actions are functions:
 
+<!-- :test-doc-blocks/skip -->
 ```clj
 (fsm/defsm count-ab
   [[:start
@@ -506,7 +517,7 @@ actions are functions:
     _ -> :start]])
 
 (map (partial count-ab 0) ["abaaabc" "aaacb" "bbbcab"])
-;=> (2 0 1)
+;; => (2 0 1)
 ```
 
 The same with tilakone (from [examples/](examples/example/count_ab_example.clj)):
@@ -527,7 +538,7 @@ The same with tilakone (from [examples/](examples/example/count_ab_example.clj))
 (->> ["abaaabc" "aaacb" "bbbcab"]
      (map (partial reduce #(tk/apply-signal count-ab %1 %2) {:state :start, :count 0}))
      (map :count))
-;=> (2 0 1)
+;; => (2 0 1)
 ```
 
 - reduce-fsm stays in the current state when no transition matches the signal;
