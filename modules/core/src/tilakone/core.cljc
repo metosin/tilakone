@@ -305,11 +305,16 @@
 (defn transition
   "Applies the signal to the value, and returns what happened:
 
-      {:value      <the new value>
-       :signal     <the signal>
-       :from       <the name of the state before>
-       :to         <the name of the state after>
-       :transition <the transition map that was taken>}
+      {:value       <the new value>
+       :signal      <the signal>
+       :from        <the current state before>
+       :to          <the current state after>
+       :transition  <the transition map that was taken>
+       :transitions <all transitions taken>}
+
+  With substates, `:from` and `:to` are current states as in `current-state`,
+  maps of substates, and a signal can take one transition in each region of a
+  parallel state: `:transitions` has them all, `:transition` the first.
 
   E.g. to record the transition in the value's history. `apply-signal` returns
   just the `:value`. The `options` are given to `compile`.
@@ -362,8 +367,9 @@
                  [transition (u/apply-guards (assoc ctx :state leaf) signal source transition)]))))))
 
 (defn transfers-to
-  "Returns the name of the state the signal would transfer the value to if
-  applied, or `nil` if the signal is not allowed: no transition matches it, the
+  "Returns the state the signal would transfer the value to if applied (with
+  substates, the current state as in `current-state`), or `nil` if the signal
+  is not allowed: no transition matches it, the
   guards reject them, or it doesn't match the FSM's `:signal-schema` (with the
   runtime checks of a `:validation`). The `options` are given to `compile`."
   ([fsm value signal] (transfers-to fsm value signal nil))

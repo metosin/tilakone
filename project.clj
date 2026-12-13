@@ -1,7 +1,7 @@
 (defproject metosin/tilakone.root "0.0.0"
   ;; See modules/*/project.clj for the projects used when releasing.
   ;; This project.clj is just for local development.
-  :description "Minimal finite state machine library"
+  :description "Finite state machines and statecharts as data"
   :url "https://github.com/metosin/tilakone"
   :license {:name "Eclipse Public License"
             :url "http://www.eclipse.org/legal/epl-v10.html"}
