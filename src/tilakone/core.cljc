@@ -625,7 +625,9 @@
   Like `transfers-to`, it doesn't check the new value against its new state's
   value schema: `apply-signal` can still throw `:tilakone.core/invalid-value`
   for an allowed signal. To check the complete signal before sending it, see
-  `explain-signal`."
+  `explain-signal`. For guards that read data the user hasn't entered yet,
+  give a `:guard?` that allows them: see \"Which signals to offer\" in the
+  README."
   ([machine value candidates] (allowed-signals machine value candidates nil))
   ([machine value candidates options]
    (let [machine (prepare machine options)]
