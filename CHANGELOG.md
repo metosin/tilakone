@@ -56,8 +56,34 @@
 - `tk/transition` returns what happened: `{:value :signal :from :to :transition}`.
   ([#20](https://github.com/metosin/tilakone/issues/20))
 - `tk/transitions` and `tk/allowed-signals`. ([#19](https://github.com/metosin/tilakone/issues/19))
-- `tk/state-names` and `tk/leaf-names` list the states, and `tk/state->active` the active states of a state, e.g.
-  to store the state as a flag per state with `:get-state` and `:set-state`.
+- Statecharts: a state can have substates in `:states`, and its `:initial` substate (default the first) is entered
+  with it. A state with `:type :parallel` is in all its substates, its regions, at once. The current state is then a
+  map from each state to its current substate, e.g. `{:in-review :pending}` or
+  `{:fulfillment {:payment :paid, :shipping :packing}}`; without substates it's still just the state's name. State
+  names are unique in the whole chart. ([#42](https://github.com/metosin/tilakone/issues/42))
+  - A signal goes to the innermost state first, then to its parent, up to the top; a parent's transition is also
+    taken when the substate's guards reject theirs. In a parallel state each region takes its own transition, and
+    `tk/transition` returns them all under `:transitions`. Of two transitions that would leave the same states, the
+    substate's, or else the first, is taken.
+  - States are left and entered as in XState v5: the `:leave` actions of all states left, innermost first, then the
+    transitions' own actions and `:stay` actions, then the `:enter` actions, outermost first. A transition to a
+    substate doesn't leave its parent, and a state's transition to itself starts its substates over.
+  - Guards and actions also get `:source`, the state whose transition it is, and `:active`, all active states before
+    the signal.
+  - `tk/active-states` and `tk/in-state?` for a value, `tk/state->active` for a state. `tk/state->leaves` and
+    `tk/leaves->state` convert between the current state and its innermost states, a set, e.g. to store it in a
+    column. `tk/state-names` and `tk/leaf-names` list the states, e.g. to store a flag per state.
+  - `tk/explain` checks the structure: `:tilakone.core/unknown-initial-state`,
+    `:tilakone.core/initial-in-parallel-state`, `:tilakone.core/parallel-without-substates`, `:tilakone.core/region-without-substates` and
+    `:tilakone.core/unknown-state-type`. A value whose current state has substates, but no current one, throws
+    `:tilakone.core/compound-state`.
+  - The `:tilakone.core/missing-transition` and `:tilakone.core/rejected-by-guard` errors have `:states`, all innermost
+    states.
+  - A substate's `:value-schema` is merged on top of its parents', and in a parallel state every region's applies.
+    The diagrams draw substates inside their parent and regions side by side. `tk/update-state` and the other variant
+    helpers find substates by name.
+  - Not supported: history and final states, eventless and delayed transitions, and invoked services.
+  - New example `examples/example/insurance_claim.clj`.
 - `tk/assoc-state`, `tk/update-state`, `tk/remove-states` and `tk/merge-states` build variants of a definition.
   ([#8](https://github.com/metosin/tilakone/issues/8))
 - Fixed: `transfers-to` returned `nil` for an allowed transition without `:to` (staying in the state).
