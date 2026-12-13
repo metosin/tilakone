@@ -410,21 +410,41 @@
 ;; process. These change `:states`, so the FSM is compiled again on its next use.
 ;;
 
+(defn- find-state
+  "The state with the name, also a substate, or `nil`."
+  [states state-name]
+  (some (fn [state]
+          (if (= state-name (:name state))
+            state
+            (find-state (:states state) state-name)))
+        states))
+
+(defn- replace-state
+  "The states with the state with the same `:name` replaced, also a substate,
+  keeping its position."
+  [states state]
+  (mapv (fn [s]
+          (cond
+            (= (:name s) (:name state)) state
+            (sequential? (:states s)) (update s :states replace-state state)
+            :else s))
+        states))
+
 (defn assoc-state
   "Adds the state to the FSM, or replaces the state with the same `:name`,
-  keeping its position."
+  keeping its position, also a substate. A new state is added last at the top;
+  add a substate with `update-state` on its parent."
   [fsm state]
-  (let [states (:states fsm)
-        i      (first (keep-indexed (fn [i s] (when (= (:name s) (:name state)) i)) states))]
-    (assoc fsm :states (if i
-                         (assoc (vec states) i state)
-                         (conj (vec states) state)))))
+  (if (find-state (:states fsm) (:name state))
+    (update fsm :states replace-state state)
+    (update fsm :states #(conj (vec %) state))))
 
 (defn update-state
-  "Updates the state with the name with `(apply f state args)`, keeping its
-  position. Throws if there's no such state."
+  "Updates the state with the name, also a substate, with
+  `(apply f state args)`, keeping its position. Throws if there's no such
+  state."
   [fsm state-name f & args]
-  (let [state (some #(when (= state-name (:name %)) %) (:states fsm))]
+  (let [state (find-state (:states fsm) state-name)]
     (when-not state
       (throw (ex-info (str "no state " (pr-str state-name))
                       {:type  ::unknown-state
@@ -432,10 +452,17 @@
     (assoc-state fsm (assoc (apply f state args) :name state-name))))
 
 (defn remove-states
-  "Removes the states with the names."
+  "Removes the states with the names, also substates, with their substates."
   [fsm state-names]
   (let [remove? (set state-names)]
-    (update fsm :states #(into [] (remove (comp remove? :name)) %))))
+    (letfn [(remove-from [states]
+              (into []
+                    (comp (remove (comp remove? :name))
+                          (map (fn [s]
+                                 (cond-> s
+                                   (sequential? (:states s)) (update :states remove-from)))))
+                    states))]
+      (update fsm :states remove-from))))
 
 (defn merge-states
   "Adds or replaces the states, see `assoc-state`."

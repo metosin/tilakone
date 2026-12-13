@@ -218,3 +218,36 @@
                                       {:name :b, :states [{:name :c} {:desc "no name"}]}]})))
     (is (match? [{:type ::tk/invalid-states, :state :b}]
                 (tk/explain {:states [{:name :b, :states :c}]})))))
+
+(deftest variants-test
+  (let [plain {:states [{:name :draft}
+                        {:name   :approval
+                         :states [{:name :pending}
+                                  {:name :approved}]}]}]
+    (testing "assoc-state replaces a substate in its position"
+      (is (= {:states [{:name :draft}
+                       {:name   :approval
+                        :states [{:name :pending, :desc "waiting"}
+                                 {:name :approved}]}]}
+             (tk/assoc-state plain {:name :pending, :desc "waiting"}))))
+
+    (testing "a new state is added at the top"
+      (is (= [:draft :approval :archived]
+             (map :name (:states (tk/assoc-state plain {:name :archived}))))))
+
+    (testing "update-state updates a substate, e.g. to add a substate to it"
+      (is (= [:pending :approved :rejected]
+             (map :name (-> (tk/update-state plain :approval update :states conj {:name :rejected})
+                            :states second :states))))
+      (is (= {:name :approved, :desc "ok"}
+             (-> (tk/update-state plain :approved assoc :desc "ok") :states second :states second))))
+
+    (testing "remove-states removes substates"
+      (is (= {:states [{:name :draft}
+                       {:name :approval, :states [{:name :pending}]}]}
+             (tk/remove-states plain [:approved]))))
+
+    (testing "merge-states replaces substates"
+      (is (= [{:name :pending, :desc "a"} {:name :approved, :desc "b"}]
+             (-> (tk/merge-states plain [{:name :pending, :desc "a"} {:name :approved, :desc "b"}])
+                 :states second :states))))))
