@@ -7,18 +7,18 @@
   #?(:clj (:import (clojure.lang ExceptionInfo))))
 
 (deftest explain-test
-  (testing "valid FSMs have no errors"
-    (doseq [[desc fsm] f/valid]
+  (testing "valid machines have no errors"
+    (doseq [[desc machine] f/valid]
       (testing desc
-        (is (nil? (tk/explain fsm)))
-        (is (true? (tk/validate fsm))))))
+        (is (nil? (tk/explain machine)))
+        (is (true? (tk/validate machine))))))
 
-  (testing "invalid FSMs report the expected error types"
-    (doseq [[desc {:keys [fsm types]}] f/invalid]
+  (testing "invalid machines report the expected error types"
+    (doseq [[desc {:keys [machine types]}] f/invalid]
       (testing desc
-        (is (false? (tk/validate fsm)))
-        (is (= types (set (map :type (tk/explain fsm)))))
-        (is (every? (comp string? :message) (tk/explain fsm)))))))
+        (is (false? (tk/validate machine)))
+        (is (= types (set (map :type (tk/explain machine)))))
+        (is (every? (comp string? :message) (tk/explain machine)))))))
 
 (deftest error-data-test
   (is (match? [{:type       ::tk/unknown-target-state
@@ -26,66 +26,66 @@
                 :to         :published
                 :transition {:on :approve}
                 :message    "state [:submitted] has transition [on :approve] to unknown state [:published]"}]
-              (tk/explain (get-in f/invalid ["unknown target state" :fsm]))))
+              (tk/explain (get-in f/invalid ["unknown target state" :machine]))))
   (is (match? [{:type    ::tk/duplicate-state
                 :state   :draft
                 :message "state [:draft] is defined 2 times"}]
-              (tk/explain (get-in f/invalid ["duplicate state" :fsm])))))
+              (tk/explain (get-in f/invalid ["duplicate state" :machine])))))
 
 (deftest compile-validates-test
   (testing "compile throws with all errors"
     (is (thrown-match? ExceptionInfo
-                       {:type   ::tk/invalid-fsm
+                       {:type   ::tk/invalid-machine
                         :errors [{:type ::tk/duplicate-state}
-                                 {:type ::tk/instance-in-fsm}]}
-                       (tk/compile (get-in f/invalid ["several errors" :fsm])))))
+                                 {:type ::tk/instance-in-machine}]}
+                       (tk/compile (get-in f/invalid ["several errors" :machine])))))
 
-  (testing "functions taking an uncompiled FSM validate it"
+  (testing "functions taking an uncompiled machine validate it"
     (is (thrown-match? ExceptionInfo
-                       {:type ::tk/invalid-fsm}
-                       (tk/apply-signal (get-in f/invalid ["unknown target state" :fsm]) f/document-value :submit))))
+                       {:type ::tk/invalid-machine}
+                       (tk/apply-signal (get-in f/invalid ["unknown target state" :machine]) f/document-value :submit))))
 
-  (testing "a compiled FSM is used for any value"
-    (let [fsm (tk/compile f/document)]
+  (testing "a compiled machine is used for any value"
+    (let [machine (tk/compile f/document)]
       (is (match? {:state :submitted, :title "Report"}
-                  (tk/apply-signal fsm f/document-value :submit)))
+                  (tk/apply-signal machine f/document-value :submit)))
       (is (match? {:state :submitted, :title "Other"}
-                  (tk/apply-signal fsm {:state :draft, :title "Other"} :submit))))))
+                  (tk/apply-signal machine {:state :draft, :title "Other"} :submit))))))
 
 (deftest explain-option-test
-  (let [fsm (get-in f/invalid ["unknown target state" :fsm])]
+  (let [machine (get-in f/invalid ["unknown target state" :machine])]
     (testing "errors from :validation are returned first, without the core checks"
       (is (= [{:type :my/error, :message "mine"}]
-             (tk/explain fsm {:validation (constantly [{:type :my/error, :message "mine"}])}))))
+             (tk/explain machine {:validation (constantly [{:type :my/error, :message "mine"}])}))))
     (testing "if :validation finds nothing, the core checks run"
       (is (match? [{:type ::tk/unknown-target-state}]
-                  (tk/explain fsm {:validation (constantly nil)}))))
+                  (tk/explain machine {:validation (constantly nil)}))))
     (testing ":validation sees the functions from the options"
       (is (tk/validate f/document {:guard?  f/guard?
-                                   :validation (fn [fsm]
-                                                 (when-not (identical? f/guard? (:guard? fsm))
+                                   :validation (fn [machine]
+                                                 (when-not (identical? f/guard? (:guard? machine))
                                                    [{:type :my/error, :message "no guard?"}]))})))))
 
 (deftest validation-protocol-test
   (let [calls      (atom {:validator 0, :explainer 0})
         validation (reify v/Validation
-                     (-validator [_] (fn [fsm]
+                     (-validator [_] (fn [machine]
                                        (swap! calls update :validator inc)
-                                       (not= :bad (:tag fsm))))
-                     (-explainer [_] (fn [fsm]
+                                       (not= :bad (:tag machine))))
+                     (-explainer [_] (fn [machine]
                                        (swap! calls update :explainer inc)
-                                       (when (= :bad (:tag fsm))
+                                       (when (= :bad (:tag machine))
                                          [{:type :my/bad-tag, :message "bad tag"}]))))]
 
-    (testing "validate and compile of a valid FSM use only the fast validator"
+    (testing "validate and compile of a valid machine use only the fast validator"
       (is (tk/validate f/document {:validation validation}))
       (tk/compile f/document {:validation validation})
       (is (= {:validator 2, :explainer 0} @calls)))
 
-    (testing "compile of an invalid FSM explains it once"
+    (testing "compile of an invalid machine explains it once"
       (reset! calls {:validator 0, :explainer 0})
       (is (thrown-match? ExceptionInfo
-                         {:type   ::tk/invalid-fsm
+                         {:type   ::tk/invalid-machine
                           :errors [{:type :my/bad-tag}]}
                          (tk/compile (assoc f/document :tag :bad) {:validation validation})))
       (is (= {:validator 1, :explainer 1} @calls)))

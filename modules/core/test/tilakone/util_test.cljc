@@ -60,20 +60,20 @@
 ;;
 
 (deftest apply-guards!-test
-  (let [fsm    {:states states
-                :state  :a
-                :guard? (constantly false)}]
+  (let [machine {:states states
+                 :state  :a
+                 :guard? (constantly false)}]
 
     (testing "stay in :a"
       (is (match? [{:guard :a->a, :result false}
                    {:guard :a, :result false}]
-                  (u/apply-guards fsm :signal {:to :a, :guards [:a->a]}))))
+                  (u/apply-guards machine :signal {:to :a, :guards [:a->a]}))))
 
     (testing "to :b"
       (is (match? [{:guard :a->}
                    {:guard :a->b}
                    {:guard :->b}]
-                  (u/apply-guards fsm :signal {:to :b, :guards [:a->b]}))))))
+                  (u/apply-guards machine :signal {:to :b, :guards [:a->b]}))))))
 
 ;;
 ;; Transitions:
@@ -82,14 +82,14 @@
 (def get-transition-guards #'u/get-transition-guards)
 
 (deftest get-transition-guards-test
-  (let [fsm {:states states
-             :state  :a}]
-    (is (= [:a->a :a] (get-transition-guards fsm {:to :a, :guards [:a->a]})))
-    (is (= [:a-> :a->b :->b] (get-transition-guards fsm {:to :b, :guards [:a->b]})))
-    (is (= [:a-> :a->c :->c] (get-transition-guards fsm {:to :c, :guards [:a->c]})))))
+  (let [machine {:states states
+                 :state  :a}]
+    (is (= [:a->a :a] (get-transition-guards machine {:to :a, :guards [:a->a]})))
+    (is (= [:a-> :a->b :->b] (get-transition-guards machine {:to :b, :guards [:a->b]})))
+    (is (= [:a-> :a->c :->c] (get-transition-guards machine {:to :c, :guards [:a->c]})))))
 
 (deftest get-transition-test
-  (let [fsm        {:states states
+  (let [machine    {:states states
                     :state  :a}
         with-allow (fn [ctx allow]
                      (assoc ctx :guard?
@@ -97,22 +97,22 @@
                               (allow guard))))]
 
     (testing "with signal \\a, possible transitions are to :a and to :c"
-      (is (match? [{:to :a}, {:to :c}] (u/get-transitions fsm \a))))
+      (is (match? [{:to :a}, {:to :c}] (u/get-transitions machine \a))))
 
     (testing "allow stay in a (:a->a and :a) and to c (a->, a->c and ->c), first is to :a"
-      (let [ctx (with-allow fsm #{:a->a :a :a-> :a->c :->c})]
+      (let [ctx (with-allow machine #{:a->a :a :a-> :a->c :->c})]
         (is (match? {:to :a} (u/get-transition ctx \a)))))
 
     (testing "disallowing just :a->a (stay in :a) causes selection to be :c"
-      (let [ctx (with-allow fsm #{:a :a-> :a->c :->c})]
+      (let [ctx (with-allow machine #{:a :a-> :a->c :->c})]
         (is (match? {:to :c} (u/get-transition ctx \a)))))
 
     (testing "disallowing just :a (stay in :a) causes selection to be :c"
-      (let [ctx (with-allow fsm #{:a->a :a-> :a->c :->c})]
+      (let [ctx (with-allow machine #{:a->a :a-> :a->c :->c})]
         (is (match? {:to :c} (u/get-transition ctx \a)))))
 
     (testing "disallowing also :->c (enter :c) causes none to be available"
-      (let [ctx (with-allow fsm #{:a->a :a-> :a->c})]
+      (let [ctx (with-allow machine #{:a->a :a-> :a->c})]
         (is (thrown-match? ExceptionInfo
                            {:type       :tilakone.core/rejected-by-guard
                             :state       :a
@@ -128,7 +128,7 @@
                            (u/get-transition ctx \a)))))
 
     (testing "in state :b signal \\x is not allowed"
-      (let [ctx (-> fsm
+      (let [ctx (-> machine
                     (assoc :state :b)
                     (assoc :signal \x))]
         (is (thrown-match? ExceptionInfo
@@ -160,17 +160,17 @@
 ;;
 
 (deftest apply-actions-test
-  (let [fsm {:states  states
-             :state   :a
-             :action! (fn [{:keys [signal action]} value]
-                        (conj value [signal action]))
-             :value   []}]
+  (let [machine {:states  states
+                 :state   :a
+                 :action! (fn [{:keys [signal action]} value]
+                            (conj value [signal action]))
+                 :value   []}]
     (testing "returns the value updated by the actions"
       (is (= [[:signal :a->a]
               [:signal :a]]
-             (u/apply-actions fsm :signal {:to :a, :actions [:a->a]})))
+             (u/apply-actions machine :signal {:to :a, :actions [:a->a]})))
 
       (is (= [[:signal :a->]
               [:signal :a->b]
               [:signal :->b]]
-             (u/apply-actions fsm :signal {:to :b, :actions [:a->b]}))))))
+             (u/apply-actions machine :signal {:to :b, :actions [:a->b]}))))))

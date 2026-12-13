@@ -1,12 +1,12 @@
 (ns tilakone.schema
-  "Prismatic Schema schemas for tilakone FSMs. `create` returns a validation for
-  the `:validation` option of `tilakone.core/compile`, `explain` and `validate`,
-  like `reitit.coercion.schema/create`.
+  "Prismatic Schema schemas for tilakone state machines. `create` returns a
+  validation for the `:validation` option of `tilakone.core/compile`, `explain`
+  and `validate`, like `reitit.coercion.schema/create`.
 
-  Like with `tilakone.malli`, an FSM can describe its own data with schemas:
+  Like with `tilakone.malli`, a machine can describe its own data with schemas:
   `:guard-schema`, `:action-schema`, `:signal-schema` and `:value-schema` (also
-  per state). Prismatic schemas are code, so such FSMs can't be stored as data;
-  use `tilakone.malli` for that."
+  per state). Prismatic schemas are code, so such machines can't be stored as
+  data; use `tilakone.malli` for that."
   (:require [schema.core :as s]
             [tilakone.core :as tk]
             [tilakone.util :as u]
@@ -61,14 +61,15 @@
      :eventless          eventless
      :state              state-schema}))
 
-(defn fsm-schema
-  "Returns the Schema of an FSM. Options, each a schema, default `s/Any`:
+(defn machine-schema
+  "Returns the Schema of a machine. Options, each a schema, default `s/Any`:
 
   - `:guard-schema`  a guard (an item of `:guards`)
   - `:action-schema` an action (an item of `:actions`)
 
-  `create` builds it from the FSM's own `:guard-schema` and `:action-schema`."
-  ([] (fsm-schema {}))
+  `create` builds it from the machine's own `:guard-schema` and
+  `:action-schema`."
+  ([] (machine-schema {}))
   ([options]
    {:states                         [(:state (options->schemas options))]
     (s/optional-key :guard-schema)  s/Any
@@ -88,13 +89,13 @@
 (def Transition (:transition (options->schemas {})))
 (def EventlessTransition (:eventless (options->schemas {})))
 (def State (:state (options->schemas {})))
-(def FSM
-  "The FSM schema with any guards and actions."
-  (fsm-schema))
+(def Machine
+  "The machine schema with any guards and actions."
+  (machine-schema))
 
-(defn- schemas [fsm defaults]
+(defn- schemas [machine defaults]
   (merge (select-keys defaults schema-keys)
-         (select-keys fsm schema-keys)))
+         (select-keys machine schema-keys)))
 
 (defn- schema-error [message schema-errors]
   {:type          :tilakone.core/schema-error
@@ -102,31 +103,31 @@
    :schema-errors schema-errors})
 
 (defn- value-checker
-  "Checks a value against the FSM's `:value-schema` and its state's own
+  "Checks a value against the machine's `:value-schema` and its state's own
   `:value-schema`. Two map schemas are merged, so the state's keys replace the
   base's."
-  [fsm base]
+  [machine base]
   (let [state-schemas (into {} (keep (fn [state] (when-let [schema (:value-schema state)]
                                                    [(:name state) schema])))
-                            (u/all-states (:states fsm)))
-        ; Indexes the states, without checking the FSM:
-        fsm           (u/compile-fsm fsm)
-        combine       (fn [base state-schema]
-                        (cond
-                          (nil? state-schema) base
-                          (nil? base) state-schema
-                          (and (map? base) (map? state-schema)) (merge base state-schema)
-                          :else (s/both base state-schema)))
+                            (u/all-states (:states machine)))
+        ; Indexes the states, without checking the machine:
+        machine (u/compile-machine machine)
+        combine (fn [base state-schema]
+                  (cond
+                    (nil? state-schema) base
+                    (nil? base) state-schema
+                    (and (map? base) (map? state-schema)) (merge base state-schema)
+                    :else (s/both base state-schema)))
         ; With substates, the schemas of the states the value is in, from the top:
-        checker       (memoize (fn [active-states]
-                                 (s/checker (or (reduce (fn [schema state-name]
-                                                          (combine schema (get state-schemas state-name)))
-                                                        base
-                                                        active-states)
-                                                s/Any))))]
+        checker (memoize (fn [active-states]
+                           (s/checker (or (reduce (fn [schema state-name]
+                                                    (combine schema (get state-schemas state-name)))
+                                                  base
+                                                  active-states)
+                                          s/Any))))]
     (when (or base (seq state-schemas))
       (fn [value]
-        (some->> ((checker (tk/active-states fsm value)) value)
+        (some->> ((checker (tk/active-states machine value)) value)
                  (schema-error "value does not match the value schema of its state")
                  (vector))))))
 
@@ -134,34 +135,35 @@
   "Returns a validation for the `:validation` option of `tilakone.core/compile`,
   `explain` and `validate`:
 
-  - Checking the FSM: its shape must match `fsm-schema` with its own
+  - Checking the machine: its shape must match `machine-schema` with its own
     `:guard-schema` and `:action-schema` (`:tilakone.core/schema-error`, with
     the `:schema-errors`).
-  - At runtime, in a compiled FSM: signals must match the FSM's
+  - At runtime, in a compiled machine: signals must match the machine's
     `:signal-schema`, and the new value of `apply-signal` its new state's value
-    schema: the FSM's `:value-schema` with the state's own merged on top.
+    schema: the machine's `:value-schema` with the state's own merged on top.
 
-  Options: defaults for the FSM's `:guard-schema`, `:action-schema`,
-  `:signal-schema` and `:value-schema`. The FSM's own schemas take precedence."
+  Options: defaults for the machine's `:guard-schema`, `:action-schema`,
+  `:signal-schema` and `:value-schema`. The machine's own schemas take
+  precedence."
   ([] (create {}))
   ([options]
-   (let [checker (memoize (fn [s] (s/checker (fsm-schema s))))]
+   (let [checker (memoize (fn [s] (s/checker (machine-schema s))))]
      (reify
        v/Validation
-       (-validator [_] (fn [fsm] (nil? ((checker (schemas fsm options)) fsm))))
+       (-validator [_] (fn [machine] (nil? ((checker (schemas machine options)) machine))))
        (-explainer [_]
-         (fn [fsm]
-           (some->> ((checker (schemas fsm options)) fsm)
-                    (schema-error "FSM does not match schema")
+         (fn [machine]
+           (some->> ((checker (schemas machine options)) machine)
+                    (schema-error "state machine does not match schema")
                     (vector))))
 
        v/Checks
-       (-checks [_ fsm]
-         (let [{:keys [signal-schema value-schema]} (schemas fsm options)]
+       (-checks [_ machine]
+         (let [{:keys [signal-schema value-schema]} (schemas machine options)]
            {:signal (when signal-schema
                       (let [checker (s/checker signal-schema)]
                         (fn [signal]
                           (some->> (checker signal)
                                    (schema-error "signal does not match the :signal-schema")
                                    (vector)))))
-            :value  (value-checker fsm value-schema)}))))))
+            :value  (value-checker machine value-schema)}))))))

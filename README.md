@@ -57,8 +57,8 @@ Optionally, the modules can be required separately:
 <!-- :test-doc-blocks/skip -->
 ```clj
 [metosin/tilakone.core "1.0.0-alpha1-SNAPSHOT"]
-[metosin/tilakone.schema "1.0.0-alpha1-SNAPSHOT"]  ; Prismatic Schema for the FSM shape
-[metosin/tilakone.malli "1.0.0-alpha1-SNAPSHOT"]   ; Malli schemas for the FSM shape
+[metosin/tilakone.schema "1.0.0-alpha1-SNAPSHOT"]  ; Prismatic Schema for the machine shape
+[metosin/tilakone.malli "1.0.0-alpha1-SNAPSHOT"]   ; Malli schemas for the machine shape
 ```
 
 `metosin/tilakone` bundles the core, the Schema module and the Malli module.
@@ -113,23 +113,24 @@ the document the process is about:
 - The value is your own data, any map, with the current state under `:state`.
   Use the `:state-path` key or `tk/compile` option for another key or a path (`:status`,
   `[:workflow :state]`), or `:get-state` and `:set-state` functions
-  (`(fn [fsm value] state)`, `(fn [fsm value state] value)`) to store it
+  (`(fn [machine value] state)`, `(fn [machine value state] value)`) to store it
   another way, e.g. as a string.
-- `tk/apply-signal` takes the FSM, the value and the signal, and returns the
+- `tk/apply-signal` takes the machine, the value and the signal, and returns the
   value as updated by the actions, with the new state. A signal that has no
   matching transition, or whose transitions the guards reject, throws an
   `ex-info`.
 
 More examples are in [examples/](examples/example):
 
-- [document_workflow.clj](examples/example/document_workflow.clj): the FSM
+- [document_workflow.clj](examples/example/document_workflow.clj): the machine
   definitions and the documents they control both live in a database. Each
   definition describes its own guards, actions, signals and documents with
-  Malli schemas, and the compiled FSM checks them. Guards and actions are data
-  with parameters, signals carry data (who did it, a comment), each document
-  follows the definition version it was created with and keeps a history, and
-  a user is offered only the actions allowed for them. Its guard schema stores
-  a function (`{:dispatch first}`), so it needs `org.babashka/sci`.
+  Malli schemas, and the compiled machine checks them. Guards and actions are
+  data with parameters, signals carry data (who did it, a comment), each
+  document follows the definition version it was created with and keeps a
+  history, and a user is offered only the actions allowed for them. Its guard
+  schema stores a function (`{:dispatch first}`), so it needs
+  `org.babashka/sci`.
 - [order_fulfillment.clj](examples/example/order_fulfillment.clj): a sales
   order process with variants per customer, built from a default process, and
   signals from other systems (payment, warehouse, carrier).
@@ -138,18 +139,18 @@ More examples are in [examples/](examples/example):
 - [re_frame_contacts.cljc](examples/example/re_frame_contacts.cljc): a
   contact list in a [re-frame](https://github.com/day8/re-frame) app, where
   each contact is edited in a form of its own, so many forms are in app-db
-  at once. One FSM runs them all: its value is the effects map with the
+  at once. One machine runs them all: its value is the effects map with the
   contact's id, `:get-state` and `:set-state` find the contact's state by the
   id, and the actions add effects (the save request, a timer). The guards
   see the whole app-db, e.g. to check that an email is unique among the
   contacts. Signals a form doesn't take now are ignored
   (`:unhandled :ignore`), old responses and timers are dropped by their id,
-  and subscriptions ask the FSM which inputs and buttons to enable.
+  and subscriptions ask the machine which inputs and buttons to enable.
 
 ## Compiling
 
-All functions accept the FSM as plain data. If you apply many signals or run
-many queries with the same FSM, compile it once with `tk/compile`, e.g. when
+All functions accept the machine as plain data. If you apply many signals or run
+many queries with the same machine, compile it once with `tk/compile`, e.g. when
 loading it:
 
 <!-- :test-doc-blocks/skip -->
@@ -157,45 +158,45 @@ loading it:
 ;; e.g. a definition stored in a database, as data:
 (def document-fsm
   (tk/compile (load-definition db)
-              {:guard?     guard?      ; the options are added to the FSM
+              {:guard?     guard?      ; the options are added to the machine
                :action!    action!
                :state-path :status}))
 
 (tk/apply-signal document-fsm document :submit)
 ```
 
-An uncompiled FSM is compiled, and checked, on every call, and that costs
+An uncompiled machine is compiled, and checked, on every call, and that costs
 more than the signal itself: in the benchmarks (`lein perf`), a signal to a
-50-state FSM takes about 20 µs compiled and 300 µs uncompiled, and to a
-200-state FSM checked with `tilakone.malli/create`, 23 µs compiled and 1.4 ms
-uncompiled, 60 times as long. The cost grows with the size of the FSM and its
-validation.
+50-state machine takes about 20 µs compiled and 300 µs uncompiled, and to a
+200-state machine checked with `tilakone.malli/create`, 23 µs compiled and
+1.4 ms uncompiled, 60 times as long. The cost grows with the size of the machine
+and its validation.
 
-The compiled FSM is the same map, so it prints, compares and stores like the
+The compiled machine is the same map, so it prints, compares and stores like the
 uncompiled one. The compiled data is kept in its metadata, which doesn't
-survive everything: storing the FSM in a database and reading it back,
-`(into {} fsm)`, or serializing it drops it, and the FSM is then uncompiled
-again. Changing its `:states` (e.g. with `tk/assoc-state`) makes it stale.
-Compile the FSM after loading it, and keep the compiled one.
+survive everything: storing the machine in a database and reading it back,
+`(into {} machine)`, or serializing it drops it, and the machine is then
+uncompiled again. Changing its `:states` (e.g. with `tk/assoc-state`) makes it
+stale. Compile the machine after loading it, and keep the compiled one.
 
 `apply-signal`, `transition`, `apply-guards`, `transfers-to`,
 `explain-signal` and `allowed-signals` take the runtime options as an optional last argument:
 `:guard?`, `:action!`, `:match?` and `:unhandled`, e.g.
-`(tk/apply-signal fsm document :submit {:guard? guard?, :action! action!})`.
-They don't change what the FSM is compiled from, so they cost nothing, also
+`(tk/apply-signal machine document :submit {:guard? guard?, :action! action!})`.
+They don't change what the machine is compiled from, so they cost nothing, also
 when they're built anew for each call, e.g. with
 `(registry/runtime-options registry)` in a request handler. The other options,
 `:validation`, `:state-path`, `:get-state` and `:set-state`, change how the
-FSM is checked or how the state is read: give them to `tk/compile` once, or put
-the state options in the FSM. The runtime functions throw
+machine is checked or how the state is read: give them to `tk/compile` once, or
+put the state options in the machine. The runtime functions throw
 `:tilakone.core/compile-only-option` for them.
 
 ## Validation
 
-`tk/explain` checks that the parts of an FSM fit together, and returns a seq of
-errors, or `nil` (`tk/validate` returns `true` or `false`): duplicate state
+`tk/explain` checks that the parts of a machine fit together, and returns a seq
+of errors, or `nil` (`tk/validate` returns `true` or `false`): duplicate state
 names, transitions to undefined states, and the structure of substates (see
-[Statecharts](#statecharts)). It checks only the FSM, so a
+[Statecharts](#statecharts)). It checks only the machine, so a
 definition loaded from a database can be checked before the `:guard?` and
 `:action!` functions are attached. At runtime, a value whose current state
 isn't defined throws `:tilakone.core/unknown-state`, and running a guard or
@@ -211,16 +212,16 @@ action without its function throws `:tilakone.core/missing-guard-fn` or
 ;     :transition {:on :x, :to :b}})
 ```
 
-`tk/compile`, and so every function given an uncompiled FSM, throws an
-`ex-info` with `:type` `:tilakone.core/invalid-fsm` and the same `:errors` if
-the FSM is invalid.
+`tk/compile`, and so every function given an uncompiled machine, throws an
+`ex-info` with `:type` `:tilakone.core/invalid-machine` and the same `:errors`
+if the machine is invalid.
 
 The shape of the data (which keys, which types) can be checked with the
 optional schema modules, `tilakone.malli` (Malli) or `tilakone.schema`
 (Prismatic Schema). The core doesn't depend on either. Like reitit coercion,
 their `create` returns a validation for the `:validation` option. Its errors
 are reported first, and its fast validator is used, with the explainer only
-when the FSM is invalid:
+when the machine is invalid:
 
 <!-- :test-doc-blocks/skip -->
 ```clj
@@ -237,9 +238,9 @@ when the FSM is invalid:
                         :validation validation})
 ```
 
-### The FSM describes its own data
+### The machine describes its own data
 
-Guards, actions, signals and values are your data. An FSM can describe them
+Guards, actions, signals and values are your data. A machine can describe them
 with schemas, as part of the definition:
 
 <!-- :test-doc-blocks/skip -->
@@ -250,18 +251,18 @@ with schemas, as part of the definition:
  :value-schema  [:map [:title :string]]
  :states        [{:name :draft, ...}
                  {:name         :in-review
-                  :value-schema [:map [:amount pos-int?]]   ; on top of the FSM's :value-schema
+                  :value-schema [:map [:amount pos-int?]]   ; on top of the machine's :value-schema
                   ...}]}
 ```
 
-- `:guard-schema` and `:action-schema` are checked with the FSM, e.g. to catch
-  a misspelled guard in a stored definition.
-- `:signal-schema` and `:value-schema` are checked at runtime by an FSM
+- `:guard-schema` and `:action-schema` are checked with the machine, e.g. to
+  catch a misspelled guard in a stored definition.
+- `:signal-schema` and `:value-schema` are checked at runtime by a machine
   compiled with the `:validation`: a signal that doesn't match throws
   `:tilakone.core/invalid-signal` (and isn't allowed by `transfers-to`), and
   `apply-signal` never returns a value that doesn't match its new state's
   schema: it throws `:tilakone.core/invalid-value`. A state's own
-  `:value-schema` is merged on top of the FSM's: what a value must have in
+  `:value-schema` is merged on top of the machine's: what a value must have in
   that state. `tkm/value-schema` returns the whole value schema, a `:multi`
   on the value's state.
 
@@ -275,22 +276,22 @@ classpath.
 `tilakone.schema/create` does the same with Prismatic schemas, which are code,
 so such definitions can't be stored as data.
 
-For a one-off check, `:validation` can also be a plain function of the FSM
+For a one-off check, `:validation` can also be a plain function of the machine
 that returns a seq of errors (maps with `:type` and `:message`) or `nil`.
 
 ## Guards and actions
 
 Transitions, and the `:enter`, `:leave` and `:stay` of a state, can have
 `:guards` and `:actions`. They are data too: tilakone calls the `:guard?` and
-`:action!` functions of the FSM with them.
+`:action!` functions of the machine with them.
 
 <!-- :test-doc-blocks/skip -->
 ```clj
-{:guard?  (fn [{:keys [signal state transition to-state guard] :as fsm} value] ... truthy/falsey)
- :action! (fn [{:keys [signal state transition to-state action] :as fsm} value] ... new-value)}
+{:guard?  (fn [{:keys [signal state transition to-state guard] :as machine} value] ... truthy/falsey)
+ :action! (fn [{:keys [signal state transition to-state action] :as machine} value] ... new-value)}
 ```
 
-- The first argument is the FSM, with the `:signal`, the name of the current
+- The first argument is the machine, with the `:signal`, the name of the current
   `:state`, the `:transition` being taken and its target state as `:to-state`
   (the current state when the transition stays in it), and the `:guard` or
   `:action` being run. All guards and actions of a transition (the `:leave`,
@@ -312,7 +313,7 @@ transition, `apply-signal` throws an `ex-info` with `:type`
 `:tilakone.core/missing-transition` or `:tilakone.core/rejected-by-guard`.
 
 Where such signals are expected, e.g. in a UI with double clicks and
-responses that arrive late, compile the FSM with `:unhandled :ignore`:
+responses that arrive late, compile the machine with `:unhandled :ignore`:
 `apply-signal` then returns the value unchanged, and `tk/transition`
 returns `nil`.
 
@@ -359,10 +360,10 @@ names to entries, each with a `:fn`, and optional `:desc` and `:schema`:
   `registry/default-dispatch` takes the keyword, the first item or the
   `:type`; give your own with `:dispatch`, or `:guard-dispatch` and
   `:action-dispatch`.
-- `registry/compile` compiles the FSM with `:guard?` and `:action!` that call
-  the entries, and checks that the FSM uses only guards and actions in the
-  registry. It takes the other options of `tk/compile`. The compiled FSM has
-  the functions, so the runtime functions need no options. For a registry
+- `registry/compile` compiles the machine with `:guard?` and `:action!` that
+  call the entries, and checks that the machine uses only guards and actions in
+  the registry. It takes the other options of `tk/compile`. The compiled machine
+  has the functions, so the runtime functions need no options. For a registry
   built for each call, `registry/runtime-options` gives the runtime options.
 - `registry/validation` does the same check as a `:validation`, e.g. to check
   a definition before saving it:
@@ -378,9 +379,9 @@ names to entries, each with a `:fn`, and optional `:desc` and `:schema`:
 
 An entry's `:schema` describes the whole guard or action, e.g.
 `[:tuple [:= :has-role] [:enum :author :reviewer]]`, and
-`tilakone.malli/registry-schemas` builds the FSM's `:guard-schema` and
+`tilakone.malli/registry-schemas` builds the machine's `:guard-schema` and
 `:action-schema` from them, to also check the parameters:
-`(registry/compile fsm registry {:validation (tkm/create (tkm/registry-schemas registry))})`.
+`(registry/compile machine registry {:validation (tkm/create (tkm/registry-schemas registry))})`.
 [order_fulfillment.clj](examples/example/order_fulfillment.clj) uses a
 registry this way.
 
@@ -392,7 +393,7 @@ registry this way.
 - `tk/transitions` returns the transitions of the value's current state.
 - `tk/allowed-signals` returns the given signals that would be allowed now,
   e.g. to decide which buttons to show a user:
-  `(tk/allowed-signals fsm doc [{:type :approve, :by user} {:type :reject, :by user}])`.
+  `(tk/allowed-signals machine doc [{:type :approve, :by user} {:type :reject, :by user}])`.
   Like `tk/transfers-to`, it only runs the guards, so the signals can be
   incomplete, e.g. before the user has filled in a form.
 - `tk/explain-signal` returns `nil` if a signal would be applied, or why not:
@@ -405,7 +406,7 @@ registry this way.
 - `tk/assoc-state`, `tk/update-state`, `tk/remove-states` and
   `tk/merge-states` build variants of a definition, e.g. a customer's version
   of a default process. States stay in order, and a variant is checked like
-  any FSM when it's compiled.
+  any machine when it's compiled.
 
 [order_fulfillment.clj](examples/example/order_fulfillment.clj) builds
 per-customer variants of a sales order process, with signals from other
@@ -427,7 +428,7 @@ substate, by default the first. The current state is then a map from the
 state to its current substate:
 
 ```clj
-(def review-fsm
+(def review-machine
   (tk/compile
     {:states [{:name        :draft
                :transitions [{:on :submit, :to :in-review}]}
@@ -440,17 +441,17 @@ state to its current substate:
                               :transitions [{:on :resubmit, :to :pending}]}]}
               {:name :approved}]}))
 
-(tk/apply-signal review-fsm {:state :draft} :submit)
+(tk/apply-signal review-machine {:state :draft} :submit)
 ;; => {:state {:in-review :pending}}
 
 ; :withdraw is defined once, on :in-review, and works from all its substates:
-(tk/apply-signal review-fsm {:state {:in-review :changes-requested}} :withdraw)
+(tk/apply-signal review-machine {:state {:in-review :changes-requested}} :withdraw)
 ;; => {:state :draft}
 
-(tk/active-states review-fsm {:state {:in-review :changes-requested}})
+(tk/active-states review-machine {:state {:in-review :changes-requested}})
 ;; => [:in-review :changes-requested]
 
-(tk/in-state? review-fsm {:state {:in-review :changes-requested}} :in-review)
+(tk/in-state? review-machine {:state {:in-review :changes-requested}} :in-review)
 ;; => true
 ```
 
@@ -477,7 +478,7 @@ A state with `:type :parallel` is in all its substates at once. Each
 substate is a region, with its own substates:
 
 ```clj
-(def order-fsm
+(def order-machine
   (tk/compile
     {:states  [{:name        :new
                 :transitions [{:on :place, :to :fulfillment}]}
@@ -498,17 +499,17 @@ substate is a region, with its own substates:
                 (case guard
                   :paid? (contains? active :paid)))}))
 
-(def order (tk/apply-signal order-fsm {:state :new} :place))
+(def order (tk/apply-signal order-machine {:state :new} :place))
 
 order
 ;; => {:state {:fulfillment {:payment :unpaid, :shipping :packing}}}
 
-(tk/transfers-to order-fsm order :ship)
+(tk/transfers-to order-machine order :ship)
 ;; => nil
 
 (as-> order order
-  (tk/apply-signal order-fsm order :pay)
-  (tk/apply-signal order-fsm order :ship))
+  (tk/apply-signal order-machine order :pay)
+  (tk/apply-signal order-machine order :ship))
 ;; => {:state {:fulfillment {:payment :paid, :shipping :shipped}}}
 ```
 
@@ -532,7 +533,7 @@ their guards allow, after a signal's transitions, in the same
 `apply-signal`. E.g. a state that decides where to go by the value:
 
 ```clj
-(def claim-fsm
+(def claim-machine
   (tk/compile
     {:states  [{:name        :submitted
                 :transitions [{:on :check, :to :checking}]}
@@ -545,10 +546,10 @@ their guards allow, after a signal's transitions, in the same
                 (case guard
                   :small? (< (:amount claim) 1000)))}))
 
-(tk/apply-signal claim-fsm {:state :submitted, :amount 200} :check)
+(tk/apply-signal claim-machine {:state :submitted, :amount 200} :check)
 ;; => {:state :approved, :amount 200}
 
-(tk/apply-signal claim-fsm {:state :submitted, :amount 5000} :check)
+(tk/apply-signal claim-machine {:state :submitted, :amount 5000} :check)
 ;; => {:state :manual-review, :amount 5000}
 ```
 
@@ -578,7 +579,7 @@ when all its regions are done. Then its `:done` transitions are taken, like
 `:always` transitions:
 
 ```clj
-(def shipment-fsm
+(def shipment-machine
   (tk/compile
     {:states [{:name        :new
                :transitions [{:on :place, :to :fulfillment}]}
@@ -593,20 +594,20 @@ when all its regions are done. Then its `:done` transitions are taken, like
                                   {:name :shipped, :type :final}]}]}
               {:name :completed, :type :final}]}))
 
-(def placed (tk/apply-signal shipment-fsm {:state :new} :place))
+(def placed (tk/apply-signal shipment-machine {:state :new} :place))
 
-(tk/apply-signal shipment-fsm placed :pay)
+(tk/apply-signal shipment-machine placed :pay)
 ;; => {:state {:fulfillment {:payment :paid, :shipping :packing}}}
 
 (def completed
   (as-> placed order
-    (tk/apply-signal shipment-fsm order :pay)
-    (tk/apply-signal shipment-fsm order :ship)))
+    (tk/apply-signal shipment-machine order :pay)
+    (tk/apply-signal shipment-machine order :ship)))
 
 completed
 ;; => {:state :completed}
 
-(tk/done? shipment-fsm completed)
+(tk/done? shipment-machine completed)
 ;; => true
 ```
 
@@ -630,7 +631,7 @@ The others wait for a handler's decision.
 innermost states, a set, and back:
 
 ```clj
-(tk/state->leaves order-fsm {:fulfillment {:payment :paid, :shipping :packing}})
+(tk/state->leaves order-machine {:fulfillment {:payment :paid, :shipping :packing}})
 ;; => #{:paid :packing}
 ```
 
@@ -653,7 +654,7 @@ database is saved:
 ```clj
 ; :in-review got substates, so a document stored as {:state :in-review}
 ; isn't valid anymore:
-(tk/active-states review-fsm {:state :in-review})
+(tk/active-states review-machine {:state :in-review})
 ;; => nil
 
 ; Migrate it to the substate it's in now:
@@ -661,7 +662,7 @@ database is saved:
   (cond-> document
     (= :in-review (:state document)) (assoc :state {:in-review :pending})))
 
-(tk/active-states review-fsm (migrate {:state :in-review}))
+(tk/active-states review-machine (migrate {:state :in-review}))
 ;; => [:in-review :pending]
 ```
 
@@ -670,15 +671,15 @@ explicit, and tilakone keeps rejecting values whose state isn't complete.
 `tk/active-states` finds the values that still need migrating.
 
 To store the set, read and write it with the `:get-state` and `:set-state`
-options. They get the FSM too, for the conversion:
+options. They get the machine too, for the conversion:
 
 ```clj
-(def stored-order-fsm
-  (tk/compile order-fsm
-              {:get-state (fn [fsm order] (tk/leaves->state fsm (:states order)))
-               :set-state (fn [fsm order state] (assoc order :states (tk/state->leaves fsm state)))}))
+(def stored-order-machine
+  (tk/compile order-machine
+              {:get-state (fn [machine order] (tk/leaves->state machine (:states order)))
+               :set-state (fn [machine order state] (assoc order :states (tk/state->leaves machine state)))}))
 
-(tk/apply-signal stored-order-fsm {:states #{:unpaid :packing}} :pay)
+(tk/apply-signal stored-order-machine {:states #{:unpaid :packing}} :pay)
 ;; => {:states #{:paid :packing}}
 ```
 
@@ -689,17 +690,17 @@ The same works for any shape, e.g. a boolean column per state.
 ```clj
 (defn flag [state-name] (keyword (str (name state-name) "?")))
 
-(def flagged-order-fsm
-  (tk/compile order-fsm
-              {:get-state (fn [fsm order]
-                            (tk/leaves->state fsm (set (filter (comp order flag) (tk/leaf-names fsm)))))
-               :set-state (fn [fsm order state]
-                            (let [active (set (tk/state->active fsm state))]
+(def flagged-order-machine
+  (tk/compile order-machine
+              {:get-state (fn [machine order]
+                            (tk/leaves->state machine (set (filter (comp order flag) (tk/leaf-names machine)))))
+               :set-state (fn [machine order state]
+                            (let [active (set (tk/state->active machine state))]
                               (reduce #(assoc %1 (flag %2) (contains? active %2))
                                       order
-                                      (tk/state-names fsm))))}))
+                                      (tk/state-names machine))))}))
 
-(tk/apply-signal flagged-order-fsm {:new? true} :place)
+(tk/apply-signal flagged-order-machine {:new? true} :place)
 ;; => {:new? false, :fulfillment? true, :payment? true, :unpaid? true, :paid? false
 ;;     :shipping? true, :packing? true, :shipped? false, :cancelled? false}
 ```
@@ -730,8 +731,8 @@ job that sends a `:timeout` signal.
 
 ## Diagrams
 
-As an FSM is data, it can be drawn. Like `malli.dot` and `malli.plantuml`, these
-return the diagram as a string in each format:
+As a machine is data, it can be drawn. Like `malli.dot` and `malli.plantuml`,
+these return the diagram as a string in each format:
 
 - `tilakone.dot/transform`: [Graphviz](https://graphviz.org/) DOT, e.g. for
   `dot -Tsvg`
@@ -771,7 +772,7 @@ guards and actions into text, e.g. `{:type :notify, :to :reviewer}` into
 ### reduce-fsm
 
 [cdorrat/reduce-fsm](https://github.com/cdorrat/reduce-fsm) is an excellent,
-older and more widely used FSM library. It defines the FSM with macros, and
+older and more widely used FSM library. It defines the machine with macros, and
 actions are functions:
 
 <!-- :test-doc-blocks/skip -->

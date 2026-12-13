@@ -172,7 +172,7 @@
 
   (testing "the limit is checked by the guard's schema when a variant is compiled"
     (is (thrown-match? ExceptionInfo
-                       {:type   ::tk/invalid-fsm
+                       {:type   ::tk/invalid-machine
                         :errors [{:type          ::tk/schema-error
                                   :schema-errors {:states [{:always [{:guards [nil [nil ["should be a positive int"]]]}]}]}}]}
                        (registry/compile (of/with-approval of/default-process "10000") of/registry

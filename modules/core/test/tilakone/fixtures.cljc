@@ -1,10 +1,10 @@
 (ns tilakone.fixtures
-  "Example FSMs shared by the core validation tests and the schema module tests,
+  "Example machines shared by the core validation tests and the schema module tests,
   so that they agree on what is valid."
   (:require [tilakone.core :as tk]))
 
-(def guard? (fn [_fsm _value] true))
-(def action! (fn [_fsm value] value))
+(def guard? (fn [_machine _value] true))
+(def action! (fn [_machine value] value))
 
 (def document
   {:states  [{:name        :draft
@@ -25,12 +25,12 @@
    :action! action!})
 
 (def document-value
-  "A value (the user's data) for the document FSM, with its current state."
+  "A value (the user's data) for the document machine, with its current state."
   {:state :draft
    :title "Report"})
 
 (def valid
-  "FSMs that are valid for core validation and for the schema modules."
+  "State machines that are valid for core validation and for the schema modules."
   {"document"                   document
    "without guards and actions"   {:states [{:name :a, :transitions [{:on :x, :to :b}]}
                                             {:name :b, :transitions [{:on :x, :to :a}]}]}
@@ -47,52 +47,52 @@
                                             {:name :c, :type :final}]}})
 
 (def invalid
-  "FSMs whose parts don't fit together, with the error types core validation
+  "State machines whose parts don't fit together, with the error types core validation
   reports. The schema modules reject them too."
   {"duplicate state"
-   {:fsm   (update document :states conj {:name :draft, :transitions []})
-    :types #{::tk/duplicate-state}}
+   {:machine (update document :states conj {:name :draft, :transitions []})
+    :types   #{::tk/duplicate-state}}
 
    "unknown target state"
-   {:fsm   (assoc-in document [:states 1 :transitions 0 :to] :published)
-    :types #{::tk/unknown-target-state}}
+   {:machine (assoc-in document [:states 1 :transitions 0 :to] :published)
+    :types   #{::tk/unknown-target-state}}
 
    "unknown target state of an eventless transition"
-   {:fsm   (assoc-in document [:states 2 :always] [{:to :published}])
-    :types #{::tk/unknown-target-state}}
+   {:machine (assoc-in document [:states 2 :always] [{:to :published}])
+    :types   #{::tk/unknown-target-state}}
 
    "eventless transition to its own state without guards"
-   {:fsm   (assoc-in document [:states 2 :always] [{:to :approved}])
-    :types #{::tk/eventless-loop}}
+   {:machine (assoc-in document [:states 2 :always] [{:to :approved}])
+    :types   #{::tk/eventless-loop}}
 
    "final state with transitions"
-   {:fsm   (update-in document [:states 2] assoc :type :final, :transitions [{:on :reopen, :to :draft}])
-    :types #{::tk/invalid-final-state}}
+   {:machine (update-in document [:states 2] assoc :type :final, :transitions [{:on :reopen, :to :draft}])
+    :types   #{::tk/invalid-final-state}}
 
    ":done on a state without substates"
-   {:fsm   (assoc-in document [:states 2 :done] [{:to :draft}])
-    :types #{::tk/done-without-substates}}
+   {:machine (assoc-in document [:states 2 :done] [{:to :draft}])
+    :types   #{::tk/done-without-substates}}
 
-   "instance data in the FSM"
-   {:fsm   (assoc document :state :draft, :value {:title "Report"})
-    :types #{::tk/instance-in-fsm}}
+   "instance data in the machine"
+   {:machine (assoc document :state :draft, :value {:title "Report"})
+    :types   #{::tk/instance-in-machine}}
 
    "states not a vector"
-   {:fsm   (assoc document :states {:draft {}})
-    :types #{::tk/invalid-states}}
+   {:machine (assoc document :states {:draft {}})
+    :types   #{::tk/invalid-states}}
 
    "state without name"
-   {:fsm   (update document :states conj {:transitions []})
-    :types #{::tk/invalid-state}}
+   {:machine (update document :states conj {:transitions []})
+    :types   #{::tk/invalid-state}}
 
    "several errors"
-   {:fsm   (-> document
-               (update :states conj {:name :draft, :transitions []})
-               (assoc :state :draft))
-    :types #{::tk/duplicate-state ::tk/instance-in-fsm}}})
+   {:machine (-> document
+                 (update :states conj {:name :draft, :transitions []})
+                 (assoc :state :draft))
+    :types   #{::tk/duplicate-state ::tk/instance-in-machine}}})
 
 (def invalid-shape
-  "FSMs whose parts fit together, but whose data has the wrong shape. Only the
+  "State machines whose parts fit together, but whose data has the wrong shape. Only the
   schema modules reject these."
   {"transition without :on" (assoc-in document [:states 2 :transitions] [{:to :draft}])
    "transitions not a vector" (assoc-in document [:states 2 :transitions] {:on :x})

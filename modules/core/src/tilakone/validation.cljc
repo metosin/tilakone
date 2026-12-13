@@ -1,6 +1,6 @@
 (ns tilakone.validation
-  "Structural checks of an FSM, without dependencies. The shape of the data
-  (which keys, which types) is described by the optional schema modules
+  "Structural checks of a state machine, without dependencies. The shape of the
+  data (which keys, which types) is described by the optional schema modules
   (tilakone.schema, tilakone.malli); these checks are about how the parts fit
   together."
   #?@(:cljs
@@ -50,7 +50,7 @@
                (not (contains? state :name))
                (error :tilakone.core/invalid-state (str where " has no :name") data))))
          (all-states states))
-    ; No duplicate names, anywhere in the FSM:
+    ; No duplicate names, anywhere in the machine:
    (->> (all-states states)
         (map peek)
         (filter map?)
@@ -178,26 +178,26 @@
            :when error]
        error))))
 
-(defn- instance-errors [fsm]
-  ; Before 1.0, the FSM held the current :state and the :value. Catch that
+(defn- instance-errors [machine]
+  ; Before 1.0, the machine held the current :state and the :value. Catch that
   ; early, as the current state now is in the user's own data:
-  (when (or (contains? fsm :state) (contains? fsm :value))
-    [(error :tilakone.core/instance-in-fsm
-            "the FSM has :state or :value; the current state is in your own data now, passed to apply-signal (see the :state-path option)"
-            {:keys (vec (filter #(contains? fsm %) [:state :value]))})]))
+  (when (or (contains? machine :state) (contains? machine :value))
+    [(error :tilakone.core/instance-in-machine
+            "the state machine has :state or :value; the current state is in your own data now, passed to apply-signal (see the :state-path option)"
+            {:keys (vec (filter #(contains? machine %) [:state :value]))})]))
 
-(defn- unhandled-errors [fsm]
-  (when (and (contains? fsm :unhandled)
-             (not (#{:throw :ignore} (:unhandled fsm))))
+(defn- unhandled-errors [machine]
+  (when (and (contains? machine :unhandled)
+             (not (#{:throw :ignore} (:unhandled machine))))
     [(error :tilakone.core/invalid-unhandled
-            (fmt ":unhandled must be :throw or :ignore, not %s" (pr-str (:unhandled fsm)))
-            {:unhandled (:unhandled fsm)})]))
+            (fmt ":unhandled must be :throw or :ignore, not %s" (pr-str (:unhandled machine)))
+            {:unhandled (:unhandled machine)})]))
 
 (defn errors
-  "Returns a seq of errors in the FSM, or `nil` if there are none. Each error
-  is a map with `:type`, `:message` and data about where the error is."
-  [fsm]
-  (let [states (:states fsm)]
+  "Returns a seq of errors in the machine, or `nil` if there are none. Each
+  error is a map with `:type`, `:message` and data about where the error is."
+  [machine]
+  (let [states (:states machine)]
     (seq
      (if-not (sequential? states)
        [(error :tilakone.core/invalid-states
@@ -205,8 +205,8 @@
                {})]
        (concat (state-errors states)
                (transition-errors states)
-               (instance-errors fsm)
-               (unhandled-errors fsm))))))
+               (instance-errors machine)
+               (unhandled-errors machine))))))
 
 ;;
 ;; Pluggable validation, like reitit coercion: tilakone.malli/create and
@@ -216,23 +216,23 @@
 
 (defprotocol Validation
   (-validator [this]
-    "Returns a function of an FSM that returns `true` if it's valid. The fast path.")
+    "Returns a function of a machine that returns `true` if it's valid. The fast path.")
   (-explainer [this]
-    "Returns a function of an FSM that returns a seq of errors (maps with `:type`
+    "Returns a function of a machine that returns a seq of errors (maps with `:type`
     and `:message`), or `nil` if it's valid."))
 
 ; A plain function is an explainer, for one-off checks:
 (extend-protocol Validation
   #?(:clj clojure.lang.Fn :cljs function)
-  (-validator [f] (fn [fsm] (nil? (seq (f fsm)))))
+  (-validator [f] (fn [machine] (nil? (seq (f machine)))))
   (-explainer [f] f))
 
 (defprotocol Checks
-  (-checks [this fsm]
-    "Returns the checks of signals and values at runtime for the FSM, or `nil`:
+  (-checks [this machine]
+    "Returns the checks of signals and values at runtime for the machine, or `nil`:
     a map with an optional `:signal`, a function of a signal, and `:value`, a
     function of a value (with its new state), each returning a seq of errors
-    or `nil`. E.g. `tilakone.malli/create` builds them from the FSM's
+    or `nil`. E.g. `tilakone.malli/create` builds them from the machine's
     `:signal-schema` and `:value-schema`s."))
 
 ; Validations without runtime checks, e.g. a plain function:
@@ -242,50 +242,52 @@
 
 (def runtime-option-keys
   "The options the runtime functions of `tilakone.core` take: they don't change
-  what the FSM is compiled from."
+  what the machine is compiled from."
   [:guard? :action! :match? :unhandled])
 
 (def compile-only-keys
   "The options only `tilakone.core/compile` (and `explain` and `validate`)
-  take: they change how the FSM is checked, or how the state is read and
+  take: they change how the machine is checked, or how the state is read and
   written."
   [:validation :state-path :get-state :set-state])
 
 (def option-keys
-  "The options of `tilakone.core/compile` that are added to the FSM."
+  "The options of `tilakone.core/compile` that are added to the machine."
   (into runtime-option-keys [:state-path :get-state :set-state]))
 
 (defn with-options
-  "The FSM with the options added. An option with a `nil` value isn't given."
-  [fsm options]
-  (reduce (fn [fsm k]
-            (if-some [x (get options k)] (assoc fsm k x) fsm))
-          fsm
+  "The machine with the options added. An option with a `nil` value isn't
+  given."
+  [machine options]
+  (reduce (fn [machine k]
+            (if-some [x (get options k)] (assoc machine k x) machine))
+          machine
           option-keys))
 
 (defn explain
-  "The errors of the FSM: from the `:validation` option first, and if it finds
-  none, from `errors`. The functions in the options are added to the FSM first."
-  [fsm options]
-  (let [fsm (with-options fsm options)]
+  "The errors of the machine: from the `:validation` option first, and if it
+  finds none, from `errors`. The functions in the options are added to the
+  machine first."
+  [machine options]
+  (let [machine (with-options machine options)]
     (or (when-let [validation (:validation options)]
-          (seq ((-explainer validation) fsm)))
-        (errors fsm))))
+          (seq ((-explainer validation) machine)))
+        (errors machine))))
 
 (defn valid?
-  "`true` if the FSM is valid. Uses the fast validator of the `:validation`
+  "`true` if the machine is valid. Uses the fast validator of the `:validation`
   option."
-  [fsm options]
-  (let [fsm        (with-options fsm options)
+  [machine options]
+  (let [machine    (with-options machine options)
         validation (:validation options)]
     (and (or (nil? validation)
-             (boolean ((-validator validation) fsm)))
-         (nil? (errors fsm)))))
+             (boolean ((-validator validation) machine)))
+         (nil? (errors machine)))))
 
 (defn throw-invalid! [errors]
-  (throw (ex-info (str "invalid FSM: " (->> errors
-                                            (map :message)
-                                            (interpose ", ")
-                                            (apply str)))
-                  {:type   :tilakone.core/invalid-fsm
+  (throw (ex-info (str "invalid state machine: " (->> errors
+                                                      (map :message)
+                                                      (interpose ", ")
+                                                      (apply str)))
+                  {:type   :tilakone.core/invalid-machine
                    :errors (vec errors)})))

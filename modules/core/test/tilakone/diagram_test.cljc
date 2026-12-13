@@ -7,7 +7,7 @@
             [tilakone.mermaid :as mermaid]
             [tilakone.plantuml :as plantuml]))
 
-(def fsm
+(def machine
   {:states [{:name        :draft
              :desc        "Being \"written\""
              :transitions [{:on :submit, :to :review, :guards [:has-title?], :actions [:notify]}
@@ -31,21 +31,21 @@
           :transitions [{:from "s0", :to "s1", :label "submit [has-title?] / notify"}
                         {:from "s0", :to "s0", :label "edit / save"}
                         {:from "s1", :to "s0", :label "*"}]}
-         (d/model fsm)))
+         (d/model machine)))
 
   (testing "options"
     (is (= ["submit" "edit" "*"]
-           (map :label (:transitions (d/model fsm {:guards? false, :actions? false})))))
+           (map :label (:transitions (d/model machine {:guards? false, :actions? false})))))
     (is (= [[] ["enter / assign-reviewer"]]
-           (map :details (:states (d/model fsm {:desc? false})))))
+           (map :details (:states (d/model machine {:desc? false})))))
     (is (= [false true]
-           (map :current? (:states (d/model fsm {:value {:state :review}}))))
+           (map :current? (:states (d/model machine {:value {:state :review}}))))
         ":value marks the current state")
     (is (= [false true]
-           (map :current? (:states (d/model (assoc fsm :state-path :status) {:value {:status :review}}))))
-        "the FSM's :state-path is used")
+           (map :current? (:states (d/model (assoc machine :state-path :status) {:value {:status :review}}))))
+        "the machine's :state-path is used")
     (is (= "SUBMIT [HAS-TITLE?] / NOTIFY"
-           (:label (first (:transitions (d/model fsm {:label (comp str/upper-case d/label)}))))))))
+           (:label (first (:transitions (d/model machine {:label (comp str/upper-case d/label)}))))))))
 
 (deftest dot-test
   (is (= (lines "digraph {"
@@ -57,7 +57,7 @@
                 "  s0 -> s0 [label=\"edit / save\"]"
                 "  s1 -> s0 [label=\"*\"]"
                 "}")
-         (dot/transform fsm {:value {:state :review}}))))
+         (dot/transform machine {:value {:state :review}}))))
 
 (deftest plantuml-test
   (is (= (lines "@startuml"
@@ -69,7 +69,7 @@
                 "s0 --> s0 : edit / save"
                 "s1 --> s0 : *"
                 "@enduml")
-         (plantuml/transform fsm {:value {:state :review}}))))
+         (plantuml/transform machine {:value {:state :review}}))))
 
 (deftest mermaid-test
   (is (= (lines "stateDiagram-v2"
@@ -82,8 +82,8 @@
                 "  s1 --> s0 : *"
                 "  classDef current stroke:#f0a030,stroke-width:4px"
                 "  class s1 current")
-         (mermaid/transform fsm {:value {:state :review}})))
-  (is (not (str/includes? (mermaid/transform fsm) "classDef"))
+         (mermaid/transform machine {:value {:state :review}})))
+  (is (not (str/includes? (mermaid/transform machine) "classDef"))
       "no current state without :value"))
 
 (def nested

@@ -15,11 +15,11 @@
 ;; The chart, from the raw definition:
 ;;
 
-(defn chart [fsm]
+(defn chart [machine]
   (let [walk    (fn walk [states parent]
                   (mapcat (fn [s] (cons [s parent] (walk (:states s) (:name s)))) states))
-        entries (walk (:states fsm) nil)]
-    {:top    (mapv :name (:states fsm))
+        entries (walk (:states machine) nil)]
+    {:top    (mapv :name (:states machine))
      :state  (into {} (map (fn [[s _]] [(:name s) s])) entries)
      :parent (into {} (map (fn [[s p]] [(:name s) p])) entries)
      :order  (zipmap (map (comp :name first) entries) (range))}))

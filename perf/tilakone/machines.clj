@@ -1,5 +1,5 @@
-(ns tilakone.fsms
-  "FSMs for the benchmarks and the profiler."
+(ns tilakone.machines
+  "State machines for the benchmarks and the profiler."
   (:require [tilakone.core :as tk]
             [tilakone.malli :as tkm]))
 
@@ -62,20 +62,20 @@
                                             {:name :b2, :transitions [{:on :next, :to :b1}]}]}]}]}))
 
 (defn cases
-  "[name f] for each benchmark that the FSM features allow, f a function of no
-  arguments that runs it once."
+  "[name f] for each benchmark that the machine features allow, f a function of
+  no arguments that runs it once."
   []
   (let [guarded-value {:state :s0, :user "ann"}]
     (cond-> [["flat" #(tk/apply-signal flat {:state :s0} :next)]
              ["flat, uncompiled" #(tk/apply-signal flat-definition {:state :s0} :next)]
              ["flat, new runtime options in each call"
-              #(tk/apply-signal flat {:state :s0} :next {:guard? (fn [fsm value] (guard? fsm value))})]
+              #(tk/apply-signal flat {:state :s0} :next {:guard? (fn [machine value] (guard? machine value))})]
              ["guarded" #(tk/apply-signal guarded guarded-value :next)]
              ["200 states, Malli validation" #(tk/apply-signal large {:state :s0} :next)]
              ["200 states, Malli validation, compiled in each call"
               #(tk/apply-signal (tk/compile large-definition large-options) {:state :s0} :next)]
              ["200 states, Malli validation, new runtime options in each call"
-              #(tk/apply-signal large {:state :s0} :next {:guard? (fn [fsm value] (guard? fsm value))})]]
+              #(tk/apply-signal large {:state :s0} :next {:guard? (fn [machine value] (guard? machine value))})]]
       (resolve 'tilakone.core/allowed-signals)
       (conj ["allowed-signals, guarded"
              #((resolve 'tilakone.core/allowed-signals) guarded guarded-value [:next :back :other])])

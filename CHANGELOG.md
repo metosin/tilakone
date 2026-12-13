@@ -7,27 +7,27 @@ migrate definitions and entities stored in a database.
 
 ## Changes
 
-- **Breaking:** The FSM is only the definition, and the current state is in your own data. `apply-signal`,
-  `apply-guards` and `transfers-to` take the FSM, the value and the signal: `(tk/apply-signal fsm document :submit)`
+- **Breaking:** The state machine is only the definition, and the current state is in your own data. `apply-signal`,
+  `apply-guards` and `transfers-to` take the machine, the value and the signal: `(tk/apply-signal machine document :submit)`
   returns the document as updated by the actions, with the new state. The state is under `:state` by default; use the
-  `:state-path` option for another key or a path, or `:get-state` / `:set-state` functions, `(fn [fsm value] state)`
-  and `(fn [fsm value state] value)`. `tk/current-state` reads it. A value whose current state isn't defined throws `:tilakone.core/unknown-state`. An FSM that still has `:state`
-  or `:value` is reported by `tk/explain` as `:tilakone.core/instance-in-fsm`.
+  `:state-path` option for another key or a path, or `:get-state` / `:set-state` functions, `(fn [machine value] state)`
+  and `(fn [machine value state] value)`. `tk/current-state` reads it. A value whose current state isn't defined throws `:tilakone.core/unknown-state`. A machine that still has `:state`
+  or `:value` is reported by `tk/explain` as `:tilakone.core/instance-in-machine`.
   ([#31](https://github.com/metosin/tilakone/issues/31))
 - **Breaking:** Plain keys instead of `:tilakone.core/*` keys, as in other Metosin libraries: `:states`,
   `:name`, `:desc`, `:transitions`, `:on`, `:to`, `:guards`, `:actions`, `:enter`, `:leave`, `:stay`, `:match?`,
   `:guard?`, `:action!`. The any-signal marker `_` is still `:tilakone.core/_`.
   ([#14](https://github.com/metosin/tilakone/issues/14))
-- **Breaking:** `guard?` and `action!` are called as `(fn [fsm value] ...)`: the FSM has the `:signal`, the name of
+- **Breaking:** `guard?` and `action!` are called as `(fn [machine value] ...)`: the machine has the `:signal`, the name of
   the current `:state`, the `:transition` being taken and its target state as `:to-state`, and the `:guard` or
-  `:action`, and the second argument is the value. Actions return the new value instead of the FSM.
+  `:action`, and the second argument is the value. Actions return the new value instead of the machine.
   ([#33](https://github.com/metosin/tilakone/issues/33))
 - **Breaking:** An exception thrown by a guard propagates to the caller. Before, a guard that threw an `ex-info` (in
   ClojureScript, any error) rejected the transition, so a failing guard, e.g. a database that is down, looked like a
   transition that isn't allowed, and the JVM and ClojureScript behaved differently. A guard that rejects returns
   falsey.
-- **Breaking:** The FSM data is no longer under the `:tilakone.core/process` key; it is at the top level. The "top
-  level" was sometimes named `ctx`; it is now consistently named `fsm` everywhere.
+- **Breaking:** The machine data is no longer under the `:tilakone.core/process` key; it is at the top level. The "top
+  level" was sometimes named `ctx`; it is now consistently named `machine` everywhere.
 - **Breaking:** `match?` takes two arguments, the signal and the `:on` of the transition, and returns truthy if the
   signal matches the second argument.
 - **Breaking:** `apply-guards` returns a result for every guard, not only for the guards that rejected the transition.
@@ -41,24 +41,24 @@ migrate definitions and entities stored in a database.
   candidate transition with `:allow?`, `:transition` and `:rejected-by-guards` (the result of the first guard that
   rejected it). Guards still stop at the first rejecting one; use `apply-guards` to get the results of all guards.
   Adapted from the [cloudpermit fork](https://github.com/cloudpermit/tilakone).
-- `tk/compile` compiles an FSM for repeated use (an index of the states by name), like `m/validator` in malli. All
-  functions still accept uncompiled FSMs and compile them on each call, so compiling is only an optimization. The
-  compiled FSM is the same map. ([#24](https://github.com/metosin/tilakone/issues/24))
+- `tk/compile` compiles a machine for repeated use (an index of the states by name), like `m/validator` in malli. All
+  functions still accept uncompiled machines and compile them on each call, so compiling is only an optimization. The
+  compiled machine is the same map. ([#24](https://github.com/metosin/tilakone/issues/24))
 - `apply-signal`, `transition`, `apply-guards`, `transfers-to`, `explain-signal` and `allowed-signals` take only the runtime
-  options: `:guard?`, `:action!`, `:match?` and `:unhandled`. They don't change what the FSM is compiled from, so a compiled FSM
+  options: `:guard?`, `:action!`, `:match?` and `:unhandled`. They don't change what the machine is compiled from, so a compiled machine
   is never checked or compiled again for them, also when they're built for each call. `:validation`, `:state-path`,
-  `:get-state` and `:set-state` go to `tk/compile`, or the state options in the FSM; the runtime functions throw
+  `:get-state` and `:set-state` go to `tk/compile`, or the state options in the machine; the runtime functions throw
   `:tilakone.core/compile-only-option` for them. (A per-call `:validation`, e.g. from `registry/options`, checked and
-  compiled the whole FSM on every call, about 60 times as slow for a 200-state FSM in the benchmarks.)
+  compiled the whole machine on every call, about 60 times as slow for a 200-state machine in the benchmarks.)
   `registry/runtime-options` gives a registry's `:guard?` and `:action!` for the runtime functions; `registry/options`
   is for `tk/compile`. `transitions`, `active-states` and `in-state?` take no options. An option with a `nil` value
   isn't given, so `{:state-path nil}` keeps the default. ([#54](https://github.com/metosin/tilakone/issues/54))
-- `tk/explain` checks that the parts of an FSM fit together and returns the errors (`tk/validate` returns a boolean):
+- `tk/explain` checks that the parts of a machine fit together and returns the errors (`tk/validate` returns a boolean):
   duplicate states, transitions to undefined states. It checks only the data, so
   definitions without the functions (e.g. from a database) can be checked. `tk/compile`, and so every function given
-  an uncompiled FSM, throws `:tilakone.core/invalid-fsm` with the `:errors` if the FSM is invalid.
+  an uncompiled machine, throws `:tilakone.core/invalid-machine` with the `:errors` if the machine is invalid.
   ([#18](https://github.com/metosin/tilakone/issues/18))
-- `tk/compile` takes options: `:guard?`, `:action!`, `:match?` and the state location options are added to the FSM
+- `tk/compile` takes options: `:guard?`, `:action!`, `:match?` and the state location options are added to the machine
   (handy for definitions stored as data), and `:validation` checks the shape and your own data first, like reitit coercion: e.g.
   `(tilakone.malli/create)`, any `tilakone.validation/Validation` (a fast validator and an explainer), or a plain
   function returning errors. `tk/explain`, `tk/validate`, `apply-signal`, `apply-guards` and `transfers-to` take the
@@ -66,10 +66,10 @@ migrate definitions and entities stored in a database.
 - Running a guard without `:guard?` or an action without `:action!` throws `:tilakone.core/missing-guard-fn` /
   `:tilakone.core/missing-action-fn` with the state, signal and guard or action. Before, it failed with a
   NullPointerException, or in ClojureScript the guard silently rejected the transition.
-- New module `metosin/tilakone.malli`: Malli schemas for FSMs. Both schema modules have `create`, returning a
-  validation for the `:validation` option, and `fsm-schema`.
-- An FSM can describe its own data with schemas: `:guard-schema` and `:action-schema` are checked with the FSM,
-  `:signal-schema` and `:value-schema` (also per state, merged on top of the FSM's) at runtime by an FSM compiled with
+- New module `metosin/tilakone.malli`: Malli schemas for state machines. Both schema modules have `create`, returning a
+  validation for the `:validation` option, and `machine-schema`.
+- A machine can describe its own data with schemas: `:guard-schema` and `:action-schema` are checked with the machine,
+  `:signal-schema` and `:value-schema` (also per state, merged on top of the machine's) at runtime by a machine compiled with
   the `:validation`: `:tilakone.core/invalid-signal`, `:tilakone.core/invalid-value`. Malli's are data, so they're
   stored with the definition. `tilakone.malli/value-schema` returns the value schema, a `:multi` on the value's state.
   ([#34](https://github.com/metosin/tilakone/issues/34), [#35](https://github.com/metosin/tilakone/issues/35))
@@ -134,19 +134,19 @@ migrate definitions and entities stored in a database.
   ([#8](https://github.com/metosin/tilakone/issues/8))
 - New namespace `tilakone.registry`: guards and actions by name. A registry maps each name to an entry with a `:fn`,
   and optional `:desc` and `:schema`. Guards and actions can be keywords, vectors with parameters or maps; the
-  registry only needs their name, from `default-dispatch` or your own `:dispatch`. `registry/compile` compiles the FSM
-  with `:guard?` and `:action!` that call the entries, and checks that the FSM uses only names in the registry
+  registry only needs their name, from `default-dispatch` or your own `:dispatch`. `registry/compile` compiles the machine
+  with `:guard?` and `:action!` that call the entries, and checks that the machine uses only names in the registry
   (`:tilakone.registry/unknown-guard`, `:tilakone.registry/unknown-action`, `:tilakone.registry/missing-fn`), also in
   substates; `registry/validation` does the same check as a `:validation`. `tilakone.malli/registry-schemas` builds
   the `:guard-schema` and `:action-schema` from the entries' schemas.
   ([#34](https://github.com/metosin/tilakone/issues/34))
 - Fixed: `transfers-to` returned `nil` for an allowed transition without `:to` (staying in the state).
 - New example `examples/example/order_fulfillment.clj`: per-customer variants, signals from other systems.
-- **Breaking:** The Schema module only describes the shape: `validate-fsm` and `validate-states` are removed, use
-  `(tk/explain fsm {:validation (tilakone.schema/create)})` or the same options with `tk/compile`. `:transitions` is
+- **Breaking:** The Schema module only describes the shape: `validate-machine` and `validate-states` are removed, use
+  `(tk/explain machine {:validation (tilakone.schema/create)})` or the same options with `tk/compile`. `:transitions` is
   optional in the schema, and `:match?`, `:guard?` and `:action!` must be functions (a
   keyword no longer passes).
-- Diagrams: `tilakone.dot/transform`, `tilakone.plantuml/transform` and `tilakone.mermaid/transform` return an FSM as
+- Diagrams: `tilakone.dot/transform`, `tilakone.plantuml/transform` and `tilakone.mermaid/transform` return a machine as
   a Graphviz DOT, PlantUML or Mermaid state diagram, like `malli.dot` and `malli.plantuml`. The old, never released
   `graph` module (dorothy, Swing) is removed. ([#21](https://github.com/metosin/tilakone/issues/21))
 - Fixed: error messages in ClojureScript use `goog.string/format` ([#1](https://github.com/metosin/tilakone/pull/1)).
@@ -160,7 +160,7 @@ migrate definitions and entities stored in a database.
   returns the value unchanged and `tk/transition` returns `nil`. E.g. in a UI, where double clicks and late responses
   are expected. The default is `:throw`.
 - New example `examples/example/re_frame_contacts.cljc`: a contact list in a re-frame app, with a form per contact
-  in app-db, all run by one FSM. Its test runs it on the JVM.
+  in app-db, all run by one machine. Its test runs it on the JVM.
 - Maintenance: CI on GitHub Actions (tests on Java 11–25, ClojureScript compile check, clj-kondo), tests use
   matcher-combinators, LICENSE file added.
 

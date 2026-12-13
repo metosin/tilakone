@@ -150,8 +150,8 @@
               {:match?     match?
                :guard?     guard?
                :action!    action!
-               :get-state  (fn [fsm claim] (tk/leaves->state fsm (:states claim)))
-               :set-state  (fn [fsm claim state] (assoc claim :states (tk/state->leaves fsm state)))
+               :get-state  (fn [machine claim] (tk/leaves->state machine (:states claim)))
+               :set-state  (fn [machine claim state] (assoc claim :states (tk/state->leaves machine state)))
                :validation (tkm/create)}))
 
 ;;

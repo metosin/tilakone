@@ -43,7 +43,7 @@
   "The innermost state of each contact."
   []
   (into {} (for [id (sub [::contacts/contact-ids])]
-             [id (first (tk/state->leaves contacts/contacts-fsm (sub [::contacts/state id])))])))
+             [id (first (tk/state->leaves contacts/contacts-machine (sub [::contacts/state id])))])))
 
 (defn- last-save [id]
   (last (filter #(= id (:id %)) @saves)))
