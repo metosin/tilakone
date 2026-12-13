@@ -3,7 +3,8 @@
   `tilakone.mermaid`): the states and transitions of an FSM, with labels, in a
   form that's easy to print."
   (:require [clojure.string :as str]
-            [tilakone.core :as tk]))
+            [tilakone.core :as tk]
+            [tilakone.util :as u]))
 
 (defn label
   "A readable label for a state name, signal, guard or action: keywords without
@@ -49,13 +50,16 @@
   "Returns `{:states [...], :transitions [...]}` for the FSM:
 
   - each state: `{:id \"s0\", :name <the state name>, :label \"draft\",
-    :details [\"...\"], :current? true/false}`
+    :details [\"...\"], :current? true/false}`, and for a substate the
+    `:parent` id, and for a state with substates the `:initial` substate's id.
+    Substates come after their parent, depth first.
   - each transition: `{:from \"s0\", :to \"s1\", :label \"submit [guard] / action\"}`
 
   Ids are generated, as state names can be any values. Options:
 
   - `:value`: the current value, to mark its state as current. Read with
-    `tilakone.core/current-state`, so the FSM's `:state-path` etc. apply.
+    `tilakone.core/current-state`, so the FSM's `:state-path` etc. apply. With
+    substates, the innermost current state is marked.
   - `:guards?`, `:actions?`: show guards and actions, default `true`.
   - `:desc?`: show the states' `:desc`, default `true`.
   - `:label`: a function that returns the text for a state name, signal, guard
@@ -64,19 +68,35 @@
   ([fsm] (model fsm nil))
   ([fsm options]
    (let [options (merge {:guards? true, :actions? true, :desc? true, :label label} options)
-         states  (:states fsm)
-         ids     (into {} (map-indexed (fn [i state] [(:name state) (str "s" i)]) states))
+         ; [parent-name state], depth first:
+         states  ((fn walk [parent states]
+                    (mapcat (fn [state]
+                              (cons [parent state] (walk (:name state) (:states state))))
+                            states))
+                  nil (:states fsm))
+         ids     (into {} (map-indexed (fn [i [_ state]] [(:name state) (str "s" i)]) states))
          current (when (contains? options :value)
-                   (tk/current-state fsm (:value options)))]
-     {:states      (vec (for [state states]
-                          {:id       (ids (:name state))
-                           :name     (:name state)
-                           :label    ((:label options) (:name state))
-                           :details  (vec (state-details state options))
-                           :current? (and (contains? options :value) (= current (:name state)))}))
-      :transitions (vec (for [state      states
+                   ; Indexes the states, without checking the FSM, so an invalid FSM can be drawn too:
+                   (peek (tk/active-states (u/compile-fsm fsm) (:value options))))]
+     {:states      (vec (for [[parent state] states]
+                          (cond-> {:id       (ids (:name state))
+                                   :name     (:name state)
+                                   :label    ((:label options) (:name state))
+                                   :details  (vec (state-details state options))
+                                   :current? (and (contains? options :value) (= current (:name state)))}
+                            (some? parent) (assoc :parent (ids parent))
+                            (u/compound? state) (assoc :initial (ids (if (contains? state :initial)
+                                                                       (:initial state)
+                                                                       (-> state :states first :name)))))))
+      :transitions (vec (for [[_ state]  states
                               transition (:transitions state)
                               :let [to (get transition :to (:name state))]]
                           {:from  (ids (:name state))
                            :to    (or (ids to) (str "unknown:" ((:label options) to)))
                            :label (transition-label transition options)}))})))
+
+(defn children
+  "The states of the model whose parent is the state with the id, or the
+  top-level states for `nil`."
+  [model parent-id]
+  (filter #(= parent-id (:parent %)) (:states model)))

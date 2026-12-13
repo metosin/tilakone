@@ -85,3 +85,70 @@
          (mermaid/transform fsm {:value {:state :review}})))
   (is (not (str/includes? (mermaid/transform fsm) "classDef"))
       "no current state without :value"))
+
+(def nested
+  {:states [{:name        :draft
+             :transitions [{:on :submit, :to :approval}]}
+            {:name        :approval
+             :enter       {:actions [:notify]}
+             :initial     :pending
+             :transitions [{:on :cancel, :to :draft}]
+             :states      [{:name :approved}
+                           {:name        :pending
+                            :transitions [{:on :approve, :to :approved}]}]}]})
+
+(deftest nested-model-test
+  (is (= [{:id "s0", :name :draft, :label "draft", :details [], :current? false}
+          {:id "s1", :name :approval, :label "approval", :details ["enter / notify"], :current? false, :initial "s3"}
+          {:id "s2", :name :approved, :label "approved", :details [], :current? true, :parent "s1"}
+          {:id "s3", :name :pending, :label "pending", :details [], :current? false, :parent "s1"}]
+         (:states (d/model nested {:value {:state {:approval :approved}}})))))
+
+(deftest nested-dot-test
+  (is (= (lines "digraph {"
+                "  compound=true"
+                "  node [shape=\"box\", style=\"rounded,filled\", fillcolor=\"#ffffff\", fontname=\"sans-serif\"]"
+                "  edge [fontname=\"sans-serif\", fontsize=\"10\"]"
+                "  s0 [label=\"draft\"]"
+                "  subgraph cluster_s1 {"
+                "    graph [label=\"approval\\nenter / notify\", style=\"rounded\", fontname=\"sans-serif\"]"
+                "    s2 [label=\"approved\"]"
+                "    s3 [label=\"pending\"]"
+                "  }"
+                "  s0 -> s3 [label=\"submit\", lhead=\"cluster_s1\"]"
+                "  s3 -> s0 [label=\"cancel\", ltail=\"cluster_s1\"]"
+                "  s3 -> s2 [label=\"approve\"]"
+                "}")
+         (dot/transform nested))))
+
+(deftest nested-plantuml-test
+  (is (= (lines "@startuml"
+                "state \"draft\" as s0"
+                "state \"approval\" as s1 {"
+                "  [*] --> s3"
+                "  state \"approved\" as s2"
+                "  state \"pending\" as s3"
+                "}"
+                "s1 : enter / notify"
+                "s0 --> s1 : submit"
+                "s1 --> s0 : cancel"
+                "s3 --> s2 : approve"
+                "@enduml")
+         (plantuml/transform nested))))
+
+(deftest nested-mermaid-test
+  (is (= (lines "stateDiagram-v2"
+                "  state \"draft\" as s0"
+                "  state \"approval\" as s1"
+                "  state s1 {"
+                "    [*] --> s3"
+                "    state \"approved\" as s2"
+                "    state \"pending\" as s3"
+                "  }"
+                "  note right of s1"
+                "    enter / notify"
+                "  end note"
+                "  s0 --> s1 : submit"
+                "  s1 --> s0 : cancel"
+                "  s3 --> s2 : approve")
+         (mermaid/transform nested))))

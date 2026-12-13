@@ -17,13 +17,27 @@
   state."
   ([fsm] (transform fsm nil))
   ([fsm options]
-   (let [{:keys [states transitions]} (d/model fsm options)]
+   (let [{:keys [states transitions] :as model} (d/model fsm options)]
      (with-out-str
        (println "stateDiagram-v2")
-       (doseq [{:keys [id label details]} states]
-         (println (str "  state \"" (text label) "\" as " id))
-         (doseq [detail details]
-           (println (str "  " id " : " (text detail)))))
+       ((fn print-states [indent parent-id]
+          (doseq [{:keys [id label details initial]} (d/children model parent-id)]
+            (println (str indent "state \"" (text label) "\" as " id))
+            (if initial
+              ; A state with substates is a composite state, which can't have
+              ; a description, so its details are in a note:
+              (do (println (str indent "state " id " {"))
+                  (println (str indent "  [*] --> " initial))
+                  (print-states (str indent "  ") id)
+                  (println (str indent "}"))
+                  (when (seq details)
+                    (println (str indent "note right of " id))
+                    (doseq [detail details]
+                      (println (str indent "  " (text detail))))
+                    (println (str indent "end note"))))
+              (doseq [detail details]
+                (println (str indent id " : " (text detail)))))))
+        "  " nil)
        (doseq [{:keys [from to label]} transitions]
          (println (str "  " from " --> " to " : " (text label))))
        (when-let [current (seq (filter :current? states))]

@@ -17,13 +17,22 @@
   state."
   ([fsm] (transform fsm nil))
   ([fsm options]
-   (let [{:keys [states transitions]} (d/model fsm options)]
+   (let [{:keys [transitions] :as model} (d/model fsm options)]
      (with-out-str
        (println "@startuml")
-       (doseq [{:keys [id label details current?]} states]
-         (println (str "state \"" (text label) "\" as " id (when current? " #FFD966")))
-         (doseq [detail details]
-           (println (str id " : " (text detail)))))
+       ((fn print-states [indent parent-id]
+          (doseq [{:keys [id label details current? initial]} (d/children model parent-id)]
+            (println (str indent "state \"" (text label) "\" as " id (when current? " #FFD966")
+                          ; A state with substates is a composite state:
+                          (when initial " {")))
+            (when initial
+              (println (str indent "  [*] --> " initial))
+              (print-states (str indent "  ") id)
+              (println (str indent "}")))
+            ; After a composite state's block, not in it:
+            (doseq [detail details]
+              (println (str indent id " : " (text detail))))))
+        "" nil)
        (doseq [{:keys [from to label]} transitions]
          (println (str from " --> " to " : " (text label))))
        (println "@enduml")))))

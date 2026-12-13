@@ -220,3 +220,45 @@
                           :errors [{:type ::registry/unknown-guard, :at [:transitions 0 :guards 0]}]}
                          (registry/compile (assoc-in fsm [:states 1 :transitions 0 :guards 0] [:has-roel :reviewer])
                                            registry {:validation (tkm/create schemas)}))))))
+
+(def nested
+  {:value-schema [:map [:items [:vector :string]]]
+   :states       [{:name        :draft
+                   :transitions [{:on :submit, :to :approval}]}
+                  {:name         :approval
+                   :value-schema [:map [:submitted-by :string]]
+                   :states       [{:name        :pending
+                                   :transitions [{:on :approve, :to :approved}]}
+                                  {:name         :approved
+                                   :value-schema [:map [:approved-by :string]]}]}]})
+
+(deftest substates-test
+  (testing "the FSM schema checks substates"
+    (is (nil? (tk/explain nested {:validation (tkm/create)})))
+    (is (match? [{:type :tilakone.core/schema-error}]
+                (tk/explain (assoc-in nested [:states 1 :states 0 :transitions 0 :guards] [:not-allowed])
+                            {:validation (tkm/create {:guard-schema [:enum :allowed]})})))
+    (is (match? [{:type :tilakone.core/schema-error}]
+                (tk/explain (assoc-in nested [:states 1 :states 0 :desc] 42)
+                            {:validation (tkm/create)}))))
+
+  (testing "the value schemas of substates are checked"
+    (is (match? [{:type :tilakone.core/invalid-schema, :at [:states :approved :value-schema]}]
+                (tk/explain (assoc-in nested [:states 1 :states 1 :value-schema] [:map [:x :no-such-schema]])
+                            {:validation (tkm/create)}))))
+
+  (testing "a value matches the schemas of the states it's in, merged from the top"
+    (let [schema (tkm/value-schema nested)]
+      (is (m/validate schema {:state {:approval :pending}, :items [], :submitted-by "ann"}))
+      (is (not (m/validate schema {:state {:approval :pending}, :items []})))
+      (is (not (m/validate schema {:state {:approval :approved}, :items [], :submitted-by "ann"})))
+      (is (m/validate schema {:state {:approval :approved}, :items [], :submitted-by "ann", :approved-by "bob"}))
+      (is (m/validate schema {:state :draft, :items []}))
+      (is (not (m/validate schema {:state :approval, :items [], :submitted-by "ann"}))
+          "a state with substates isn't a current state on its own")))
+
+  (testing "at runtime"
+    (let [fsm (tk/compile nested {:validation (tkm/create)})]
+      (is (thrown-match? ExceptionInfo
+                         {:type :tilakone.core/invalid-value, :state {:approval :pending}}
+                         (tk/apply-signal fsm {:state :draft, :items []} :submit))))))
