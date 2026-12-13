@@ -243,13 +243,17 @@
 (defn- transition-domain
   "The state whose active substates a transition from `source` to `target`
   leaves, and below which it enters states; `nil` for the top. The domain
-  itself isn't left. As in XState v5 (without `reenter`):
+  itself isn't left. As in XState v6 (without `reenter`); XState v5 doesn't
+  narrow to a region, so there a transition within a region resets the other
+  regions:
 
   - A target in the source, or the source itself: the source, narrowed to the
     parallel region of the target.
   - Otherwise, the nearest ancestor of the target that contains the source,
     narrowed the same way. So a transition to an ancestor of the source
-    leaves and enters the ancestor.
+    leaves and enters the ancestor, but a transition to a region it's in only
+    starts the region's substates over, as a transition to the source itself
+    does.
   - But a transition between the regions of a parallel state leaves the whole
     parallel state: the domain is the nearest state around it that isn't
     parallel."
@@ -291,7 +295,8 @@
   it entered, see `transition-domain`. So a transition to a substate of the
   source doesn't leave the source, a transition to the source itself resets
   its substates, and a transition to an ancestor of the source leaves and
-  enters the ancestor."
+  enters the ancestor, unless the ancestor is a region of a parallel state:
+  then it only resets the region's substates."
   [fsm source transition]
   (let [current (:state fsm)
         active  (active-states fsm)
