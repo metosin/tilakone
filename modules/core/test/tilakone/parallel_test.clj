@@ -279,7 +279,29 @@
                :action! (fn [{:keys [action]} value] (update value :log (fnil conj []) action))}]
     (testing "a parallel state's transition without :to runs the :stay actions of all its active substates"
       (is (= [:note [:stay :b1] [:stay :rb] [:stay :a1] [:stay :ra] [:stay :p]]
-             (:log (tk/apply-signal fsm {:state {:p {:ra :a1, :rb :b1}}} :note)))))))
+             (:log (tk/apply-signal fsm {:state {:p {:ra :a1, :rb :b1}}} :note))))))
+
+  (testing "no :stay actions for the states that another region's transition leaves"
+    ; Found by tilakone.generative-test: :reset in :clock stays, but :reset in
+    ; :work leaves and enters the whole :job, :clock included.
+    (let [state (fn [state-name & {:as more}]
+                  (merge {:name  state-name
+                          :enter {:actions [[:enter state-name]]}
+                          :leave {:actions [[:leave state-name]]}
+                          :stay  {:actions [[:stay state-name]]}}
+                         more))
+          fsm   {:states  [(state :job
+                                  :type :parallel
+                                  :states [(state :work
+                                                  :states [(state :working :transitions [{:on :reset, :to :job}])])
+                                           (state :clock
+                                                  :transitions [{:on :reset, :actions [:tick]}]
+                                                  :states [(state :ticking)])])]
+                 :action! (fn [{:keys [action]} value] (update value :log (fnil conj []) action))}]
+      (is (= [[:leave :ticking] [:leave :clock] [:leave :working] [:leave :work] [:leave :job]
+              :tick
+              [:enter :job] [:enter :work] [:enter :working] [:enter :clock] [:enter :ticking]]
+             (:log (tk/apply-signal fsm {:state {:job {:work :working, :clock :ticking}}} :reset)))))))
 
 (deftest error-data-test
   (testing "errors name every innermost state"

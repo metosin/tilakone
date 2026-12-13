@@ -1,8 +1,12 @@
 (ns tilakone.generative-test
   "Property-based tests: random statecharts, with substates and parallel
   states, driven by random signals. Checks that the FSM stays in a valid state,
-  that the :enter and :leave actions match how the active states change, and
-  that the queries agree with what applying the signal does."
+  that the :enter, :leave and :stay actions match how the active states change,
+  in order, and that the queries agree with what applying the signal does.
+
+  These are invariants, not a model of the semantics: a transition to the
+  wrong state that is still valid and consistent (e.g. entering the wrong
+  substate) passes. The example tests specify which state is right."
   (:require [clojure.set :as set]
             [clojure.test.check.clojure-test :refer [defspec]]
             [clojure.test.check.generators :as gen]
@@ -75,7 +79,8 @@
                           (gen/return nil))]
     (cond-> {:transitions transitions
              :enter       {:actions [[:enter (:name state)]]}
-             :leave       {:actions [[:leave (:name state)]]}}
+             :leave       {:actions [[:leave (:name state)]]}
+             :stay        {:actions [[:stay (:name state)]]}}
       initial (assoc :initial initial))))
 
 (defn- decorate [states extras]
@@ -121,8 +126,9 @@
      :log   []}))
 
 (defn- structure-errors
-  "Checks the set of active states against the definition, independently of
-  tilakone's own parsing: one top-level state is active, the parent of each
+  "Checks the set of active states against the definition, without tilakone's
+  own parsing of the state (it does use the compiled index to look up states
+  and parents): one top-level state is active, the parent of each
   active state is active, a parallel state has all its regions active, and
   another state with substates exactly one of them."
   [fsm active]
@@ -145,19 +151,32 @@
 
 (defn- replay
   "Applies the `[:enter s]` and `[:leave s]` actions of the log to the active
-  states: each state left must be active, and each state entered not. Returns
-  the active states after, or throws."
-  [active log]
-  (reduce (fn [active [kind state-name :as entry]]
-            (case kind
-              :leave (if (contains? active state-name)
-                       (disj active state-name)
-                       (throw (ex-info "left a state that wasn't active" {:entry entry, :active active})))
-              :enter (if (contains? active state-name)
-                       (throw (ex-info "entered a state that was active" {:entry entry, :active active}))
-                       (conj active state-name))))
-          active
-          log))
+  states, and returns the active states after, or throws. A state left must be
+  active, and its substates left before it. A state entered must not be
+  active, and its parent must be entered before it. `[:stay s]` must be for a
+  state that's active, and that no transition of the signal leaves."
+  [fsm active log]
+  (let [left (set (keep (fn [[kind state-name]] (when (= :leave kind) state-name)) log))]
+    (reduce (fn [active [kind state-name :as entry]]
+              (let [parent   (u/parent fsm state-name)
+                    problem  (case kind
+                               :leave (cond
+                                        (not (contains? active state-name)) "left a state that wasn't active"
+                                        (some #(= state-name (u/parent fsm %)) active) "left a state before its substates")
+                               :enter (cond
+                                        (contains? active state-name) "entered a state that was active"
+                                        (and parent (not (contains? active parent))) "entered a state before its parent")
+                               :stay (cond
+                                       (not (contains? active state-name)) "stay action of a state that isn't active"
+                                       (contains? left state-name) "stay action of a state that is left"))]
+                (when problem
+                  (throw (ex-info problem {:entry entry, :active active, :log log})))
+                (case kind
+                  :leave (disj active state-name)
+                  :enter (conj active state-name)
+                  :stay active)))
+            active
+            log)))
 
 (defn- fail! [message data]
   (throw (ex-info message data)))
@@ -204,14 +223,14 @@
                  {:state (tk/current-state fsm value), :signal signal, :transfers-to expected, :to to}))
         (when-not allowed?
           (fail! "allowed-signals rejected an allowed signal" {:signal signal}))
-        (let [log      (filter #(#{:enter :leave} (first %)) (:log value'))
-              replayed (replay before log)
+        (let [log      (filter #(#{:enter :leave :stay} (first %)) (:log value'))
+              replayed (replay fsm before log)
               after    (set (tk/active-states fsm value'))]
           (when-not (= replayed after)
             (fail! ":enter and :leave actions don't match the change in active states"
                    {:before before, :after after, :replayed replayed, :log (:log value')}))
-          (when-not (apply <= 0 (map #(if (= :leave (first %)) 0 1) log))
-            (fail! "a :leave action ran after an :enter action" {:log (:log value')})))
+          (when-not (apply <= 0 (map {:leave 0, :stay 1, :enter 2} (map first log)))
+            (fail! "actions ran out of order: all :leave, then :stay, then :enter" {:log (:log value')})))
         (assoc value' :log [])))))
 
 ;;
