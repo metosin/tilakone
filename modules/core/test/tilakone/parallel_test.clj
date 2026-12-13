@@ -262,3 +262,32 @@
                        {:type   ::tk/rejected-by-guard
                         :states [:unpaid :packing]}
                        (apply-signals started :ship)))))
+
+(deftest domain-test
+  (let [fsm   {:states  [(state :p
+                                :type :parallel
+                                :transitions [{:on :to-a2, :to :a2}
+                                              {:on :reset, :to :p}]
+                                :states [(state :ra
+                                                :states [(state :a1 :transitions [{:on :to-ra, :to :ra}])
+                                                         (state :a2)])
+                                         (state :rb
+                                                :states [(state :b1 :transitions [{:on :next, :to :b2}])
+                                                         (state :b2)])])]
+               :action! (fn [{:keys [action]} value] (update value :log (fnil conj []) action))}
+        apply (fn [value signal] (tk/apply-signal fsm value signal))]
+    (testing "a parallel state's transition into one region leaves the other regions, and the parallel state, alone"
+      (is (= {:state {:p {:ra :a2, :rb :b2}}
+              :log   [[:leave :a1] [:enter :a2]]}
+             (apply {:state {:p {:ra :a1, :rb :b2}}} :to-a2))))
+
+    (testing "a parallel state's transition to itself resets its regions, without leaving it"
+      (is (= {:state {:p {:ra :a1, :rb :b1}}
+              :log   [[:leave :b2] [:leave :rb] [:leave :a2] [:leave :ra]
+                      [:enter :ra] [:enter :a1] [:enter :rb] [:enter :b1]]}
+             (apply {:state {:p {:ra :a2, :rb :b2}}} :reset))))
+
+    (testing "a transition to its own region resets the region, without leaving it or the other regions"
+      (is (= {:state {:p {:ra :a1, :rb :b2}}
+              :log   [[:leave :a1] [:enter :a1]]}
+             (apply {:state {:p {:ra :a1, :rb :b2}}} :to-ra))))))

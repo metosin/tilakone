@@ -85,12 +85,12 @@
            (apply-signals {:state {:awaiting-approval :approved}} :comment)))))
 
 (deftest transition-to-a-parent-test
-  (testing "a transition of a substate to its parent enters the parent's first substate again, without leaving the parent"
+  (testing "a transition of a substate to its parent leaves and enters the parent, and its first substate"
     (is (= {:state {:awaiting-approval :pending}
-            :log   [[:leave :approved] [:enter :pending]]}
+            :log   [[:leave :approved] [:leave :awaiting-approval] [:enter :awaiting-approval] [:enter :pending]]}
            (apply-signals {:state {:awaiting-approval :approved}} :reconsider))))
 
-  (testing "a parent's transition to itself does the same"
+  (testing "a parent's transition to itself enters its first substate again, without leaving the parent"
     (is (= {:state {:awaiting-approval :pending}
             :log   [[:leave :approved] [:enter :pending]]}
            (apply-signals {:state {:awaiting-approval :approved}} :restart)))))

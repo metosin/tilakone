@@ -216,14 +216,6 @@
     (vec active)
     (in-order fsm (remove #(compound? (state fsm %)) active))))
 
-(defn- common-ancestor
-  "The deepest state in both paths, or `nil` if they have none in common."
-  [path-a path-b]
-  (->> (map vector path-a path-b)
-       (take-while (fn [[a b]] (= a b)))
-       (last)
-       (first)))
-
 (defn- below
   "The names in the path after `state-name`, or the whole path if `state-name`
   is `nil`."
@@ -232,15 +224,53 @@
     path
     (vec (rest (drop-while #(not= state-name %) path)))))
 
+(defn- in-or-below?
+  "`true` if the state is the ancestor or below it."
+  [fsm state-name ancestor]
+  (or (= state-name ancestor) (descendant? fsm state-name ancestor)))
+
+(defn- narrow
+  "Narrows a parallel domain to its region that contains the target, so that
+  a transition within one region doesn't leave or reset the other regions."
+  [fsm domain target]
+  (loop [domain domain]
+    (let [s (state fsm domain)]
+      (if-let [region (when (parallel? s)
+                        (some #(when (in-or-below? fsm target (:name %)) (:name %)) (:states s)))]
+        (recur region)
+        domain))))
+
 (defn- transition-domain
-  "The state whose substates a transition from `source` to `target` leaves and
-  enters: the deepest state in both paths, but not a parallel state, as only
-  part of a parallel state can't be left. `nil` for the top."
+  "The state whose active substates a transition from `source` to `target`
+  leaves, and below which it enters states; `nil` for the top. The domain
+  itself isn't left. As in XState v5 (without `reenter`):
+
+  - A target in the source, or the source itself: the source, narrowed to the
+    parallel region of the target.
+  - Otherwise, the nearest ancestor of the target that contains the source,
+    narrowed the same way. So a transition to an ancestor of the source
+    leaves and enters the ancestor.
+  - But a transition between the regions of a parallel state leaves the whole
+    parallel state: the domain is the nearest state around it that isn't
+    parallel."
   [fsm source target]
-  (loop [domain (common-ancestor (path fsm source) (path fsm target))]
-    (if (and (some? domain) (parallel? (state fsm domain)))
-      (recur (parent fsm domain))
-      domain)))
+  (if (in-or-below? fsm target source)
+    (narrow fsm source target)
+    (let [lca (some #(when (descendant? fsm source %) %) (rseq (pop (path fsm target))))]
+      (cond
+        (nil? lca)
+        nil
+
+        (and (parallel? (state fsm lca))
+             (not-any? #(and (in-or-below? fsm source (:name %)) (in-or-below? fsm target (:name %)))
+                       (:states (state fsm lca))))
+        (loop [p (parent fsm lca)]
+          (if (and (some? p) (parallel? (state fsm p)))
+            (recur (parent fsm p))
+            p))
+
+        :else
+        (narrow fsm lca target)))))
 
 (defn transition-plan
   "What taking the transition of the `source` state does, when the transition
@@ -257,12 +287,11 @@
   - `:active`: the active states after.
   - `:to`: the target state, or the innermost state when staying.
 
-  The active states below the transition's domain are left and entered: the
-  deepest state shared by the source's and the target's paths, or the state
-  around it if that's a parallel state. So a transition to a substate of the
-  source doesn't leave the source, and a transition to an ancestor of the
-  source leaves the ancestor's substates and enters its initial substate
-  again."
+  The active states below the transition's domain are left, and states below
+  it entered, see `transition-domain`. So a transition to a substate of the
+  source doesn't leave the source, a transition to the source itself resets
+  its substates, and a transition to an ancestor of the source leaves and
+  enters the ancestor."
   [fsm source transition]
   (let [current (:state fsm)
         active  (active-states fsm)
