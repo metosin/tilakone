@@ -15,9 +15,19 @@
   their name, `:desc` and `:enter`, `:stay` and `:leave` guards and actions.
   Transitions are edges, labelled with their signal (`*` for
   `tilakone.core/_`), guards and actions. A final state (`:type :final`) has a
-  double border. Options as in
-  `tilakone.diagram/model`, e.g. `:value` to highlight the value's current
-  state."
+  double border.
+
+  Options, as in `tilakone.diagram/model`:
+
+  - `:initial`: the state the values start in, drawn as an edge from a
+    dot.
+  - `:value`: the current value, whose current state is highlighted.
+  - `:guards?`, `:actions?`: show guards and actions, default `true`.
+    `:guards? :eventless` shows only the guards of `:always` and `:done`
+    transitions.
+  - `:desc?`: show the states' `:desc`, default `true`.
+  - `:label`: a function that returns the text for a state name, signal, guard
+    or action, default `tilakone.diagram/label`."
   ([machine] (transform machine nil))
   ([machine options]
    (let [{:keys [states transitions] :as model} (d/model machine options)
@@ -62,6 +72,11 @@
                                           ; A double border, like UML's final state:
                                           final? (assoc :peripheries "2")))))))
         " " nil)
+       (when-let [initial (:initial model)]
+         (println " " "start" (attrs {:shape "point", :width "0.15"}))
+         (if (composite? initial)
+           (println " " "start" "->" (node initial) (attrs {:lhead (cluster initial)}))
+           (println " " "start" "->" initial)))
        (doseq [{:keys [from to label]} transitions]
          (println " " (node from) "->" (node to)
                   (attrs (cond-> {:label label}

@@ -23,7 +23,11 @@
   (is (= "my.ns/draft" (d/label :my.ns/draft)))
   (is (= "green" (d/label "green")))
   (is (= "*" (d/label tk/_)))
-  (is (= "[:has-role :reviewer]" (d/label [:has-role :reviewer]))))
+  (testing "a parameterised guard or action"
+    (is (= "has-role reviewer" (d/label [:has-role :reviewer]))))
+  (testing "a set, e.g. an :on for a custom :match?, sorted"
+    (is (= "eta-changed | note-added | photo-added" (d/label #{:note-added :photo-added :eta-changed}))))
+  (is (= "{:type :notify}" (d/label {:type :notify}))))
 
 (deftest model-test
   (is (= {:states      [{:id "s0", :name :draft, :label "draft", :details ["Being \"written\""], :current? false}
@@ -194,8 +198,7 @@
                 "  }"
                 "  state \"cancelled\" as s6"
                 "  s0 --> s6 : cancel"
-                ; Colons are escaped, as a colon starts a label:
-                "  s2 --> s3 : pay [[#58;in #58;x]]")
+                "  s2 --> s3 : pay [in x]")
          (mermaid/transform with-regions))))
 
 (deftest parallel-plantuml-test
@@ -214,12 +217,53 @@
                 "}"
                 "state \"cancelled\" as s6"
                 "s0 --> s6 : cancel"
-                "s2 --> s3 : pay [[:in :x]]"
+                "s2 --> s3 : pay [in x]"
                 "@enduml")
          (plantuml/transform with-regions))))
 
 (deftest parallel-dot-test
-  (let [dot (dot/transform with-regions)]
+  (let [dot (dot/transform with-regions {:initial :fulfillment})]
     (is (str/includes? dot "subgraph cluster_s1 {"))
     (is (str/includes? dot "style=\"rounded,dashed\""))
-    (is (str/includes? dot "s2 -> s6 [label=\"cancel\", ltail=\"cluster_s0\"]"))))
+    (is (str/includes? dot "s2 -> s6 [label=\"cancel\", ltail=\"cluster_s0\"]"))
+    (is (str/includes? dot "start -> s2 [lhead=\"cluster_s0\"]")
+        "the start goes to the first state's initial innermost state")))
+
+(deftest initial-test
+  (testing "no start without :initial, as a machine has no initial state of its own"
+    (is (nil? (:initial (d/model machine))))
+    (is (not (str/includes? (mermaid/transform machine) "[*]"))))
+  (is (= "s1" (:initial (d/model machine {:initial :review}))))
+  (is (= "unknown:nope" (:initial (d/model machine {:initial :nope}))))
+  (is (str/includes? (mermaid/transform machine {:initial :draft}) "\n  [*] --> s0\n"))
+  (is (str/includes? (plantuml/transform machine {:initial :draft}) "\n[*] --> s0\n"))
+  (is (str/includes? (dot/transform machine {:initial :draft}) "\n  start -> s0\n")))
+
+(deftest escaping-test
+  (testing "colons are escaped in Mermaid, as a colon starts a label"
+    (is (str/includes? (mermaid/transform {:states [{:name :a, :transitions [{:on "x:y", :to :a}]}]})
+                       "s0 --> s0 : x#58;y"))))
+
+(def eventless
+  {:states [{:name        :submitted
+             :transitions [{:on :check, :to :checking, :guards [:reviewer?]}]}
+            {:name   :checking
+             :always [{:to :approved, :guards [:small?], :actions [:approve]}
+                      {:to :manual-review}]}
+            {:name :approved}
+            {:name :manual-review}]})
+
+(deftest guards-option-test
+  (is (= ["check [reviewer?]" "[small?] / approve" ""]
+         (map :label (:transitions (d/model eventless)))))
+  (is (= ["check" "/ approve" ""]
+         (map :label (:transitions (d/model eventless {:guards? false})))))
+  (testing ":guards? :eventless shows only the eventless transitions' guards"
+    (is (= ["check" "[small?] / approve" ""]
+           (map :label (:transitions (d/model eventless {:guards? :eventless})))))
+    (is (= [[]] (distinct (map :details (:states (d/model {:states [{:name :a, :enter {:guards [:g]}}]}
+                                                          {:guards? :eventless})))))
+        "nor a state's :enter guards")))
+
+(deftest no-states-test
+  (is (= "stateDiagram-v2\n" (mermaid/transform {:states []}))))

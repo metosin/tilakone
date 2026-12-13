@@ -307,7 +307,10 @@ Transitions, and the `:enter`, `:leave` and `:stay` of a state, can have
   transition. With [substates](#statecharts), `:state` is the innermost
   state the transition was found from, `:source` the state whose transition
   it is (e.g. a parent's), and `:active` the set of all active states,
-  parents included, as they were before the signal. `tk/explain-signal`
+  parents included: for the signal's transitions as they were before the
+  signal, and for an [eventless](#eventless-transitions) step as the step
+  before it left them. The value's own state is written only after the last
+  step, so read the states from the machine, not the value. `tk/explain-signal`
   calls them with `:dry-run? true`, as it throws the new value away.
 - The second argument is the value. Guards return truthy to allow the
   transition, actions return the new value. After the actions, tilakone sets
@@ -327,6 +330,29 @@ returns `nil`.
 
 ```clj
 (tk/apply-signal (tk/compile document-fsm {:unhandled :ignore}) doc :approve)
+;; => {:id 1, :state :draft, :title "Quarterly report"}
+```
+
+### Timers and late signals
+
+tilakone has no clock: a timer is a signal that a scheduled job sends later.
+E.g. an action adds a message to the value, which you save with the state,
+and a job reads it and sends the signal when it's due:
+
+<!-- :test-doc-blocks/skip -->
+```clj
+:action! (fn [{:keys [action]} doc]
+           (case action
+             :schedule-reminder (update doc :outbox conj {:signal :remind, :after "PT4H"})))
+```
+
+A timer fires late by nature: by then the value may be in a state that
+doesn't take the signal. Give `:unhandled :ignore` as a runtime option to the
+calls that send timer signals, and keep the default `:throw` for signals from
+users and other systems, where an unhandled signal is a bug:
+
+```clj
+(tk/apply-signal document-fsm doc :remind {:unhandled :ignore})
 ;; => {:id 1, :state :draft, :title "Quarterly report"}
 ```
 
@@ -411,6 +437,24 @@ registry this way.
   rejected transition and reports all that rejected it, e.g. to show a user
   every unmet condition. The guards and actions get `:dry-run? true`, so an
   action with side effects can skip them.
+  E.g. the guards that rejected each transition:
+
+  ```clj
+  (tk/explain-signal document-fsm (dissoc doc :title) :submit)
+  ;; => {:type        :tilakone.core/rejected-by-guard
+  ;;     :state       :draft
+  ;;     :states      [:draft]
+  ;;     :signal      :submit
+  ;;     :transitions [{:allow?             false
+  ;;                    :transition         {:on :submit, :to :submitted, :guards [:has-title?], :actions [:mark-submitted]}
+  ;;                    :rejected-by-guards [{:allow? false, :guard :has-title?, :result false}]}]}
+
+  (->> (tk/explain-signal document-fsm (dissoc doc :title) :submit)
+       :transitions
+       (mapcat :rejected-by-guards)
+       (map :guard))
+  ;; => (:has-title?)
+  ```
 - `tk/assoc-state`, `tk/update-state`, `tk/remove-states` and
   `tk/merge-states` build variants of a definition, e.g. a customer's version
   of a default process. States stay in order, and a variant is checked like
@@ -628,6 +672,37 @@ completed
   guards reject every `:done` transition, they're checked again after the
   next signal, while the state is still done.
 
+A `:done` transition's guards and actions see the final state that made the
+parent done: it's the `:state`, and in `:active`. E.g. a task that ends
+either way:
+
+```clj
+(def task-machine
+  (tk/compile
+    {:states [{:name   :work
+               :done   [{:to :succeeded, :guards [:completed?]}
+                        {:to :failed}]
+               :states [{:name        :in-progress
+                         :transitions [{:on :complete, :to :completed}
+                                       {:on :decline, :to :declined}]}
+                        {:name :completed, :type :final}
+                        {:name :declined, :type :final}]}
+              {:name :succeeded, :type :final}
+              {:name :failed, :type :final}]
+     :guard? (fn [{:keys [guard active]} _task]
+               (case guard
+                 :completed? (contains? active :completed)))}))
+
+(tk/apply-signal task-machine {:state {:work :in-progress}} :complete)
+;; => {:state :succeeded}
+
+(tk/apply-signal task-machine {:state {:work :in-progress}} :decline)
+;; => {:state :failed}
+```
+
+Read the states from the machine: the value's state is written only after
+the last step, so in the `:done` guard it's still `{:work :in-progress}`.
+
 In [insurance_claim.clj](examples/example/insurance_claim.clj), each check
 of the assessment ends in a final state, and `:done` transitions decide the
 clear cases: a small covered claim is approved, an uncovered one rejected.
@@ -735,7 +810,7 @@ a state without substates.
 
 Not supported: history states, delayed (`after`) transitions, and invoked services. Delays and services need a
 clock or a running process, which tilakone leaves to you: e.g. a scheduled
-job that sends a `:timeout` signal.
+job that sends a `:timeout` signal, see [Timers and late signals](#timers-and-late-signals).
 
 ## Diagrams
 
@@ -770,10 +845,16 @@ Substates are drawn inside their parent, and the regions of a parallel state
 side by side.
 
 Options: `:value` highlights the value's current state (in a statechart, its
-innermost states), `:guards?`,
+innermost states), `:initial` starts the diagram at a state, e.g.
+`{:initial :draft}` (a machine has no initial state of its own, as your code
+creates the values), `:guards?`,
 `:actions?` and `:desc?` hide parts, and `:label` turns state names, signals,
 guards and actions into text, e.g. `{:type :notify, :to :reviewer}` into
-`notify reviewer`.
+`notify reviewer`. `:guards? :eventless` shows only the guards of the
+eventless transitions (`:always`, `:done`), where they are the decision, and
+hides e.g. a role check repeated on many signals. By default, a parameterised
+guard or action `[:create-task :review]` is drawn as `create-task review`, and
+a set as `:on` (for a custom `:match?`) as `eta-changed | note-added`.
 
 ## Compared to other libraries
 
