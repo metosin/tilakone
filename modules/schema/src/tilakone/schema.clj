@@ -35,11 +35,18 @@
                             (s/optional-key :guards)  [guard]
                             (s/optional-key :actions) [action]
                             s/Keyword                 s/Any}
+        eventless          {(s/optional-key :name)    TransitionName
+                            (s/optional-key :desc)    s/Str
+                            :to                       StateName
+                            (s/optional-key :guards)  [guard]
+                            (s/optional-key :actions) [action]
+                            s/Keyword                 s/Any}
         state-ref          (atom nil)
         state-schema       {:name                          StateName
                             (s/optional-key :desc)         s/Str
                             (s/optional-key :value-schema) s/Any
                             (s/optional-key :transitions)  [transition]
+                            (s/optional-key :always)       [eventless]
                             (s/optional-key :enter)        guards-and-actions
                             (s/optional-key :stay)         guards-and-actions
                             (s/optional-key :leave)        guards-and-actions
@@ -50,6 +57,7 @@
         _                  (reset! state-ref state-schema)]
     {:guards-and-actions guards-and-actions
      :transition         transition
+     :eventless          eventless
      :state              state-schema}))
 
 (defn fsm-schema
@@ -77,6 +85,7 @@
 
 (def GuardsAndActions (:guards-and-actions (options->schemas {})))
 (def Transition (:transition (options->schemas {})))
+(def EventlessTransition (:eventless (options->schemas {})))
 (def State (:state (options->schemas {})))
 (def FSM
   "The FSM schema with any guards and actions."

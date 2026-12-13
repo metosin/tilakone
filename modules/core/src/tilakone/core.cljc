@@ -24,6 +24,9 @@
   - `:states` is a vector of maps, each with a `:name`
   - no two states have the same name (`:tilakone.core/duplicate-state`)
   - every transition's `:to` is a defined state (`:tilakone.core/unknown-target-state`)
+  - every eventless transition (`:always`) has a `:to`
+    (`:tilakone.core/eventless-without-target`), and one to its own state has
+    guards, as it would loop (`:tilakone.core/eventless-loop`)
   - the FSM has no `:state` or `:value`: the current state is in your own
     data now (`:tilakone.core/instance-in-fsm`)
 
@@ -354,12 +357,52 @@
                  :state  state-name
                  :errors (vec errors)}})))
 
+(def ^:private max-eventless-steps
+  "The most eventless steps after a signal before it's taken to be a loop."
+  100)
+
+(defn- settle
+  "Takes the eventless transitions (`:always`) from the active states, with
+  the guards and actions of the `signal` that started it, until none is
+  allowed. Returns `{:active <active states>, :value <value>, :steps [...]}`,
+  where each step is `{:kind :eventless, :from <state>, :to <state>,
+  :transitions [...]}`. Throws `:tilakone.core/eventless-loop` after
+  `max-eventless-steps` steps."
+  [ctx signal start value actions?]
+  (loop [active start, value value, steps []]
+    (let [ctx'     (assoc ctx :active active :state (first (u/leaves ctx active)) :value value)
+          selected (u/select-eventless ctx' signal)]
+      (cond
+        (empty? selected)
+        {:active active, :value value, :steps steps}
+
+        (>= (count steps) max-eventless-steps)
+        (throw (ex-info (str "more than " max-eventless-steps " eventless steps after signal " (pr-str signal)
+                             ", the :always transitions loop")
+                        {:type   ::eventless-loop
+                         :signal signal
+                         :states (into [(active->state ctx start)] (map :to) steps)}))
+
+        :else
+        (let [{value' :value, active' :active} (u/take-transitions ctx' signal selected actions?)]
+          (recur active'
+                 value'
+                 (conj steps {:kind        :eventless
+                              :from        (active->state ctx active)
+                              :to          (active->state ctx active')
+                              :transitions (mapv :transition selected)})))))))
+
 (defn- step
   "Applies the signal to the value without throwing for a signal that isn't
   allowed: returns `{:result <see transition>}`, or `{:error {:message
   <message>, :data <ex-data>}}` with the first error found: an invalid signal,
   no matching transition, guards that reject every one, or an invalid new
-  value. Exceptions from guards and actions propagate.
+  value. Exceptions from guards and actions propagate, and so does
+  `:tilakone.core/eventless-loop`.
+
+  After the signal's transitions, takes the eventless transitions until none
+  is allowed (see `settle`), and only then writes the new state to the value
+  and checks it: the states passed through are never stored or checked.
 
   Options: `:actions?` (default `true`) runs the actions and checks the new
   value, else only finds out where the transitions lead (`:value` is not
@@ -374,16 +417,26 @@
         (if-not (seq selected)
           {:error (u/selection-error ctx signal selection)}
           (let [{value' :value, active :active} (u/take-transitions ctx signal selected actions?)
-                to-state (active->state ctx active)
-                value'   (when actions? (set-state fsm value' to-state))]
+                from          (current-state fsm value)
+                first-step    {:kind        :signal
+                               :from        from
+                               :to          (active->state ctx active)
+                               :transitions (mapv :transition selected)}
+                {value' :value, more :steps}
+                (if (u/eventless? ctx)
+                  (settle ctx signal active value' actions?)
+                  {:value value', :steps []})
+                to-state      (if (seq more) (:to (peek more)) (:to first-step))
+                value'        (when actions? (set-state fsm value' to-state))]
             (if-let [error (when actions? (value-error fsm value' to-state))]
               {:error error}
               {:result {:value       value'
                         :signal      signal
-                        :from        (current-state fsm value)
+                        :from        from
                         :to          to-state
                         :transition  (:transition (first selected))
-                        :transitions (mapv :transition selected)}}))))))
+                        :transitions (into (:transitions first-step) (mapcat :transitions) more)
+                        :steps       (into [first-step] more)}}))))))
 
 (defn- unhandled? [error]
   (contains? #{::missing-transition ::rejected-by-guard} (-> error :data :type)))
@@ -400,11 +453,24 @@
        :from        <the current state before>
        :to          <the current state after>
        :transition  <the transition map that was taken>
-       :transitions <all transitions taken>}
+       :transitions <all transitions taken>
+       :steps       [{:kind :signal, :from <state>, :to <state>, :transitions [...]}
+                     {:kind :eventless, ...}]}
 
   With substates, `:from` and `:to` are current states as in `current-state`,
   maps of substates, and a signal can take one transition in each region of a
   parallel state: `:transitions` has them all, `:transition` the first.
+
+  After the signal's transitions, the eventless transitions (`:always`) of the
+  active states are taken, in the same way as for a signal, until none is
+  allowed. Their guards and actions get the signal, and see the value as the
+  earlier actions left it. `:to` is the state after them all, `:transition`
+  is still the signal's, `:transitions` has every transition taken, and
+  `:steps` has each step: first the signal's, then one per eventless step.
+  The new state is written to the value, and checked, only after the last
+  step, so the states passed through are never stored. More than 100
+  eventless steps throw `:tilakone.core/eventless-loop` with the `:states`
+  visited.
 
   E.g. to record the transition in the value's history. `apply-signal` returns
   just the `:value`. The `options` are those of `compile`,
@@ -465,7 +531,10 @@
   see there how they are used at runtime.
 
   It doesn't run the actions or check the new value against its new state's
-  value schema, so a signal it allows can still throw
+  value schema. The eventless transitions (`:always`) after the signal are
+  followed, but as the actions don't run, their guards see the value as it is
+  now: if they depend on what the actions write, the state can differ from
+  `apply-signal`'s. A signal it allows can also throw
   `:tilakone.core/invalid-value` in `apply-signal`, e.g. when the new state
   requires a field the value doesn't have yet. It's meant for what to offer,
   e.g. before a user has filled in the signal's data. For whether a complete
@@ -488,8 +557,8 @@
   - `:tilakone.core/invalid-value`: the new value wouldn't match its new
     state's value schema, with the `:state` and the `:errors`
 
-  Unlike `transfers-to`, it applies the signal: it runs the actions and checks
-  the new value (with the runtime checks of a `:validation`), and returns
+  Unlike `transfers-to`, it applies the signal, eventless transitions
+  (`:always`) included: it runs the actions and checks the new value (with the runtime checks of a `:validation`), and returns
   `nil` exactly when `transition` would return a new value. The new value is
   thrown away. The guards and actions get `:dry-run? true` in the FSM, so
   an action with side effects can skip them, and the signal must be the one
@@ -631,7 +700,9 @@
                                  :actions [Action]}
                    ; Guards and actions used when state transfer is not made:
                    :stay        {:guards  [Guard]
-                                 :actions [Action]}}]
+                                 :actions [Action]}
+                   ; Eventless transitions, taken after a signal's as soon as their guards allow:
+                   :always      [{:to Any, :guards [Guard], :actions [Action]}]}]
      :state-path Any ;                                  Where the current state is in the value, default :state
      :match?     (fn [signal on] ... true/false) ;      Signal matching predicate
      ; The guard? and action! get the FSM, with the :signal, the :state (name

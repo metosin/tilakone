@@ -1,6 +1,6 @@
 (ns tilakone.generative-test
-  "Property-based tests: random statecharts, with substates and parallel
-  states, driven by random signals. Checks that the FSM stays in a valid state,
+  "Property-based tests: random statecharts, with substates, parallel states
+  and eventless transitions, driven by random signals. Checks that the FSM stays in a valid state,
   that the :enter, :leave and :stay actions match how the active states change,
   in order, and that the queries agree with what applying the signal does.
 
@@ -71,10 +71,26 @@
       to (assoc :to to)
       (seq guards) (assoc :guards guards))))
 
+(defn- eventless-gen
+  "An `:always` transition. One to its own state without guards would loop,
+  which `tk/explain` rejects, so it gets a guard that never allows it."
+  [names state-name]
+  ; Mostly guarded, as unguarded ones mostly loop:
+  (gen/let [to     (gen/elements names)
+            guards (gen/frequency [[1 (gen/return [])]
+                                   [6 (gen/vector (gen/tuple (gen/elements [:in :not-in]) (gen/elements names)) 1)]])]
+    (if (and (= to state-name) (empty? guards))
+      {:to to, :guards [[:not-in state-name]]}
+      (cond-> {:to to}
+        (seq guards) (assoc :guards guards)))))
+
 (defn- extras-gen
-  "What's added to each state: its transitions, and maybe its `:initial`."
+  "What's added to each state: its transitions, maybe `:always` transitions,
+  and maybe its `:initial`."
   [names state]
   (gen/let [transitions (gen/vector (transition-gen names) 0 2)
+            always      (gen/frequency [[5 (gen/return [])]
+                                        [1 (gen/vector (eventless-gen names (:name state)) 1 2)]])
             initial     (if (and (seq (:states state)) (not= :parallel (:type state)))
                           (gen/one-of [(gen/return nil) (gen/elements (map :name (:states state)))])
                           (gen/return nil))]
@@ -84,6 +100,8 @@
              :enter       {:actions [[:enter (:name state)]]}
              :leave       {:actions [[:leave (:name state)]]}
              :stay        {:actions [[:stay (:name state)]]}}
+      (seq always) (assoc :always (vec (map-indexed (fn [i t] (assoc t :actions [[:always (:name state) i]]))
+                                                    always)))
       initial (assoc :initial initial))))
 
 (defn- decorate [states extras]
@@ -156,9 +174,12 @@
   states, and returns the active states after, or throws. A state left must be
   active, and its substates left before it. A state entered must not be
   active, and its parent must be entered before it. `[:stay s]` must be for a
-  state that's active, and that no transition of the signal leaves."
-  [c active log]
-  (let [left (set (keep (fn [[kind state-name]] (when (= :leave kind) state-name)) log))]
+  state that's active, and, if the log is of one step (`one-step?`), that no
+  transition of the signal leaves."
+  [c active log one-step?]
+  (let [left (if one-step?
+               (set (keep (fn [[kind state-name]] (when (= :leave kind) state-name)) log))
+               #{})]
     (reduce (fn [active [kind state-name :as entry]]
               (let [parent   (r/parent c state-name)
                     problem  (case kind
@@ -196,13 +217,41 @@
       (when-not (= state (tk/leaves->state fsm leaves))
         (fail! "leaves->state doesn't round-trip" {:state state, :leaves leaves})))))
 
+(declare step-ok!)
+
+(defn- eventless-loop?
+  "`true` if `f` throws `:tilakone.core/eventless-loop`."
+  [f]
+  (try
+    (f)
+    false
+    (catch ExceptionInfo e
+      (if (= ::tk/eventless-loop (:type (ex-data e)))
+        true
+        (throw e)))))
+
 (defn- step!
   "Applies the signal to the value, checks what happened, and returns the new
   value."
   [fsm c value signal]
   (let [before    (set (tk/active-states fsm value))
-        reference (r/step c before signal)
-        expected  (tk/transfers-to fsm value signal)
+        reference (r/step c before signal)]
+    (if (= :loop (:outcome reference))
+      (do (doseq [[query f] {:transition      #(tk/transition fsm value signal)
+                             :transfers-to    #(tk/transfers-to fsm value signal)
+                             :allowed-signals #(tk/allowed-signals fsm value [signal])
+                             :explain-signal  #(tk/explain-signal fsm value signal)}]
+            (when-not (eventless-loop? f)
+              (fail! "the reference model loops, but tilakone doesn't throw :tilakone.core/eventless-loop"
+                     {:state (tk/current-state fsm value), :signal signal, :query query})))
+          ; Later signals would mostly loop too, and a loop is slow to find:
+          (reduced value))
+      (step-ok! fsm c value signal before reference))))
+
+(defn- step-ok!
+  "`step!` for a signal the reference model doesn't loop on."
+  [fsm c value signal before reference]
+  (let [expected  (tk/transfers-to fsm value signal)
         outcome   (try
                     (tk/transition fsm value signal)
                     (catch ExceptionInfo e
@@ -225,7 +274,8 @@
               (fail! "the reference model disagrees: the signal was not allowed"
                      {:state (tk/current-state fsm value), :signal signal, :error type, :reference reference})))
           value)
-      (let [{value' :value, to :to} outcome]
+      (let [{value' :value, to :to, steps :steps} outcome
+            one-step? (= 1 (count steps))]
         (check-state! fsm c value')
         (when-not (= to (tk/current-state fsm value'))
           (fail! ":to is not the new state" {:to to, :state (tk/current-state fsm value')}))
@@ -237,15 +287,15 @@
         (when (some? explained)
           (fail! "explain-signal explained an allowed signal" {:signal signal, :explain-signal explained}))
         (let [log      (filter #(#{:enter :leave :stay} (first %)) (:log value'))
-              replayed (replay c before log)
+              replayed (replay c before log one-step?)
               after    (set (tk/active-states fsm value'))]
           (when-not (= replayed after)
             (fail! ":enter and :leave actions don't match the change in active states"
                    {:before before, :after after, :replayed replayed, :log (:log value')}))
-          (when-not (apply <= 0 (map {:leave 0, :stay 1, :enter 2} (map first log)))
+          (when-not (or (not one-step?) (apply <= 0 (map {:leave 0, :stay 1, :enter 2} (map first log))))
             (fail! "actions ran out of order: all :leave, then :stay, then :enter" {:log (:log value')}))
           ; Last, as the checks above tell more about what went wrong:
-          (when-not (= {:outcome :ok, :active after, :log (:log value')} reference)
+          (when-not (= {:outcome :ok, :active after, :log (:log value'), :steps (count steps)} reference)
             (fail! "the reference model disagrees"
                    {:state     (tk/current-state fsm value)
                     :signal    signal

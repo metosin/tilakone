@@ -106,7 +106,18 @@ migrate definitions and entities stored in a database.
   - A substate's `:value-schema` is merged on top of its parents', and in a parallel state every region's applies.
     The diagrams draw substates inside their parent and regions side by side. `tk/update-state` and the other variant
     helpers find substates by name.
-  - Not supported: history and final states, eventless and delayed transitions, and invoked services.
+  - Eventless transitions: `:always [{:to ..., :guards [...]}]` on a state, taken without a signal as soon as their
+    guards allow, e.g. a state that routes to the next one by the value. After a signal's transitions, the active
+    states' `:always` transitions are taken, selected as for a signal, until none is allowed, all in the same
+    `apply-signal`. Their guards and actions get the signal. The new state is written to the value, and checked
+    against its value schema, only after the last step. `tk/transition` returns the state after them all as `:to`,
+    every transition taken in `:transitions`, and each step in `:steps`. More than 100 eventless steps throw
+    `:tilakone.core/eventless-loop`; `tk/explain` reports an `:always` without `:to`
+    (`:tilakone.core/eventless-without-target`) and one to its own state without guards
+    (`:tilakone.core/eventless-loop`). `tk/transfers-to` follows them without running actions, so their guards see
+    the value as it is. A new value's initial state is not checked for them.
+    ([#53](https://github.com/metosin/tilakone/issues/53))
+  - Not supported: history and final states, delayed transitions, and invoked services.
   - New example `examples/example/insurance_claim.clj`.
 - `tk/assoc-state`, `tk/update-state`, `tk/remove-states` and `tk/merge-states` build variants of a definition.
   ([#8](https://github.com/metosin/tilakone/issues/8))

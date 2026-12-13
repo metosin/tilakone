@@ -54,7 +54,9 @@
     `:parent` id, for a state with substates the `:initial` substate's id,
     and for a parallel state `:parallel? true`, its substates being its regions.
     Substates come after their parent, depth first.
-  - each transition: `{:from \"s0\", :to \"s1\", :label \"submit [guard] / action\"}`
+  - each transition: `{:from \"s0\", :to \"s1\", :label \"submit [guard] / action\"}`.
+    An eventless transition (`:always`) has no signal, so its label has only
+    its guards and actions, and can be empty.
 
   Ids are generated, as state names can be any values. Options:
 
@@ -91,11 +93,14 @@
                             (u/parallel? state) (assoc :parallel? true)
                             (and (u/compound? state) (not (u/parallel? state))) (assoc :initial (ids (u/initial-substate state))))))
       :transitions (vec (for [[_ state]  states
-                              transition (:transitions state)
+                              [eventless? transition] (concat (map vector (repeat false) (:transitions state))
+                                                              (map vector (repeat true) (:always state)))
                               :let [to (get transition :to (:name state))]]
                           {:from  (ids (:name state))
                            :to    (or (ids to) (str "unknown:" ((:label options) to)))
-                           :label (transition-label transition options)}))})))
+                           :label (if eventless?
+                                    (guards-and-actions-label transition options)
+                                    (transition-label transition options))}))})))
 
 (defn children
   "The states of the model whose parent is the state with the id, or the

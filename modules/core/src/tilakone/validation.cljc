@@ -15,9 +15,10 @@
   (assoc data :type type :message message))
 
 (defn- transition-label [transition]
-  (if (contains? transition :name)
-    (pr-str (:name transition))
-    (str "on " (pr-str (:on transition)))))
+  (cond
+    (contains? transition :name) (pr-str (:name transition))
+    (contains? transition :on) (str "on " (pr-str (:on transition)))
+    :else (str "to " (pr-str (:to transition)))))
 
 (defn- all-states
   "The states and their substates in `:states`, depth first, each as
@@ -115,20 +116,48 @@
 (defn- transition-errors [states]
   (let [states       (->> (all-states states) (map peek) (filter map?))
         known-state? (->> states (map :name) (set))]
-    (for [state      states
-          transition (:transitions state)
-          :let [to (:to transition)]
-          ; A transition without :to (or with nil) stays in the current state:
-          :when (and (some? to)
-                     (not (known-state? to)))]
-      (error :tilakone.core/unknown-target-state
-             (fmt "state [%s] has transition [%s] to unknown state [%s]"
-                  (pr-str (:name state))
-                  (transition-label transition)
-                  (pr-str to))
-             {:state      (:name state)
-              :transition transition
-              :to         to}))))
+    (concat
+     (for [state      states
+           transition (concat (:transitions state) (when (sequential? (:always state)) (:always state)))
+           :let [to (:to transition)]
+           ; A transition without :to (or with nil) stays in the current state:
+           :when (and (some? to)
+                      (not (known-state? to)))]
+       (error :tilakone.core/unknown-target-state
+              (fmt "state [%s] has transition [%s] to unknown state [%s]"
+                   (pr-str (:name state))
+                   (transition-label transition)
+                   (pr-str to))
+              {:state      (:name state)
+               :transition transition
+               :to         to}))
+     ; Eventless transitions are taken as long as their guards allow them, so
+     ; one that stays in its state, or goes to it without guards, loops:
+     (for [state      states
+           :let [always (:always state)]
+           :when (contains? state :always)
+           error      (if-not (sequential? always)
+                        [(error :tilakone.core/invalid-always
+                                (fmt "the :always of state [%s] must be a vector of transitions" (pr-str (:name state)))
+                                {:state (:name state)})]
+                        (for [transition always]
+                          (cond
+                            (nil? (:to transition))
+                            (error :tilakone.core/eventless-without-target
+                                   (fmt "state [%s] has :always transition [%s] without :to"
+                                        (pr-str (:name state))
+                                        (transition-label transition))
+                                   {:state      (:name state)
+                                    :transition transition})
+
+                            (and (= (:to transition) (:name state)) (empty? (:guards transition)))
+                            (error :tilakone.core/eventless-loop
+                                   (fmt "state [%s] has :always transition to itself without guards, which would loop"
+                                        (pr-str (:name state)))
+                                   {:state      (:name state)
+                                    :transition transition}))))
+           :when error]
+       error))))
 
 (defn- instance-errors [fsm]
   ; Before 1.0, the FSM held the current :state and the :value. Catch that

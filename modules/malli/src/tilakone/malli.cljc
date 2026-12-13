@@ -45,11 +45,18 @@
                              [:on :any]
                              [:guards {:optional true} [:sequential guard]]
                              [:actions {:optional true} [:sequential action]]]
+         eventless          [:map
+                             [:name {:optional true} :any]
+                             [:desc {:optional true} :string]
+                             [:to :any]
+                             [:guards {:optional true} [:sequential guard]]
+                             [:actions {:optional true} [:sequential action]]]
          state-schema       [:map
                              [:name :any]
                              [:desc {:optional true} :string]
                              [:value-schema {:optional true} :any]
                              [:transitions {:optional true} [:sequential transition]]
+                             [:always {:optional true} [:sequential eventless]]
                              [:enter {:optional true} guards-and-actions]
                              [:stay {:optional true} guards-and-actions]
                              [:leave {:optional true} guards-and-actions]

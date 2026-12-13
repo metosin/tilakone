@@ -521,6 +521,47 @@ order
 - A transition of the parallel state itself, like `:cancel` above, leaves all
   regions. So does a transition from one region to a state in another.
 
+### Eventless transitions
+
+A state's `:always` transitions have no signal: they are taken as soon as
+their guards allow, after a signal's transitions, in the same
+`apply-signal`. E.g. a state that decides where to go by the value:
+
+```clj
+(def claim-fsm
+  (tk/compile
+    {:states  [{:name        :submitted
+                :transitions [{:on :check, :to :checking}]}
+               {:name   :checking
+                :always [{:to :approved, :guards [:small?]}
+                         {:to :manual-review}]}
+               {:name :approved}
+               {:name :manual-review}]
+     :guard?  (fn [{:keys [guard]} claim]
+                (case guard
+                  :small? (< (:amount claim) 1000)))}))
+
+(tk/apply-signal claim-fsm {:state :submitted, :amount 200} :check)
+;; => {:state :approved, :amount 200}
+
+(tk/apply-signal claim-fsm {:state :submitted, :amount 5000} :check)
+;; => {:state :manual-review, :amount 5000}
+```
+
+- After each step, the `:always` transitions of the active states are
+  selected as a signal's would be: from the innermost state up, the first
+  one whose guards allow it, one per region. This repeats until none is
+  allowed, and more than 100 steps throw `:tilakone.core/eventless-loop`.
+- Their guards and actions get the signal that started it, and see the value
+  as the earlier actions left it.
+- The new state is written to the value, and checked against its value
+  schema, only at the end: `:checking` above is never stored.
+  `tk/transition` returns each step under `:steps`.
+- `tk/transfers-to` follows them, but doesn't run actions, so their guards see
+  the value as it is before the signal. `tk/explain-signal` runs everything.
+- A new value's state isn't checked: the `:always` transitions run after a
+  signal.
+
 ### Storing the state
 
 `tk/state->leaves` and `tk/leaves->state` turn the current state into its
@@ -615,10 +656,10 @@ find substates by name. `tk/explain` also checks the chart's structure: an
 `:initial` that isn't a substate (`:tilakone.core/unknown-initial-state`), a
 parallel state without regions (`:tilakone.core/parallel-without-substates`)
 or a region without substates (`:tilakone.core/region-without-substates`),
-an `:initial` on a parallel state, and an unknown `:type`.
+an `:initial` on a parallel state, an unknown `:type`, and `:always`
+transitions without `:to` or to their own state without guards.
 
-Not supported: history states, final states, eventless (`always`) and delayed
-(`after`) transitions, and invoked services. Delays and services need a
+Not supported: history states, final states, delayed (`after`) transitions, and invoked services. Delays and services need a
 clock or a running process, which tilakone leaves to you: e.g. a scheduled
 job that sends a `:timeout` signal.
 

@@ -46,7 +46,7 @@
          (doseq [state (d/children model nil)]
            (print-state "  " state)))
        (doseq [{:keys [from to label]} transitions]
-         (println (str "  " from " --> " to " : " (text label))))
+         (println (str "  " from " --> " to (when-not (str/blank? label) (str " : " (text label))))))
        (when-let [current (seq (filter :current? states))]
          (println "  classDef current stroke:#f0a030,stroke-width:4px")
          (doseq [{:keys [id]} current]
