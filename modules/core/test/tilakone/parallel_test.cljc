@@ -2,7 +2,7 @@
   (:require [clojure.test :refer [deftest is testing]]
             [matcher-combinators.test]
             [tilakone.core :as tk])
-  (:import (clojure.lang ExceptionInfo)))
+  #?(:clj (:import (clojure.lang ExceptionInfo))))
 
 ;; Each state logs its :enter and :leave actions, and transitions their own,
 ;; so the tests can check what ran, in which order.

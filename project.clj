@@ -54,6 +54,10 @@
   :aliases {"cljs-check" ["with-profile" "+cljs" "run" "-m" "cljs.main"
                           "-t" "node" "-d" "target/cljs/out" "-o" "target/cljs/main.js"
                           "-c" "tilakone.cljs-check"]
+            ;; Compiles the core tests for Node; scripts/cljs-test also runs them:
+            "cljs-test"  ["with-profile" "+cljs" "run" "-m" "cljs.main"
+                          "-t" "node" "-d" "target/cljs-test/out" "-o" "target/cljs-test/main.js"
+                          "-c" "tilakone.cljs-test-runner"]
             "perf"       ["with-profile" "+perf" "run" "-m" "tilakone.perf"]
             "prof"       ["with-profile" "+prof" "run" "-m" "tilakone.prof"]
             "test-docs"  ["with-profile" "+gen-doc-tests" "do"

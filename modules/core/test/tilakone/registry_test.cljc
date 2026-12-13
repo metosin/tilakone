@@ -3,7 +3,7 @@
             [matcher-combinators.test]
             [tilakone.core :as tk]
             [tilakone.registry :as registry])
-  (:import (clojure.lang ExceptionInfo)))
+  #?(:clj (:import (clojure.lang ExceptionInfo))))
 
 (defn review
   "A review FSM whose guards and actions have the given shape."

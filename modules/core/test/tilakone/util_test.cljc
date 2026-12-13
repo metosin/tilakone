@@ -2,7 +2,7 @@
   (:require [clojure.test :refer [deftest is testing]]
             [matcher-combinators.test]
             [tilakone.util :as u])
-  (:import (clojure.lang ExceptionInfo)))
+  #?(:clj (:import (clojure.lang ExceptionInfo))))
 
 ; can't require tilakone.core, that would be circular dependency:
 (def _ :tilakone.core/_)

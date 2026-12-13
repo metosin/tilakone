@@ -2,7 +2,8 @@
   (:require [clojure.test :refer [deftest is testing]]
             [matcher-combinators.test]
             [tilakone.core :as tk :refer [_]]
-            [tilakone.util :as u]))
+            [tilakone.util :as u])
+  #?(:clj (:import (clojure.lang ExceptionInfo))))
 
 (def count-ab
   {:states  [{:name        :start
@@ -81,7 +82,7 @@
       (is (= [true] @calls))))
 
   (testing "errors from :validation make compile throw invalid-fsm"
-    (is (thrown-match? clojure.lang.ExceptionInfo
+    (is (thrown-match? ExceptionInfo
                        {:type   ::tk/invalid-fsm
                         :errors [{:type :my/invalid}]}
                        (tk/compile definition
