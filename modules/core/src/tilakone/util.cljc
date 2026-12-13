@@ -512,7 +512,9 @@
   can handle a signal differently, and a signal its transitions don't handle,
   or whose guards reject it, goes to the parent. In a parallel state, each
   region can take its own transition. Of transitions that would leave the same
-  states, the earlier one is taken, or the one of the substate.
+  states, the earlier one is taken, or the one of the substate. A transition
+  found from several innermost states, e.g. a parallel state's, has its guards
+  checked once, from the first innermost state that finds it.
 
   Returns `{:selected [...]}`, or `{:missing? true}` if no transition matches
   the signal, or `{:rejected [...]}` with the rejected candidates if the guards
@@ -524,21 +526,28 @@
                    [ctx (candidates ctx signal leaf)])]
     (if (every? (comp empty? second) per-leaf)
       {:missing? true}
-      (let [; Stops at the first allowed transition of each leaf, so the
-            ; guards of the later transitions are not run:
-            results  (vec (for [[ctx leaf-candidates] per-leaf
-                                :when (seq leaf-candidates)]
-                            (reduce (fn [rejected candidate]
-                                      (let [check (check-transition ctx signal candidate)]
-                                        (if (:allow? check)
-                                          (reduced check)
-                                          (conj rejected check))))
-                                    []
-                                    leaf-candidates)))
-            selected (filter map? results)]
+      (let [; For each leaf, the first allowed candidate. Stops there, so the
+            ; guards of the later candidates are not run. A transition found
+            ; from several leaves, e.g. a parallel state's, is checked once,
+            ; from the first leaf that finds it:
+            {:keys [selected rejected]}
+            (reduce (fn [acc [ctx leaf-candidates]]
+                      (loop [acc acc, [candidate & more :as cs] leaf-candidates]
+                        (if (empty? cs)
+                          acc
+                          (let [k      [(:source candidate) (:index candidate)]
+                                cached (get-in acc [:checks k])
+                                check  (or cached (check-transition ctx signal candidate))
+                                acc    (cond-> (assoc-in acc [:checks k] check)
+                                         (and (not cached) (not (:allow? check))) (update :rejected conj check))]
+                            (if (:allow? check)
+                              (cond-> acc (not cached) (update :selected conj check))
+                              (recur acc more))))))
+                    {:checks {}, :selected [], :rejected []}
+                    per-leaf)]
         (if (seq selected)
           {:selected (mapv #(dissoc % :allow?) (remove-conflicts fsm selected))}
-          {:rejected (vec (mapcat identity results))})))))
+          {:rejected rejected})))))
 
 (defn select-transitions!
   "The `:selected` transitions of `select-transitions`. Throws if no

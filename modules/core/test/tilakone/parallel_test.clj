@@ -201,3 +201,33 @@
         (is (= {:state :done
                 :log   [[:leave :a1] [:leave :ra] [:leave :b1] [:leave :rb] [:leave :p] :t-b :t-a [:enter :done]]}
                (tk/apply-signal fsm start :go)))))))
+
+(deftest guards-once-test
+  (let [calls (atom [])
+        fsm   {:states [{:name        :p
+                         :type        :parallel
+                         :transitions [{:on :cancel, :to :cancelled, :guards [:allow]}
+                                       {:on :close, :to :cancelled, :guards [:reject]}]
+                         :states      [{:name :ra, :states [{:name :a1}]}
+                                       {:name :rb, :states [{:name :b1}]}]}
+                        {:name :cancelled}]
+               :guard? (fn [{:keys [guard]} _]
+                         (swap! calls conj guard)
+                         (= guard :allow))}
+        start {:state {:p {:ra :a1, :rb :b1}}}]
+    (testing "a parallel state's transition, found from each region, has its guards checked once"
+      (is (= {:state :cancelled} (tk/apply-signal fsm start :cancel)))
+      (is (= [:allow] @calls)))
+
+    (testing "also when the guards reject it, and it's reported once"
+      (reset! calls [])
+      (is (thrown-match? ExceptionInfo
+                         {:type        ::tk/rejected-by-guard
+                          :transitions [{:transition {:on :close}}]}
+                         (tk/apply-signal fsm start :close)))
+      (is (= [:reject] @calls)))
+
+    (testing "transfers-to too"
+      (reset! calls [])
+      (is (= :cancelled (tk/transfers-to fsm start :cancel)))
+      (is (= [:allow] @calls)))))
