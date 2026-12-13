@@ -18,8 +18,9 @@ Status: maintained again, preparing a new release.
 > [!WARNING]
 > This README documents **unreleased** changes on the default branch. The latest
 > release on Clojars, `0.0.4`, has a different API, and the examples below won't
-> work with it. **Using 0.0.4? See [README-0.0.4.md](README-0.0.4.md).** See
-> [CHANGELOG.md](CHANGELOG.md) for the differences. The next release, which brings
+> work with it. **Using 0.0.4? See [README-0.0.4.md](README-0.0.4.md).** To upgrade,
+> including data stored with 0.0.4, see
+> [docs/upgrading-from-0.0.4.md](docs/upgrading-from-0.0.4.md). The next release, which brings
 > tilakone back to maintained status, will be `1.0.0-alpha1`: an alpha, so the API, mainly
 > the statechart semantics, can still change based on use.
 
