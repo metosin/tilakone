@@ -24,9 +24,12 @@
   - `:states` is a vector of maps, each with a `:name`
   - no two states have the same name (`:tilakone.core/duplicate-state`)
   - every transition's `:to` is a defined state (`:tilakone.core/unknown-target-state`)
-  - every eventless transition (`:always`) has a `:to`
-    (`:tilakone.core/eventless-without-target`), and one to its own state has
-    guards, as it would loop (`:tilakone.core/eventless-loop`)
+  - every eventless transition (`:always`, `:done`) has a `:to`
+    (`:tilakone.core/eventless-without-target`), and an `:always` one to its
+    own state has guards, as it would loop (`:tilakone.core/eventless-loop`)
+  - a final state (`:type :final`) has no substates or transitions
+    (`:tilakone.core/invalid-final-state`), and only a state with substates
+    has `:done` transitions (`:tilakone.core/done-without-substates`)
   - the FSM has no `:state` or `:value`: the current state is in your own
     data now (`:tilakone.core/instance-in-fsm`)
 
@@ -291,6 +294,17 @@
   ([fsm value state-name options]
    (boolean (some #{state-name} (active-states fsm value options)))))
 
+(defn done?
+  "`true` if the value is done: its current state is a top-level final state
+  (`:type :final`). A final state has no transitions, so a signal to a done
+  value throws `:tilakone.core/missing-transition`, or with `:unhandled
+  :ignore`, leaves it as it is. The `options` are those of `compile`, see
+  there how they are used at runtime."
+  ([fsm value] (done? fsm value nil))
+  ([fsm value options]
+   (let [fsm (prepare fsm options)]
+     (u/final? (u/state fsm (first (active-states fsm value)))))))
+
 (defn state->leaves
   "The names of the innermost active states of the current state, as a set,
   e.g. `#{:paid :packing}` for `{:fulfillment {:payment :paid, :shipping
@@ -362,7 +376,8 @@
   100)
 
 (defn- settle
-  "Takes the eventless transitions (`:always`) from the active states, with
+  "Takes the eventless transitions (`:always`, and `:done` of the states that
+  are done) from the active states, with
   the guards and actions of the `signal` that started it, until none is
   allowed. Returns `{:active <active states>, :value <value>, :steps [...]}`,
   where each step is `{:kind :eventless, :from <state>, :to <state>,
@@ -378,7 +393,7 @@
 
         (>= (count steps) max-eventless-steps)
         (throw (ex-info (str "more than " max-eventless-steps " eventless steps after signal " (pr-str signal)
-                             ", the :always transitions loop")
+                             ", the :always or :done transitions loop")
                         {:type   ::eventless-loop
                          :signal signal
                          :states (into [(active->state ctx start)] (map :to) steps)}))
@@ -467,6 +482,10 @@
   earlier actions left it. `:to` is the state after them all, `:transition`
   is still the signal's, `:transitions` has every transition taken, and
   `:steps` has each step: first the signal's, then one per eventless step.
+  A state with substates is done when its active substate is a final state
+  (`:type :final`), and a parallel state when all its regions are done; then
+  its `:done` transitions are taken like `:always` transitions, after the
+  `:enter` actions of the final state.
   The new state is written to the value, and checked, only after the last
   step, so the states passed through are never stored. More than 100
   eventless steps throw `:tilakone.core/eventless-loop` with the `:states`
@@ -702,7 +721,14 @@
                    :stay        {:guards  [Guard]
                                  :actions [Action]}
                    ; Eventless transitions, taken after a signal's as soon as their guards allow:
-                   :always      [{:to Any, :guards [Guard], :actions [Action]}]}]
+                   :always      [{:to Any, :guards [Guard], :actions [Action]}]
+                   ; Substates, and the one entered first (default the first):
+                   :states      [State]
+                   :initial     Any
+                   ; :parallel (in all substates at once), or :final (no transitions; its parent is done):
+                   :type        (enum :parallel :final)
+                   ; Taken like :always transitions when the state is done:
+                   :done        [{:to Any, :guards [Guard], :actions [Action]}]}]
      :state-path Any ;                                  Where the current state is in the value, default :state
      :match?     (fn [signal on] ... true/false) ;      Signal matching predicate
      ; The guard? and action! get the FSM, with the :signal, the :state (name

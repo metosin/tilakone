@@ -1,6 +1,6 @@
 (ns tilakone.generative-test
-  "Property-based tests: random statecharts, with substates, parallel states
-  and eventless transitions, driven by random signals. Checks that the FSM stays in a valid state,
+  "Property-based tests: random statecharts, with substates, parallel states,
+  eventless transitions and final states, driven by random signals. Checks that the FSM stays in a valid state,
   that the :enter, :leave and :stay actions match how the active states change,
   in order, and that the queries agree with what applying the signal does.
 
@@ -86,23 +86,33 @@
 
 (defn- extras-gen
   "What's added to each state: its transitions, maybe `:always` transitions,
-  and maybe its `:initial`."
+  and maybe its `:initial`. A state without substates may be final instead,
+  without transitions, and a state with substates may have `:done`
+  transitions."
   [names state]
-  (gen/let [transitions (gen/vector (transition-gen names) 0 2)
+  (gen/let [final?      (if (seq (:states state))
+                          (gen/return false)
+                          (gen/frequency [[5 (gen/return false)] [1 (gen/return true)]]))
+            transitions (gen/vector (transition-gen names) 0 2)
             always      (gen/frequency [[5 (gen/return [])]
                                         [1 (gen/vector (eventless-gen names (:name state)) 1 2)]])
+            done        (if (seq (:states state))
+                          (gen/frequency [[2 (gen/return [])]
+                                          [1 (gen/vector (eventless-gen names (:name state)) 1 2)]])
+                          (gen/return []))
             initial     (if (and (seq (:states state)) (not= :parallel (:type state)))
                           (gen/one-of [(gen/return nil) (gen/elements (map :name (:states state)))])
                           (gen/return nil))]
-    ; Each transition's own action tells which transition ran:
-    (cond-> {:transitions (vec (map-indexed (fn [i t] (assoc t :actions [[:transition (:name state) i]]))
-                                            transitions))
-             :enter       {:actions [[:enter (:name state)]]}
-             :leave       {:actions [[:leave (:name state)]]}
-             :stay        {:actions [[:stay (:name state)]]}}
-      (seq always) (assoc :always (vec (map-indexed (fn [i t] (assoc t :actions [[:always (:name state) i]]))
-                                                    always)))
-      initial (assoc :initial initial))))
+    (let [actions (fn [k ts] (vec (map-indexed (fn [i t] (assoc t :actions [[k (:name state) i]])) ts)))]
+      (cond-> {:enter {:actions [[:enter (:name state)]]}
+               :leave {:actions [[:leave (:name state)]]}
+               :stay  {:actions [[:stay (:name state)]]}}
+        final? (assoc :type :final)
+        ; Each transition's own action tells which transition ran:
+        (not final?) (assoc :transitions (actions :transition transitions))
+        (and (not final?) (seq always)) (assoc :always (actions :always always))
+        (seq done) (assoc :done (actions :done done))
+        initial (assoc :initial initial)))))
 
 (defn- decorate [states extras]
   (mapv (fn [state]
@@ -215,7 +225,9 @@
       (fail! "state->active disagrees with active-states" {:state state}))
     (let [leaves (tk/state->leaves fsm state)]
       (when-not (= state (tk/leaves->state fsm leaves))
-        (fail! "leaves->state doesn't round-trip" {:state state, :leaves leaves})))))
+        (fail! "leaves->state doesn't round-trip" {:state state, :leaves leaves})))
+    (when-not (= (tk/done? fsm value) (r/final? c (first active)))
+      (fail! "done? disagrees with the top-level state being final" {:state state}))))
 
 (declare step-ok!)
 

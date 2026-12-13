@@ -117,7 +117,15 @@ migrate definitions and entities stored in a database.
     (`:tilakone.core/eventless-loop`). `tk/transfers-to` follows them without running actions, so their guards see
     the value as it is. A new value's initial state is not checked for them.
     ([#53](https://github.com/metosin/tilakone/issues/53))
-  - Not supported: history and final states, delayed transitions, and invoked services.
+  - Final states: a state with `:type :final` has no substates or transitions. A state with substates is done when
+    its active substate is final, and a parallel state when all its regions are done; its `:done [{:to ...}]`
+    transitions are then taken like `:always` transitions, after the final state's `:enter` actions. Being done is
+    worked out from the current state, so a `:done` transition its guards reject is checked again after later
+    signals. `tk/done?` is true for a value in a top-level final state. `tk/explain` reports a final state with
+    substates or transitions (`:tilakone.core/invalid-final-state`) and `:done` on a state without substates
+    (`:tilakone.core/done-without-substates`). Mermaid and PlantUML draw a final state with a transition to `[*]`,
+    dot with a double border. ([#51](https://github.com/metosin/tilakone/issues/51))
+  - Not supported: history states, delayed transitions, and invoked services.
   - New example `examples/example/insurance_claim.clj`.
 - `tk/assoc-state`, `tk/update-state`, `tk/remove-states` and `tk/merge-states` build variants of a definition.
   ([#8](https://github.com/metosin/tilakone/issues/8))

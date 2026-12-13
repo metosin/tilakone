@@ -562,6 +562,55 @@ their guards allow, after a signal's transitions, in the same
 - A new value's state isn't checked: the `:always` transitions run after a
   signal.
 
+### Final states
+
+A state with `:type :final` is where its parent is done. A state with
+substates is done when its active substate is final, and a parallel state
+when all its regions are done. Then its `:done` transitions are taken, like
+`:always` transitions:
+
+```clj
+(def shipment-fsm
+  (tk/compile
+    {:states [{:name        :new
+               :transitions [{:on :place, :to :fulfillment}]}
+              {:name   :fulfillment
+               :type   :parallel
+               :done   [{:to :completed}]
+               :states [{:name   :payment
+                         :states [{:name :unpaid, :transitions [{:on :pay, :to :paid}]}
+                                  {:name :paid, :type :final}]}
+                        {:name   :shipping
+                         :states [{:name :packing, :transitions [{:on :ship, :to :shipped}]}
+                                  {:name :shipped, :type :final}]}]}
+              {:name :completed, :type :final}]}))
+
+(def placed (tk/apply-signal shipment-fsm {:state :new} :place))
+
+(tk/apply-signal shipment-fsm placed :pay)
+;; => {:state {:fulfillment {:payment :paid, :shipping :packing}}}
+
+(def completed
+  (as-> placed order
+    (tk/apply-signal shipment-fsm order :pay)
+    (tk/apply-signal shipment-fsm order :ship)))
+
+completed
+;; => {:state :completed}
+
+(tk/done? shipment-fsm completed)
+;; => true
+```
+
+- A final state has no substates or transitions. `tk/done?` is true for a
+  value in a top-level final state, and a signal to it throws
+  `:tilakone.core/missing-transition`, as there's no transition to take.
+- The `:done` transitions run after the final state's `:enter` actions, in
+  the same `apply-signal`, and their guards and actions get the signal.
+- Being done is worked out from the current state, not stored: if the
+  guards reject every `:done` transition, they're checked again after the
+  next signal, while the state is still done.
+
 ### Storing the state
 
 `tk/state->leaves` and `tk/leaves->state` turn the current state into its
@@ -656,10 +705,12 @@ find substates by name. `tk/explain` also checks the chart's structure: an
 `:initial` that isn't a substate (`:tilakone.core/unknown-initial-state`), a
 parallel state without regions (`:tilakone.core/parallel-without-substates`)
 or a region without substates (`:tilakone.core/region-without-substates`),
-an `:initial` on a parallel state, an unknown `:type`, and `:always`
-transitions without `:to` or to their own state without guards.
+an `:initial` on a parallel state, an unknown `:type`, `:always` and
+`:done` transitions without `:to`, an `:always` transition to its own state
+without guards, a final state with substates or transitions, and `:done` on
+a state without substates.
 
-Not supported: history states, final states, delayed (`after`) transitions, and invoked services. Delays and services need a
+Not supported: history states, delayed (`after`) transitions, and invoked services. Delays and services need a
 clock or a running process, which tilakone leaves to you: e.g. a scheduled
 job that sends a `:timeout` signal.
 

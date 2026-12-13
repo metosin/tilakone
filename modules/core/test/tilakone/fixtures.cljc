@@ -42,7 +42,9 @@
    "state in a path"              (assoc document :state-path [:workflow :state])
    "eventless transitions"        {:states [{:name :a, :always [{:to :b, :guards [:g], :actions [:x]} {:to :c}]}
                                             {:name :b, :always [{:to :b, :guards [:g]}]}
-                                            {:name :c}]}})
+                                            {:name :c}]}
+   "final states"                 {:states [{:name :a, :done [{:to :c, :guards [:g]}], :states [{:name :b, :type :final}]}
+                                            {:name :c, :type :final}]}})
 
 (def invalid
   "FSMs whose parts don't fit together, with the error types core validation
@@ -62,6 +64,14 @@
    "eventless transition to its own state without guards"
    {:fsm   (assoc-in document [:states 2 :always] [{:to :approved}])
     :types #{::tk/eventless-loop}}
+
+   "final state with transitions"
+   {:fsm   (update-in document [:states 2] assoc :type :final, :transitions [{:on :reopen, :to :draft}])
+    :types #{::tk/invalid-final-state}}
+
+   ":done on a state without substates"
+   {:fsm   (assoc-in document [:states 2 :done] [{:to :draft}])
+    :types #{::tk/done-without-substates}}
 
    "instance data in the FSM"
    {:fsm   (assoc document :state :draft, :value {:title "Report"})

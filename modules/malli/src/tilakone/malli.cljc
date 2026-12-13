@@ -60,7 +60,8 @@
                              [:enter {:optional true} guards-and-actions]
                              [:stay {:optional true} guards-and-actions]
                              [:leave {:optional true} guards-and-actions]
-                             [:type {:optional true} [:enum :parallel]]
+                             [:type {:optional true} [:enum :parallel :final]]
+                             [:done {:optional true} [:sequential eventless]]
                              [:initial {:optional true} :any]
                              [:states {:optional true} [:sequential [:ref ::state]]]]]
      [:map

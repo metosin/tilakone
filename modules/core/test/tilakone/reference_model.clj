@@ -7,7 +7,7 @@
   sets of state names, and uses nothing of tilakone.
 
   It covers what the generator makes: `:on` matched with `=`, eventless
-  `:always` transitions, guards on the transitions only (`[:in s]` and
+  `:always` transitions, final states and `:done` transitions, guards on the transitions only (`[:in s]` and
   `[:not-in s]`), and `:enter`, `:leave` and `:stay` actions on the states."
   (:require [clojure.set :as set]))
 
@@ -36,6 +36,17 @@
 (defn compound? [c s] (boolean (seq (children c s))))
 
 (defn parallel? [c s] (and (compound? c s) (= :parallel (get-in c [:state s :type]))))
+
+(defn final? [c s] (= :final (get-in c [:state s :type])))
+
+(defn- done?
+  "A state with substates is done when its active substate is final, a
+  parallel state when all its regions are done."
+  [c active s]
+  (cond
+    (parallel? c s) (every? #(done? c active %) (children c s))
+    (compound? c s) (boolean (some #(and (final? c %) (contains? active %)) (children c s)))
+    :else false))
 
 (defn- below?
   "`true` if `s` is a proper descendant of `a`. Everything is below `nil`."
@@ -157,12 +168,14 @@
           selected))
 
 (defn- eventless-candidates
-  "The `:always` transitions, found from the leaf: the leaf's first, then its
-  parent's, up to the top."
-  [c leaf]
-  (for [source         (cons leaf (ancestors* c leaf))
-        [i transition] (map-indexed vector (get-in c [:state source :always]))]
-    {:leaf leaf, :source source, :key [source :always i], :transition transition}))
+  "The `:always` transitions, and the `:done` ones of a state that is done,
+  found from the leaf: the leaf's first, then its parent's, up to the top."
+  [c active leaf]
+  (for [source            (cons leaf (ancestors* c leaf))
+        [k i transition] (concat (map-indexed #(vector :always %1 %2) (get-in c [:state source :always]))
+                                 (when (done? c active source)
+                                   (map-indexed #(vector :done %1 %2) (get-in c [:state source :done]))))]
+    {:leaf leaf, :source source, :key [source k i], :transition transition}))
 
 (defn- leaves-of [c active]
   (by-order c (remove #(compound? c %) active)))
@@ -202,7 +215,7 @@
   last first, then each transition's own actions and the `[:stay s]` of the
   states it stays in (and no other transition leaves), innermost first, then
   `[:enter s]` outermost and first first. After the signal's step, the
-  allowed `:always` transitions are taken, a step at a time, until none is;
+  allowed `:always` and `:done` transitions are taken, a step at a time, until none is;
   `{:outcome :loop}` after 100 of them."
   [c active signal]
   (let [result (micro-step c active (map #(candidates c % signal) (leaves-of c active)))]
@@ -210,7 +223,7 @@
       result
       (loop [result (assoc result :steps 1), n 0]
         (let [active    (:active result)
-              eventless (micro-step c active (map #(eventless-candidates c %) (leaves-of c active)))]
+              eventless (micro-step c active (map #(eventless-candidates c active %) (leaves-of c active)))]
           (cond
             (not= :ok (:outcome eventless)) result
             (= n 100) {:outcome :loop}

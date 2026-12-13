@@ -7,6 +7,7 @@
             [tilakone.core-test]
             [tilakone.diagram-test]
             [tilakone.eventless-test]
+            [tilakone.final-test]
             [tilakone.hierarchy-test]
             [tilakone.parallel-test]
             [tilakone.queries-test]
@@ -24,6 +25,7 @@
                'tilakone.core-test
                'tilakone.diagram-test
                'tilakone.eventless-test
+               'tilakone.final-test
                'tilakone.hierarchy-test
                'tilakone.parallel-test
                'tilakone.queries-test

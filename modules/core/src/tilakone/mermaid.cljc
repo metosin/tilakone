@@ -13,7 +13,8 @@
   "Returns the FSM as a Mermaid state diagram (`stateDiagram-v2`). States are
   labelled with their name, and described with their `:desc` and `:enter`,
   `:stay` and `:leave` guards and actions. Transitions are labelled with their
-  signal (`*` for `tilakone.core/_`), guards and actions. Options as in
+  signal (`*` for `tilakone.core/_`), guards and actions. A final state
+  (`:type :final`) has a transition to `[*]`. Options as in
   `tilakone.diagram/model`, e.g. `:value` to highlight the value's current
   state."
   ([fsm] (transform fsm nil))
@@ -21,8 +22,10 @@
    (let [{:keys [states transitions] :as model} (d/model fsm options)]
      (with-out-str
        (println "stateDiagram-v2")
-       (letfn [(print-state [indent {:keys [id label details initial parallel?]}]
+       (letfn [(print-state [indent {:keys [id label details initial parallel? final?]}]
                  (println (str indent "state \"" (text label) "\" as " id))
+                 (when final?
+                   (println (str indent id " --> [*]")))
                  (if (or initial parallel?)
                    ; A state with substates is a composite state, which can't
                    ; have a description, so its details are in a note:
