@@ -1,4 +1,11 @@
-# Unreleased  Breaking changes
+# 1.0.0-alpha1  (unreleased)  Breaking changes
+
+An alpha: the API, mainly the statechart semantics, can still change based on use.
+
+Upgrading from 0.0.4? See [docs/upgrading-from-0.0.4.md](docs/upgrading-from-0.0.4.md): the code changes, and how to
+migrate definitions and entities stored in a database.
+
+## Changes
 
 - **Breaking:** The FSM is only the definition, and the current state is in your own data. `apply-signal`,
   `apply-guards` and `transfers-to` take the FSM, the value and the signal: `(tk/apply-signal fsm document :submit)`
@@ -107,6 +114,8 @@
 - New example `examples/example/document_workflow.clj`: definitions and entities in a database, versioned definitions,
   guards and actions with parameters, signals with data, and schemas stored in the definition. The examples are run by
   tests. ([#30](https://github.com/metosin/tilakone/issues/30))
+- The bundle `metosin/tilakone` (`modules/all`, before `modules/uber`) includes the Malli module too.
+- `tilakone.util` is internal: no compatibility promise.
 - Maintenance: CI on GitHub Actions (tests on Java 11–25, ClojureScript compile check, clj-kondo), tests use
   matcher-combinators, LICENSE file added.
 

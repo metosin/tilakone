@@ -56,5 +56,5 @@
             "perf"       ["with-profile" "+perf" "run" "-m" "tilakone.perf"]
             "prof"       ["with-profile" "+prof" "run" "-m" "tilakone.prof"]
             "test-docs"  ["with-profile" "+gen-doc-tests" "do"
-                          ["run" "-m" "lread.test-doc-blocks" "gen-tests" "README.md"]
+                          ["run" "-m" "lread.test-doc-blocks" "gen-tests" "README.md" "docs/upgrading-from-0.0.4.md"]
                           ["test"]]})

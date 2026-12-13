@@ -18,10 +18,11 @@ Status: maintained again, preparing a new release.
 > [!WARNING]
 > This README documents **unreleased** changes on the default branch. The latest
 > release on Clojars, `0.0.4`, has a different API, and the examples below won't
-> work with it. **Using 0.0.4? See [README-0.0.4.md](README-0.0.4.md).** See
-> [CHANGELOG.md](CHANGELOG.md) for the differences. The next release, which brings
-> tilakone back to maintained status, will be a new major version (likely `0.2.0` or
-> `1.0.0`).
+> work with it. **Using 0.0.4? See [README-0.0.4.md](README-0.0.4.md).** To upgrade,
+> including data stored with 0.0.4, see
+> [docs/upgrading-from-0.0.4.md](docs/upgrading-from-0.0.4.md). The next release, which brings
+> tilakone back to maintained status, will be `1.0.0-alpha1`: an alpha, so the API, mainly
+> the statechart semantics, can still change based on use.
 
 > **Tilakone (_eng._ State machine)**
 > 
@@ -48,20 +49,19 @@ All bundled:
 
 <!-- :test-doc-blocks/skip -->
 ```clj
-[metosin/tilakone "1.0.0-SNAPSHOT"]
+[metosin/tilakone "1.0.0-alpha1-SNAPSHOT"]
 ```
 
 Optionally, the modules can be required separately:
 
 <!-- :test-doc-blocks/skip -->
 ```clj
-[metosin/tilakone.core "1.0.0-SNAPSHOT"]
-[metosin/tilakone.schema "1.0.0-SNAPSHOT"]  ; Prismatic Schema for the FSM shape
-[metosin/tilakone.malli "1.0.0-SNAPSHOT"]   ; Malli schemas for the FSM shape
+[metosin/tilakone.core "1.0.0-alpha1-SNAPSHOT"]
+[metosin/tilakone.schema "1.0.0-alpha1-SNAPSHOT"]  ; Prismatic Schema for the FSM shape
+[metosin/tilakone.malli "1.0.0-alpha1-SNAPSHOT"]   ; Malli schemas for the FSM shape
 ```
 
-`metosin/tilakone` bundles the core and the Schema module; the Malli module is
-added separately.
+`metosin/tilakone` bundles the core, the Schema module and the Malli module.
 
 ## Intro
 
