@@ -39,11 +39,15 @@
   "The compiled data of the FSM, if it's compiled from its current
   `source-keys`."
   [fsm]
-  (let [c (-> fsm meta ::compiled)]
+  (let [c      (-> fsm meta ::compiled)
+        source (:source c)]
     (when (and c
-               (identical? (get-in c [:source :states]) (:states fsm))
+               (identical? (:states source) (:states fsm))
                ; The others are small, and may be given again in each call's options:
-               (every? #(= (get-in c [:source %]) (get fsm %)) (rest source-keys)))
+               (every? (fn [k]
+                         (let [a (get source k), b (get fsm k)]
+                           (or (identical? a b) (= a b))))
+                       (rest source-keys)))
       c)))
 
 (defn compiled? [fsm]
@@ -68,10 +72,23 @@
            acc
            states)))
 
+(defn- paths
+  "The path of each state: the names of its ancestors and the state, from the
+  top."
+  [{:keys [index parent]}]
+  (into {}
+        (for [state-name (keys index)]
+          [state-name (loop [path (list state-name)]
+                        (if-let [p (get parent (first path))]
+                          (recur (conj path p))
+                          (vec path)))])))
+
 (defn- build [fsm extra]
-  (vary-meta fsm assoc ::compiled (merge extra
-                                         {:source (select-keys fsm source-keys)}
-                                         (state-index (:states fsm)))))
+  (let [index (state-index (:states fsm))]
+    (vary-meta fsm assoc ::compiled (merge extra
+                                           {:source (select-keys fsm source-keys)
+                                            :paths  (paths index)}
+                                           index))))
 
 (defn compile-fsm
   "Returns the FSM with its compiled data in the metadata. Without `extra`,
@@ -91,11 +108,24 @@
   [fsm]
   (:checks (compiled fsm)))
 
+(defn- data
+  "The compiled data: cached in the internal context (see `with-data`), or
+  from the FSM's metadata, compiling it if needed."
+  [fsm]
+  (or (::data fsm) (-> fsm (compile-fsm) (compiled))))
+
+(defn with-data
+  "The FSM with its compiled data cached in it, for the internal context of a
+  signal, so that looking up states doesn't check each time that the compiled
+  data is current. Not for the FSM given to callbacks, see `callback-fsm`."
+  [fsm]
+  (assoc fsm ::data (data fsm)))
+
 (defn state
   "The state with the given name. Uses the compiled index; an uncompiled FSM is
   compiled for this lookup, which costs about the same as a linear search."
   [fsm state-name]
-  (-> fsm (compile-fsm) (compiled) :index (get state-name)))
+  (-> fsm (data) :index (get state-name)))
 
 (defn current-state [fsm]
   (state fsm (-> fsm :state)))
@@ -128,24 +158,19 @@
 (defn parent
   "The name of the state's parent state, or `nil` for a top-level state."
   [fsm state-name]
-  (-> fsm (compile-fsm) (compiled) :parent (get state-name)))
+  (-> fsm (data) :parent (get state-name)))
 
 (defn path
   "The names of the state's ancestors and the state, from the top, or `nil` if
   there's no such state."
   [fsm state-name]
-  (let [{:keys [index parent]} (-> fsm (compile-fsm) (compiled))]
-    (when (contains? index state-name)
-      (loop [path (list state-name)]
-        (if-let [p (get parent (first path))]
-          (recur (conj path p))
-          (vec path))))))
+  (-> fsm (data) :paths (get state-name)))
 
 (defn in-order
   "The state names in document order: depth first, parents before their
   substates."
   [fsm state-names]
-  (let [order (-> fsm (compile-fsm) (compiled) :order)]
+  (let [order (-> fsm (data) :order)]
     (vec (sort-by #(get order %) state-names))))
 
 (defn- descendant?
@@ -186,7 +211,10 @@
 (defn leaves
   "The innermost of the active states, in document order."
   [fsm active]
-  (in-order fsm (remove #(compound? (state fsm %)) active)))
+  (if (= 1 (count active))
+    ; Without substates:
+    (vec active)
+    (in-order fsm (remove #(compound? (state fsm %)) active))))
 
 (defn- common-ancestor
   "The deepest state in both paths, or `nil` if they have none in common."
@@ -238,12 +266,26 @@
   (let [current (:state fsm)
         active  (active-states fsm)
         target  (:to transition)]
-    (if (or (nil? target) (= target current source))
+    (cond
+      (or (nil? target) (= target current source))
       {:stay   (vec (reverse (drop-while #(not= source %) (path fsm current))))
        :exit   []
        :enter  []
        :active active
        :to     current}
+
+      ; The fast path, e.g. for all transitions of an FSM without substates:
+      ; between two top-level states without substates.
+      (and (= active #{current})
+           (nil? (parent fsm target))
+           (not (compound? (state fsm target))))
+      {:stay   []
+       :exit   [current]
+       :enter  [target]
+       :active #{target}
+       :to     target}
+
+      :else
       (let [domain     (transition-domain fsm source target)
             path-below (below (path fsm target) domain)
             on-path?   (set path-below)
@@ -277,17 +319,16 @@
   outermost first. Or, when no state is left, the transition's own and the
   `:stay` ones of the states that stay, innermost first."
   ([fn-type fsm transition] (get-transition-fns fn-type fsm (:state fsm) transition))
-  ([fn-type fsm source transition]
-   (let [{:keys [stay exit enter]} (transition-plan fsm source transition)
-         fns-of                    (fn [k state-names]
-                                     (mapcat #(-> fsm (state %) k fn-type) state-names))]
+  ([fn-type fsm source transition] (get-transition-fns fn-type fsm source transition (transition-plan fsm source transition)))
+  ([fn-type fsm _source transition {:keys [stay exit enter]}]
+   (let [fns-of (fn [k state-names]
+                  (mapcat #(-> fsm (state %) k fn-type) state-names))]
      (concat (fns-of :leave exit)
              (-> transition fn-type)
              (fns-of :enter enter)
              (fns-of :stay stay)))))
 
 (def ^:private get-transition-guards (partial get-transition-fns :guards))
-(def ^:private get-transition-actions (partial get-transition-fns :actions))
 
 ;;
 ;; Callbacks:
@@ -302,14 +343,15 @@
   transition was found from, `:source` the state whose transition it is, and
   `:active` the set of active states."
   ([fsm signal transition] (callback-fsm fsm signal (:state fsm) transition))
-  ([fsm signal source transition]
+  ([fsm signal source transition] (callback-fsm fsm signal source transition (transition-plan fsm source transition)))
+  ([fsm signal source transition plan]
    (-> fsm
-       (dissoc :value)
+       (dissoc :value ::data)
        (assoc :signal signal
               :source source
               :active (active-states fsm)
               :transition transition
-              :to-state (:to (transition-plan fsm source transition))))))
+              :to-state (:to plan)))))
 
 ;;
 ;; Guards:
@@ -348,9 +390,10 @@
   ([fsm signal transition] (apply-guards fsm signal (:state fsm) transition))
   ([fsm signal source transition]
    (let [value (-> fsm :value)
-         fsm   (callback-fsm fsm signal source transition)]
-     (->> (get-transition-guards fsm source transition)
-          (map #(try-guard fsm value %))
+         plan  (transition-plan fsm source transition)
+         cb    (callback-fsm fsm signal source transition plan)]
+     (->> (get-transition-guards fsm source transition plan)
+          (map #(try-guard cb value %))
           (seq)))))
 
 ;;
@@ -404,13 +447,14 @@
   guard that rejected the transition) if it was not allowed."
   [fsm signal {:keys [source transition] :as candidate}]
   (let [value    (-> fsm :value)
-        fsm      (callback-fsm fsm signal source transition)
+        plan     (transition-plan fsm source transition)
+        cb       (callback-fsm fsm signal source transition plan)
         rejected (some (fn [guard]
-                         (let [result (try-guard fsm value guard)]
+                         (let [result (try-guard cb value guard)]
                            (when-not (:allow? result)
                              result)))
-                       (get-transition-guards fsm source transition))]
-    (cond-> (assoc candidate :allow? (nil? rejected))
+                       (get-transition-guards fsm source transition plan))]
+    (cond-> (assoc candidate :allow? (nil? rejected), :plan plan)
       rejected (assoc :rejected-by-guards [rejected]))))
 
 (defn- missing-transition! [fsm signal]
@@ -487,7 +531,7 @@
                             (reduce (fn [rejected candidate]
                                       (let [check (check-transition ctx signal candidate)]
                                         (if (:allow? check)
-                                          (reduced (assoc check :plan (transition-plan ctx (:source check) (:transition check))))
+                                          (reduced check)
                                           (conj rejected check))))
                                     []
                                     leaf-candidates)))
@@ -513,31 +557,91 @@
 ;; Actions:
 ;;
 
+;; The actions of the transitions taken for a signal run in three batches, as
+;; in XState and SCXML: the `:leave` actions of all the states left, innermost
+;; and last first; then each transition's own actions, and the `:stay` actions
+;; of the states it stays in (and no other transition leaves); then the `:enter`
+;; actions of all the states entered, outermost and first first. Each action is
+;; called with the transition it belongs to.
+
+(declare batch-actions*)
+
+(defn- run-actions
+  "Calls `action!` with each `[fsm action]` in turn, and returns the new value."
+  [action! value fsm-actions]
+  (reduce (fn [value [fsm action]]
+            (when-not action!
+              (missing-fn! :tilakone.core/missing-action-fn :action! :action action fsm))
+            (action! (assoc fsm :action action) value))
+          value
+          fsm-actions))
+
+(defn- state-actions
+  "`[fsm action]` for the `k` actions (`:leave`, `:enter`) of each state, with
+  the states as `[fsm state-name]`."
+  [fsm k fsm-states]
+  (for [[ctx state-name] fsm-states
+        action (-> fsm (state state-name) k :actions)]
+    [ctx action]))
+
+(defn- batch-actions
+  "The `[fsm action]` of taking the selected transitions, in order."
+  [fsm signal selected]
+  (if (= 1 (count selected))
+    ; One transition: its plan has the states in order already.
+    (let [{:keys [leaf source transition plan]} (first selected)
+          ctx                                    (callback-fsm (assoc fsm :state leaf) signal source transition plan)]
+      (map (fn [action] [ctx action])
+           (get-transition-fns :actions fsm source transition plan)))
+    (batch-actions* fsm signal selected)))
+
+(defn- batch-actions*
+  [fsm signal selected]
+  (let [steps  (for [{:keys [leaf source transition plan]} selected]
+                 {:ctx  (callback-fsm (assoc fsm :state leaf) signal source transition plan)
+                  :plan plan})
+        left   (set (mapcat (comp :exit :plan) steps))
+        order  (-> fsm (data) :order)
+        by     (fn [k] (for [{:keys [ctx plan]} steps, state-name (get plan k)] [ctx state-name]))]
+    (concat
+     (state-actions fsm :leave (sort-by (comp - order second) (by :exit)))
+     (for [{:keys [ctx plan]} steps
+           action (concat (-> ctx :transition :actions)
+                          (->> (:stay plan)
+                               (remove left)
+                               (mapcat #(-> fsm (state %) :stay :actions))))]
+       [ctx action])
+     (state-actions fsm :enter (->> (by :enter)
+                                    (sort-by (comp order second))
+                                    (reduce (fn [[seen acc] [_ state-name :as x]]
+                                              (if (seen state-name)
+                                                [seen acc]
+                                                [(conj seen state-name) (conj acc x)]))
+                                            [#{} []])
+                                    (second))))))
+
 (defn apply-actions
   "Runs the actions of taking the transition of the `source` state (default the
   current state) and returns the new value."
   ([fsm signal transition] (apply-actions fsm signal (:state fsm) transition))
   ([fsm signal source transition]
-   (let [action! (-> fsm :action!)
-         value   (-> fsm :value)
-         fsm     (callback-fsm fsm signal source transition)]
-     (reduce (fn [value action]
-               (when-not action!
-                 (missing-fn! :tilakone.core/missing-action-fn :action! :action action fsm))
-               (action! (assoc fsm :action action) value))
-             value
-             (get-transition-actions fsm source transition)))))
+   (run-actions (:action! fsm)
+                (:value fsm)
+                (batch-actions fsm signal [{:leaf       (:state fsm)
+                                            :source     source
+                                            :transition transition
+                                            :plan       (transition-plan fsm source transition)}]))))
 
 (defn take-transitions
-  "Takes the selected transitions (see `select-transitions`) one by one, and
-  returns `{:value <the new value>, :active <the new active states>}`. With
-  `actions? false`, runs no actions, e.g. to find out where the transitions
-  lead."
+  "Takes the selected transitions (see `select-transitions`), and returns
+  `{:value <the new value>, :active <the new active states>}`. The selected
+  transitions don't leave the same states, so the states they leave and enter
+  are combined. With `actions? false`, runs no actions, e.g. to find out where
+  the transitions lead."
   [fsm signal selected actions?]
-  (reduce (fn [{:keys [value active]} {:keys [leaf source transition]}]
-            (let [ctx (assoc fsm :state leaf :active active :value value)]
-              {:value  (if actions? (apply-actions ctx signal source transition) value)
-               :active (:active (transition-plan ctx source transition))}))
-          {:value  (:value fsm)
-           :active (active-states fsm)}
-          selected))
+  (let [active (active-states fsm)]
+    {:value  (if actions?
+               (run-actions (:action! fsm) (:value fsm) (batch-actions fsm signal selected))
+               (:value fsm))
+     :active (-> (apply disj active (mapcat (comp :exit :plan) selected))
+                 (into (mapcat (comp :enter :plan) selected)))}))

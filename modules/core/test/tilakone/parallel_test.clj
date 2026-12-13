@@ -171,3 +171,33 @@
   (testing "unknown :type"
     (is (match? [{:type ::tk/unknown-state-type, :state :p, :state-type :concurrent}]
                 (tk/explain {:states [{:name :p, :type :concurrent}]})))))
+
+(deftest several-transitions-test
+  (let [fsm {:states  [(state :p
+                              :type :parallel
+                              :states [(state :ra
+                                              :states [(state :a1 :transitions [{:on :go, :to :done, :actions [:t-a]}
+                                                                                {:on :both, :to :a2, :actions [:t-a]}])
+                                                       (state :a2)])
+                                       (state :rb
+                                              :states [(state :b1 :transitions [{:on :go, :actions [:t-b]}
+                                                                                {:on :both, :to :b2, :actions [:t-b]}])
+                                                       (state :b2)])])
+                       (state :done)]
+             :action! (fn [{:keys [action]} value] (update value :log (fnil conj []) action))}
+        start {:state {:p {:ra :a1, :rb :b1}}}]
+    (testing "all states are left first, innermost and last first, then the transitions' own actions, then states are entered"
+      (is (= {:state {:p {:ra :a2, :rb :b2}}
+              :log   [[:leave :b1] [:leave :a1] :t-a :t-b [:enter :a2] [:enter :b2]]}
+             (tk/apply-signal fsm start :both))))
+
+    (testing "a transition without :to runs after the states are left, but not the :stay actions of the states left"
+      (is (= {:state :done
+              :log   [[:leave :b1] [:leave :rb] [:leave :a1] [:leave :ra] [:leave :p] :t-a :t-b [:enter :done]]}
+             (tk/apply-signal fsm start :go))))
+
+    (testing "the same with the regions in the other order"
+      (let [fsm (update-in fsm [:states 0 :states] (comp vec reverse))]
+        (is (= {:state :done
+                :log   [[:leave :a1] [:leave :ra] [:leave :b1] [:leave :rb] [:leave :p] :t-b :t-a [:enter :done]]}
+               (tk/apply-signal fsm start :go)))))))

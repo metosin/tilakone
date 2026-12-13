@@ -258,7 +258,8 @@
   "The internal view of a compiled FSM and a value: the FSM with the `:active`
   states, the first innermost one as `:state`, and the `:value`."
   [fsm value]
-  (let [state  (current-state fsm value)
+  (let [fsm    (u/with-data fsm)
+        state  (current-state fsm value)
         result (resolve-state fsm state)]
     (case result
       ::unknown-state
@@ -328,7 +329,7 @@
          ctx      (context fsm value)
          selected (u/select-transitions! ctx signal)
          {value' :value, active :active} (u/take-transitions ctx signal selected true)
-         to-state (active->state fsm active)
+         to-state (active->state ctx active)
          value'   (set-state fsm value' to-state)]
      (check-value! fsm value' to-state)
      {:value       value'
@@ -372,7 +373,7 @@
        (let [ctx                (context fsm value)
              {:keys [selected]} (u/select-transitions ctx signal)]
          (when (seq selected)
-           (active->state fsm (:active (u/take-transitions ctx signal selected false)))))))))
+           (active->state ctx (:active (u/take-transitions ctx signal selected false)))))))))
 
 ;;
 ;; Queries:
