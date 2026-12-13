@@ -287,3 +287,19 @@
       (is (not (m/validate schema {:state {:fulfillment {:payment :paid, :shipping :shipped}}, :paid-by "ann"})))
       (is (m/validate schema {:state {:fulfillment {:payment :paid, :shipping :shipped}}, :paid-by "ann", :tracking "x"}))
       (is (not (m/validate schema {:state {:fulfillment {:payment :paid}}, :paid-by "ann"}))))))
+
+(deftest value-schema-shape-test
+  (testing "without substates, a :multi on the state name, as before"
+    (is (= [:new :paid :shipped] (map first (drop 2 (tkm/value-schema order))))))
+
+  (testing "a parallel state's schema grows with its states, not with their combinations"
+    (let [region (fn [r] {:name   r
+                          :states (vec (for [i (range 5)]
+                                         {:name         (keyword (str (name r) i))
+                                          :value-schema [:map [(keyword (str (name r) i)) :int]]}))})
+          fsm    {:states [{:name :p, :type :parallel, :states (mapv region [:a :b :c])}]}
+          schema (tkm/value-schema fsm)]
+      (is (= 15 (count (filter #(and (keyword? %) (re-matches #"[abc]\d" (name %))) (flatten schema))))
+          "each state once, in its region's :multi")
+      (is (m/validate schema {:state {:p {:a :a1, :b :b2, :c :c3}}, :a1 1, :b2 2, :c3 3}))
+      (is (not (m/validate schema {:state {:p {:a :a1, :b :b2, :c :c3}}, :a1 1, :b2 2}))))))

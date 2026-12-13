@@ -88,60 +88,60 @@
     (and (= :map (m/type base)) (= :map (m/type state-schema))) (mu/merge base state-schema)
     :else [:and base state-schema]))
 
-(defn- configurations
-  "Every combination of active states the FSM can be in, each in document
-  order, as `tilakone.core/active-states` returns them."
-  [fsm states]
-  (mapcat (fn [state]
-            (let [state-name (:name state)]
-              (cond
-                (u/parallel? state)
-                (map #(into [state-name] cat %)
-                     (reduce (fn [combinations region]
-                               (for [c combinations, r (configurations fsm [region])]
-                                 (conj c r)))
-                             [[]]
-                             (:states state)))
+(defn- state-schema
+  "The schema of a value in the state: the `inherited` schema (of the FSM and
+  the state's ancestors) with the state's own `:value-schema` merged on top,
+  and for a state with substates, a `:multi` on its current substate; for a
+  parallel state, one for each region."
+  [fsm state-name inherited]
+  (let [state  (u/state fsm state-name)
+        merged (combine inherited (some-> (:value-schema state) (m/schema)))]
+    (cond
+      (u/parallel? state)
+      (into (if merged [:and merged] [:and])
+            (for [region (:states state)]
+              (state-schema fsm (:name region) nil)))
 
-                (u/compound? state)
-                (map #(into [state-name] %) (configurations fsm (:states state)))
+      (u/compound? state)
+      (into [:multi {:dispatch (fn [value]
+                                 (some #(when (= state-name (u/parent fsm %)) %)
+                                       (tk/active-states fsm value)))}]
+            (for [substate (:states state)]
+              [(:name substate) (state-schema fsm (:name substate) merged)]))
 
-                :else [[state-name]])))
-          states))
+      :else
+      (or merged :any))))
 
 (defn value-schema
   "Returns the Malli schema of the FSM's values, or `nil` if neither the FSM nor
-  its states have a `:value-schema`: a `:multi` on the value's active states
-  (read with `tilakone.core/active-states`), where each one's schema is the
-  FSM's `:value-schema` with the `:value-schema`s of the states merged on top,
-  from the top: a value in `{:awaiting-approval :pending}` matches the FSM's,
-  the `:awaiting-approval` state's and the `:pending` state's schemas.
+  its states have a `:value-schema`: a `:multi` on the value's current state
+  (read with `tilakone.core/current-state`), where each state's schema is the
+  FSM's `:value-schema` with the state's own `:value-schema` merged on top.
 
       (value-schema {:value-schema [:map [:title :string]]
                      :states       [{:name :draft}
                                     {:name :in-review, :value-schema [:map [:amount pos-int?]]}]})
       ;=> [:multi {:dispatch ...}
-      ;    [[:draft] [:map [:title :string]]]
-      ;    [[:in-review] [:map [:title :string] [:amount pos-int?]]]]
+      ;    [:draft [:map [:title :string]]]
+      ;    [:in-review [:map [:title :string] [:amount pos-int?]]]]
 
-  With parallel states, there's an entry for every combination of their
-  regions' states.
+  With substates, a state's schema is a `:multi` on its current substate, with
+  the schemas merged from the top: a value in `{:awaiting-approval :pending}`
+  matches the FSM's, the `:awaiting-approval` state's and the `:pending`
+  state's schemas. A parallel state's schema is an `:and` of its regions'
+  schemas, so the schema grows with the number of states, not with their
+  combinations.
 
   Options: `:value-schema`, the base schema if the FSM has none, e.g. from code."
   ([fsm] (value-schema fsm nil))
   ([fsm options]
-   (let [base   (some-> (or (:value-schema fsm) (:value-schema options)) (m/schema))
+   (let [base (some-> (or (:value-schema fsm) (:value-schema options)) (m/schema))
          ; Indexes the states, without checking the FSM:
-         fsm    (u/compile-fsm fsm)]
+         fsm  (u/compile-fsm fsm)]
      (when (or base (some :value-schema (u/all-states (:states fsm))))
-       (into [:multi {:dispatch (fn [value] (tk/active-states fsm value))}]
-             (for [active (configurations fsm (:states fsm))]
-               [active
-                (or (reduce (fn [schema state-name]
-                              (combine schema (some-> (u/state fsm state-name) :value-schema (m/schema))))
-                            base
-                            active)
-                    :any)]))))))
+       (into [:multi {:dispatch (fn [value] (first (tk/active-states fsm value)))}]
+             (for [state (:states fsm)]
+               [(:name state) (state-schema fsm (:name state) base)]))))))
 
 (defn registry-schemas
   "The `:guard-schema` and `:action-schema` of a `tilakone.registry` registry:
