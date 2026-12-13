@@ -2,6 +2,6 @@
 
 set -e
 
-for ext in core schema malli uber; do
+for ext in core schema malli all; do
   ( cd ./modules/$ext; lein "$@"; )
 done

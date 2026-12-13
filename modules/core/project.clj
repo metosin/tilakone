@@ -1,4 +1,4 @@
-(defproject metosin/tilakone.core "1.0.0-SNAPSHOT"
+(defproject metosin/tilakone.core "1.0.0-alpha1-SNAPSHOT"
   :description "Finite state machines and statecharts as data"
   :url "https://github.com/metosin/tilakone"
   :license {:name "Eclipse Public License"

@@ -1,4 +1,6 @@
 (ns tilakone.util
+  "Internal: the implementation of `tilakone.core`. No compatibility promise:
+  these functions can change or go away in any release. Use `tilakone.core`."
   (:require [clojure.set :as set]
             #?@(:cljs [[goog.string :as gstring]
                        [goog.string.format]])))

@@ -1,4 +1,25 @@
-# Unreleased  Breaking changes
+# 1.0.0-alpha1  (unreleased)  Breaking changes
+
+An alpha: the API, mainly the statechart semantics, can still change based on use.
+
+## Upgrading from 0.0.4
+
+Almost every function changed. The main differences, each detailed below:
+
+- The FSM is only the definition. The current state is in your own data (`:state` by default), and
+  `(tk/apply-signal fsm value signal)` returns the value as updated by the actions, with the new state.
+- Plain keys instead of `:tilakone.core/*` keys: `:states`, `:name`, `:transitions`, `:on`, `:to`, `:guards`,
+  `:actions`, `:guard?`, `:action!`, `:match?`. The any-signal marker `_` is still `:tilakone.core/_`.
+- `:guard?` and `:action!` are called as `(fn [fsm value] ...)`, and actions return the new value.
+- Errors are `ex-info`s with a namespaced `:type`, e.g. `:tilakone.core/rejected-by-guard`, and an exception thrown by
+  a guard propagates instead of rejecting the transition.
+- Compile a definition once with `tk/compile`, and check it with `tk/explain`.
+- `metosin/tilakone` bundles the core with the Schema and Malli modules. Depend on `metosin/tilakone.core` and the
+  module you need to avoid the other schema library.
+
+The old API is documented in [README-0.0.4.md](README-0.0.4.md).
+
+## Changes
 
 - **Breaking:** The FSM is only the definition, and the current state is in your own data. `apply-signal`,
   `apply-guards` and `transfers-to` take the FSM, the value and the signal: `(tk/apply-signal fsm document :submit)`
@@ -107,6 +128,8 @@
 - New example `examples/example/document_workflow.clj`: definitions and entities in a database, versioned definitions,
   guards and actions with parameters, signals with data, and schemas stored in the definition. The examples are run by
   tests. ([#30](https://github.com/metosin/tilakone/issues/30))
+- The bundle `metosin/tilakone` (`modules/all`, before `modules/uber`) includes the Malli module too.
+- `tilakone.util` is internal: no compatibility promise.
 - Maintenance: CI on GitHub Actions (tests on Java 11–25, ClojureScript compile check, clj-kondo), tests use
   matcher-combinators, LICENSE file added.
 
