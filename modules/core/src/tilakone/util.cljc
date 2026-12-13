@@ -461,22 +461,35 @@
     (cond-> (assoc candidate :allow? (nil? rejected), :plan plan)
       rejected (assoc :rejected-by-guards [rejected]))))
 
+(defn- error-states
+  "The innermost active states, and how to show them in an error message:
+  one state as itself, several as a vector."
+  [fsm]
+  (let [states (leaves fsm (active-states fsm))]
+    [states (if (= 1 (count states))
+              (str (first states))
+              (pr-str states))]))
+
 (defn- missing-transition! [fsm signal]
-  (let [state-name (-> fsm (current-state) :name)]
-    (throw (ex-info (fmt "missing transition from state [%s] with signal [%s]"
-                         state-name
+  (let [[states label] (error-states fsm)]
+    (throw (ex-info (fmt "missing transition from state %s with signal [%s]"
+                         (str "[" label "]")
                          (pr-str signal))
                     {:type   :tilakone.core/missing-transition
-                     :state  state-name
+                     ; The first innermost state, and all of them:
+                     :state  (first states)
+                     :states states
                      :signal signal}))))
 
 (defn- none-allowed! [fsm signal transition-checks]
-  (let [state-name (-> fsm (current-state) :name)]
-    (throw (ex-info (fmt "transition from state [%s] with signal [%s] forbidden by guard(s)"
-                         state-name
+  (let [[states label] (error-states fsm)]
+    (throw (ex-info (fmt "transition from state %s with signal [%s] forbidden by guard(s)"
+                         (str "[" label "]")
                          (pr-str signal))
                     {:type        :tilakone.core/rejected-by-guard
-                     :state       state-name
+                     ; The first innermost state, and all of them:
+                     :state       (first states)
+                     :states      states
                      :signal      signal
                      ; Every candidate transition, with the guard that rejected it:
                      :transitions (mapv #(select-keys % [:allow? :transition :rejected-by-guards])

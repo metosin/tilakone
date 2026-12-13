@@ -248,3 +248,17 @@
     (testing "a parallel state's transition without :to runs the :stay actions of all its active substates"
       (is (= [:note [:stay :b1] [:stay :rb] [:stay :a1] [:stay :ra] [:stay :p]]
              (:log (tk/apply-signal fsm {:state {:p {:ra :a1, :rb :b1}}} :note)))))))
+
+(deftest error-data-test
+  (testing "errors name every innermost state"
+    (is (thrown-match? ExceptionInfo
+                       {:type   ::tk/missing-transition
+                        :state  :unpaid
+                        :states [:unpaid :packing]}
+                       (apply-signals started :nope)))
+    (is (= "missing transition from state [[:unpaid :packing]] with signal [:nope]"
+           (try (apply-signals started :nope) (catch ExceptionInfo e (ex-message e)))))
+    (is (thrown-match? ExceptionInfo
+                       {:type   ::tk/rejected-by-guard
+                        :states [:unpaid :packing]}
+                       (apply-signals started :ship)))))
