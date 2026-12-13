@@ -408,21 +408,17 @@
                    :signal  (-> fsm :signal)
                    data-key data})))
 
-(defn- try-guard [fsm value guard]
-  ; Checked outside the try, so that a missing function is an error and not a
-  ; rejected guard:
-  (when-not (-> fsm :guard?)
-    (missing-fn! :tilakone.core/missing-guard-fn :guard? :guard guard fsm))
-  (try
-    (let [guard?   (-> fsm :guard?)
-          response (guard? (assoc fsm :guard guard) value)]
-      {:allow? (if response true false)
-       :guard  guard
-       :result response})
-    (catch #?(:clj clojure.lang.ExceptionInfo :cljs js/Error) e
-      {:allow? false
-       :guard  guard
-       :result e})))
+(defn- run-guard
+  "Runs the guard. An exception from the `:guard?` function propagates to the
+  caller: a guard that fails (e.g. its database is down) is an error, not a
+  rejected transition."
+  [fsm value guard]
+  (let [guard?   (or (-> fsm :guard?)
+                     (missing-fn! :tilakone.core/missing-guard-fn :guard? :guard guard fsm))
+        response (guard? (assoc fsm :guard guard) value)]
+    {:allow? (if response true false)
+     :guard  guard
+     :result response}))
 
 (defn apply-guards
   "Runs all the guards of taking the transition of the `source` state (default
@@ -433,7 +429,8 @@
          plan  (transition-plan fsm source transition)
          cb    (callback-fsm fsm signal source transition plan)]
      (->> (get-transition-guards fsm source transition plan)
-          (map #(try-guard cb value %))
+          (map #(run-guard cb value %))
+          (doall)
           (seq)))))
 
 ;;
@@ -490,7 +487,7 @@
         plan     (transition-plan fsm source transition)
         cb       (callback-fsm fsm signal source transition plan)
         rejected (some (fn [guard]
-                         (let [result (try-guard cb value guard)]
+                         (let [result (run-guard cb value guard)]
                            (when-not (:allow? result)
                              result)))
                        (get-transition-guards fsm source transition plan))]

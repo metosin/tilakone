@@ -22,6 +22,10 @@ migrate definitions and entities stored in a database.
   the current `:state`, the `:transition` being taken and its target state as `:to-state`, and the `:guard` or
   `:action`, and the second argument is the value. Actions return the new value instead of the FSM.
   ([#33](https://github.com/metosin/tilakone/issues/33))
+- **Breaking:** An exception thrown by a guard propagates to the caller. Before, a guard that threw an `ex-info` (in
+  ClojureScript, any error) rejected the transition, so a failing guard, e.g. a database that is down, looked like a
+  transition that isn't allowed, and the JVM and ClojureScript behaved differently. A guard that rejects returns
+  falsey.
 - **Breaking:** The FSM data is no longer under the `:tilakone.core/process` key; it is at the top level. The "top
   level" was sometimes named `ctx`; it is now consistently named `fsm` everywhere.
 - **Breaking:** `match?` takes two arguments, the signal and the `:on` of the transition, and returns truthy if the

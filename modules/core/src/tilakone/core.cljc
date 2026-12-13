@@ -382,14 +382,16 @@
   signal, and returns a seq of tuples of `[transition guard-results]`, where
   `guard-results` is a seq of results reported by guards, each result is a map
   with `:allow?` (boolean indicating guard verdict), `:guard` (the guard data),
-  and `:result` (the return value of guard, or an exception). The `options` are
-  given to `compile`."
+  and `:result` (the return value of guard). The guards run eagerly, and an
+  exception thrown by a guard propagates. The `options` are given to
+  `compile`."
   ([fsm value signal] (apply-guards fsm value signal nil))
   ([fsm value signal options]
    (let [ctx (context (compile fsm options) value)]
      (->> (u/all-candidates ctx signal)
           (map (fn [{:keys [leaf source transition]}]
-                 [transition (u/apply-guards (assoc ctx :state leaf) signal source transition)]))))))
+                 [transition (u/apply-guards (assoc ctx :state leaf) signal source transition)]))
+          (doall)))))
 
 (defn transfers-to
   "Returns the state the signal would transfer the value to if applied (with
