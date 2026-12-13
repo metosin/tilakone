@@ -70,9 +70,11 @@
     is data, e.g. from a database.
   - `:state-path`: where the current state is in your value, a key (`:status`)
     or a path (`[:workflow :state]`). Default `:state`.
-  - `:get-state`, `:set-state`: functions `(fn [value] state)` and
-    `(fn [value state] value)`, for anything a path can't express. They take
-    precedence over `:state-path`.
+  - `:get-state`, `:set-state`: functions `(fn [fsm value] state)` and
+    `(fn [fsm value state] value)`, for anything a path can't express, e.g.
+    storing the state as its innermost states with `state->leaves` and
+    `leaves->state`, which take the `fsm`. They take precedence over
+    `:state-path`.
 
   Options, not added to the FSM:
 
@@ -129,12 +131,12 @@
   `{:awaiting-approval :pending}`. See `active-states`."
   [fsm value]
   (if-let [get-state (:get-state fsm)]
-    (get-state value)
+    (get-state fsm value)
     (get-in value (state-path fsm))))
 
 (defn- set-state [fsm value state]
   (if-let [set-state (:set-state fsm)]
-    (set-state value state)
+    (set-state fsm value state)
     (assoc-in value (state-path fsm) state)))
 
 ;;

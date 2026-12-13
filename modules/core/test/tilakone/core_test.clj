@@ -262,8 +262,8 @@
              (tk/apply-signal fsm {:workflow {:state :draft}, :id 1} :submit {:state-path [:workflow :state]}))))
 
     (testing ":get-state and :set-state for anything else"
-      (let [options {:get-state (fn [value] (keyword (:status value)))
-                     :set-state (fn [value state] (assoc value :status (name state)))}]
+      (let [options {:get-state (fn [_fsm value] (keyword (:status value)))
+                     :set-state (fn [_fsm value state] (assoc value :status (name state)))}]
         (is (= {:status "submitted"} (tk/apply-signal fsm {:status "draft"} :submit options)))
         (is (= :submitted (tk/transfers-to fsm {:status "draft"} :submit options)))))
 

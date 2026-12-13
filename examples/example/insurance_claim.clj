@@ -125,16 +125,14 @@
     :calculate-payout (assoc claim :payout (max 1 (- (min (:claimed claim) (:damage-estimate claim)) deductible)))))
 
 ;; The claim keeps its innermost states, so the state map is built from them,
-;; and back. The structure of the process is enough for that:
-(def ^:private structure (tk/compile claim-process))
-
+;; and back:
 (def process
   (tk/compile claim-process
               {:match?     match?
                :guard?     guard?
                :action!    action!
-               :get-state  (fn [claim] (tk/leaves->state structure (:states claim)))
-               :set-state  (fn [claim state] (assoc claim :states (tk/state->leaves structure state)))
+               :get-state  (fn [fsm claim] (tk/leaves->state fsm (:states claim)))
+               :set-state  (fn [fsm claim state] (assoc claim :states (tk/state->leaves fsm state)))
                :validation (tkm/create)}))
 
 ;;

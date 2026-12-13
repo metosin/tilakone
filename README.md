@@ -112,7 +112,9 @@ the document the process is about:
   `:states`, see [Statecharts](#statecharts).
 - The value is your own data, any map, with the current state under `:state`.
   Use the `:state-path` option for another key or a path (`:status`,
-  `[:workflow :state]`), or `:get-state` and `:set-state` functions.
+  `[:workflow :state]`), or `:get-state` and `:set-state` functions
+  (`(fn [fsm value] state)`, `(fn [fsm value state] value)`) to store it
+  another way, e.g. as a string.
 - `tk/apply-signal` takes the FSM, the value and the signal, and returns the
   value as updated by the actions, with the new state. A signal that has no
   matching transition, or whose transitions the guards reject, throws an
@@ -426,14 +428,13 @@ you change a chart that has values stored, check them, e.g. with
 `tk/active-states`, which returns `nil` for a state that isn't valid.
 
 To store the set, read and write it with the `:get-state` and `:set-state`
-options. They get only the value, so they use the chart compiled without
-them, here the `order-fsm` from above:
+options. They get the FSM too, for the conversion:
 
 ```clj
 (def stored-order-fsm
   (tk/compile order-fsm
-              {:get-state (fn [order] (tk/leaves->state order-fsm (:states order)))
-               :set-state (fn [order state] (assoc order :states (tk/state->leaves order-fsm state)))}))
+              {:get-state (fn [fsm order] (tk/leaves->state fsm (:states order)))
+               :set-state (fn [fsm order state] (assoc order :states (tk/state->leaves fsm state)))}))
 
 (tk/apply-signal stored-order-fsm {:states #{:unpaid :packing}} :pay)
 ;; => {:states #{:paid :packing}}
@@ -571,8 +572,9 @@ or final states, delays or invocations. What differs is where things live:
   functions interpret. So the whole chart is plain data that can be stored
   per customer, checked with `tk/explain` and schemas, varied with
   `tk/update-state` and drawn.
-- The state is in your own data, at a key or path of the entity the process
-  is about, next to the rest of its data.
+- The state is in your own data, next to the rest of the entity the process
+  is about. Tilakone defines the state's shape, a state name or a map of
+  substates, and you choose where and how it's stored.
 
 ## Status
 

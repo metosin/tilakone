@@ -186,8 +186,8 @@
     (is (= :draft (tk/leaves->state fsm #{:draft}))))
 
   (testing "storing the innermost states with :get-state and :set-state"
-    (let [fsm (tk/compile fsm {:get-state (fn [value] (tk/leaves->state fsm (:leaves value)))
-                               :set-state (fn [value state] (assoc value :leaves (tk/state->leaves fsm state)))})]
+    (let [fsm (tk/compile fsm {:get-state (fn [fsm value] (tk/leaves->state fsm (:leaves value)))
+                               :set-state (fn [fsm value state] (assoc value :leaves (tk/state->leaves fsm state)))})]
       (is (= #{:approved}
              (:leaves (tk/apply-signal fsm {:leaves #{:pending}} :approve)))))))
 

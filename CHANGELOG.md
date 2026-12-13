@@ -3,8 +3,8 @@
 - **Breaking:** The FSM is only the definition, and the current state is in your own data. `apply-signal`,
   `apply-guards` and `transfers-to` take the FSM, the value and the signal: `(tk/apply-signal fsm document :submit)`
   returns the document as updated by the actions, with the new state. The state is under `:state` by default; use the
-  `:state-path` option for another key or a path, or `:get-state` / `:set-state` functions. `tk/current-state` reads
-  it. A value whose current state isn't defined throws `:tilakone.core/unknown-state`. An FSM that still has `:state`
+  `:state-path` option for another key or a path, or `:get-state` / `:set-state` functions, `(fn [fsm value] state)`
+  and `(fn [fsm value state] value)`. `tk/current-state` reads it. A value whose current state isn't defined throws `:tilakone.core/unknown-state`. An FSM that still has `:state`
   or `:value` is reported by `tk/explain` as `:tilakone.core/instance-in-fsm`.
   ([#31](https://github.com/metosin/tilakone/issues/31))
 - **Breaking:** Plain keys instead of `:tilakone.core/*` keys, as in other Metosin libraries: `:states`,
