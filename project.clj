@@ -33,10 +33,22 @@
                                   [eftest "0.6.0"]
                                   [nubank/matcher-combinators "3.11.0"]]}
              ;; Checks that the .cljc sources compile with ClojureScript: lein cljs-check
-             :cljs {:dependencies [[org.clojure/clojurescript "1.12.145"]]}}
+             :cljs {:dependencies [[org.clojure/clojurescript "1.12.145"]]}
+             ;; Benchmarks with criterium: lein perf
+             :perf {:source-paths ["perf"]
+                    :dependencies [[criterium "0.4.6"]]
+                    :jvm-opts     ["-server" "-Xmx2g"]}
+             ;; Flame graphs with clj-async-profiler, into /tmp/clj-async-profiler: lein prof
+             :prof {:source-paths ["perf"]
+                    :dependencies [[com.clojure-goes-fast/clj-async-profiler "1.9.0"]]
+                    :jvm-opts     ["-Djdk.attach.allowAttachSelf"
+                                   "-XX:+UnlockDiagnosticVMOptions"
+                                   "-XX:+DebugNonSafepoints"]}}
   :plugins [[lein-eftest "0.6.0"]]
   :eftest {:multithread? false
            :report       eftest.report.pretty/report}
   :aliases {"cljs-check" ["with-profile" "+cljs" "run" "-m" "cljs.main"
                           "-t" "node" "-d" "target/cljs/out" "-o" "target/cljs/main.js"
-                          "-c" "tilakone.cljs-check"]})
+                          "-c" "tilakone.cljs-check"]
+            "perf"       ["with-profile" "+perf" "run" "-m" "tilakone.perf"]
+            "prof"       ["with-profile" "+prof" "run" "-m" "tilakone.prof"]})
