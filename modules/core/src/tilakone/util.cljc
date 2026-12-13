@@ -485,20 +485,24 @@
   (seq (map :transition (candidates fsm signal))))
 
 (defn- check-transition
-  "Runs the guards of the candidate's transition until one rejects it. Returns
-  the candidate with `:allow?`, plus `:rejected-by-guards` (the result of the
-  guard that rejected the transition) if it was not allowed."
-  [fsm signal {:keys [source transition] :as candidate}]
+  "Runs the guards of the candidate's transition until one rejects it, or with
+  `all-guards?`, all of them. Returns the candidate with `:allow?`, plus
+  `:rejected-by-guards` (the results of the guards that rejected the
+  transition) if it was not allowed."
+  [fsm signal {:keys [source transition] :as candidate} all-guards?]
   (let [value    (-> fsm :value)
         plan     (transition-plan fsm source transition)
         cb       (callback-fsm fsm signal source transition plan)
-        rejected (some (fn [guard]
-                         (let [result (run-guard cb value guard)]
-                           (when-not (:allow? result)
-                             result)))
-                       (get-transition-guards fsm source transition plan))]
-    (cond-> (assoc candidate :allow? (nil? rejected), :plan plan)
-      rejected (assoc :rejected-by-guards [rejected]))))
+        guards   (get-transition-guards fsm source transition plan)
+        rejected (if all-guards?
+                   (into [] (comp (map #(run-guard cb value %)) (remove :allow?)) guards)
+                   (some (fn [guard]
+                           (let [result (run-guard cb value guard)]
+                             (when-not (:allow? result)
+                               [result])))
+                         guards))]
+    (cond-> (assoc candidate :allow? (empty? rejected), :plan plan)
+      (seq rejected) (assoc :rejected-by-guards rejected))))
 
 (defn- error-states
   "The innermost active states, and how to show them in an error message:
@@ -509,30 +513,38 @@
               (str (first states))
               (pr-str states))]))
 
-(defn- missing-transition! [fsm signal]
+(defn- missing-transition [fsm signal]
   (let [[states label] (error-states fsm)]
-    (throw (ex-info (fmt "missing transition from state %s with signal [%s]"
-                         (str "[" label "]")
-                         (pr-str signal))
-                    {:type   :tilakone.core/missing-transition
-                     ; The first innermost state, and all of them:
-                     :state  (first states)
-                     :states states
-                     :signal signal}))))
+    {:message (fmt "missing transition from state %s with signal [%s]"
+                   (str "[" label "]")
+                   (pr-str signal))
+     :data    {:type   :tilakone.core/missing-transition
+               ; The first innermost state, and all of them:
+               :state  (first states)
+               :states states
+               :signal signal}}))
 
-(defn- none-allowed! [fsm signal transition-checks]
+(defn- none-allowed [fsm signal transition-checks]
   (let [[states label] (error-states fsm)]
-    (throw (ex-info (fmt "transition from state %s with signal [%s] forbidden by guard(s)"
-                         (str "[" label "]")
-                         (pr-str signal))
-                    {:type        :tilakone.core/rejected-by-guard
-                     ; The first innermost state, and all of them:
-                     :state       (first states)
-                     :states      states
-                     :signal      signal
-                     ; Every candidate transition, with the guard that rejected it:
-                     :transitions (mapv #(select-keys % [:allow? :transition :rejected-by-guards])
-                                        transition-checks)}))))
+    {:message (fmt "transition from state %s with signal [%s] forbidden by guard(s)"
+                   (str "[" label "]")
+                   (pr-str signal))
+     :data    {:type        :tilakone.core/rejected-by-guard
+               ; The first innermost state, and all of them:
+               :state       (first states)
+               :states      states
+               :signal      signal
+               ; Every candidate transition, with the guards that rejected it:
+               :transitions (mapv #(select-keys % [:allow? :transition :rejected-by-guards])
+                                  transition-checks)}}))
+
+(defn selection-error
+  "The error of a `select-transitions` result without selected transitions,
+  as `{:message <message>, :data <ex-data>}`, or `nil` if it has some."
+  [fsm signal {:keys [missing? rejected]}]
+  (cond
+    missing? (missing-transition fsm signal)
+    rejected (none-allowed fsm signal rejected)))
 
 (defn- conflicting?
   "`true` if the two selected transitions leave some state both, or are the
@@ -574,46 +586,47 @@
 
   Returns `{:selected [...]}`, or `{:missing? true}` if no transition matches
   the signal, or `{:rejected [...]}` with the rejected candidates if the guards
-  reject every one."
-  [fsm signal]
-  (let [active   (active-states fsm)
-        per-leaf (for [leaf (leaves fsm active)
-                       :let [ctx (assoc fsm :state leaf :active active)]]
-                   [ctx (candidates ctx signal leaf)])]
-    (if (every? (comp empty? second) per-leaf)
-      {:missing? true}
-      (let [; For each leaf, the first allowed candidate. Stops there, so the
+  reject every one. With `all-guards?`, a rejected candidate's guards all run,
+  and `:rejected-by-guards` has every one that rejected it."
+  ([fsm signal] (select-transitions fsm signal false))
+  ([fsm signal all-guards?]
+   (let [active   (active-states fsm)
+         per-leaf (for [leaf (leaves fsm active)
+                        :let [ctx (assoc fsm :state leaf :active active)]]
+                    [ctx (candidates ctx signal leaf)])]
+     (if (every? (comp empty? second) per-leaf)
+       {:missing? true}
+       (let [; For each leaf, the first allowed candidate. Stops there, so the
             ; guards of the later candidates are not run. A transition found
             ; from several leaves, e.g. a parallel state's, is checked once,
             ; from the first leaf that finds it:
-            {:keys [selected rejected]}
-            (reduce (fn [acc [ctx leaf-candidates]]
-                      (loop [acc acc, [candidate & more :as cs] leaf-candidates]
-                        (if (empty? cs)
-                          acc
-                          (let [k      [(:source candidate) (:index candidate)]
-                                cached (get-in acc [:checks k])
-                                check  (or cached (check-transition ctx signal candidate))
-                                acc    (cond-> (assoc-in acc [:checks k] check)
-                                         (and (not cached) (not (:allow? check))) (update :rejected conj check))]
-                            (if (:allow? check)
-                              (cond-> acc (not cached) (update :selected conj check))
-                              (recur acc more))))))
-                    {:checks {}, :selected [], :rejected []}
-                    per-leaf)]
-        (if (seq selected)
-          {:selected (mapv #(dissoc % :allow?) (remove-conflicts fsm selected))}
-          {:rejected rejected})))))
+             {:keys [selected rejected]}
+             (reduce (fn [acc [ctx leaf-candidates]]
+                       (loop [acc acc, [candidate & more :as cs] leaf-candidates]
+                         (if (empty? cs)
+                           acc
+                           (let [k      [(:source candidate) (:index candidate)]
+                                 cached (get-in acc [:checks k])
+                                 check  (or cached (check-transition ctx signal candidate all-guards?))
+                                 acc    (cond-> (assoc-in acc [:checks k] check)
+                                          (and (not cached) (not (:allow? check))) (update :rejected conj check))]
+                             (if (:allow? check)
+                               (cond-> acc (not cached) (update :selected conj check))
+                               (recur acc more))))))
+                     {:checks {}, :selected [], :rejected []}
+                     per-leaf)]
+         (if (seq selected)
+           {:selected (mapv #(dissoc % :allow?) (remove-conflicts fsm selected))}
+           {:rejected rejected}))))))
 
 (defn select-transitions!
   "The `:selected` transitions of `select-transitions`. Throws if no
   transition matches the signal, or the guards reject every one."
   [fsm signal]
-  (let [{:keys [selected missing? rejected]} (select-transitions fsm signal)]
-    (cond
-      missing? (missing-transition! fsm signal)
-      rejected (none-allowed! fsm signal rejected)
-      :else selected)))
+  (let [result (select-transitions fsm signal)]
+    (if-let [{:keys [message data]} (selection-error fsm signal result)]
+      (throw (ex-info message data))
+      (:selected result))))
 
 (defn get-transition [fsm signal]
   (:transition (first (select-transitions! fsm signal))))

@@ -128,7 +128,7 @@
   (let [user (:by signal)]
     (case (:type action)
       :record        (assoc doc (:key action) (:id user))
-      :store-comment (assoc doc :comment (:comment signal))
+      :store-comment (cond-> doc (:comment signal) (assoc :comment (:comment signal)))
       :notify        (update doc :notifications (fnil conj [])
                              {:to    (:to action)
                               :about (signal-type signal)
@@ -210,6 +210,14 @@
     (->> (tk/allowed-signals (fsm-of doc) doc (for [t signal-types] {:type t, :by user}))
          (mapv signal-type))))
 
+(defn why-not
+  "`nil` if the signal would be applied to the document, or why not, e.g. to
+  check a filled-in form before sending it. Unlike `actions-for`, it runs the
+  actions and checks the new value, so the signal must be complete."
+  [id signal]
+  (let [doc (get @documents id)]
+    (tk/explain-signal (fsm-of doc) doc signal)))
+
 (defn diagram
   "The document's process as a Mermaid diagram, its current state marked."
   [id]
@@ -269,14 +277,27 @@
   (handle-signal! 2 {:type :submit, :by rita})
   (actions-for 2 rita)
   ;=> [:reject]
+  (why-not 2 {:type :approve, :by rita})
+  ;=> {:type :tilakone.core/rejected-by-guard
+  ;    :transitions [{:rejected-by-guards [{:guard [:not-submitter], ...}], ...}], ...}
   (handle-signal! 2 {:type :approve, :by rita})
   ;=> throws: transition from state [:in-review] with signal [{:type :approve, ...}] forbidden by guard(s)
   ;   ex-data: {:type :tilakone.core/rejected-by-guard
   ;             :transitions [{:rejected-by-guards [{:guard [:not-submitter], ...}], ...}], ...}
 
   ;; A document without an amount can't enter review: the :in-review state's
-  ;; value schema requires it. Nothing is saved, the document stays in :draft.
+  ;; value schema requires it. actions-for only runs the guards, so it still
+  ;; offers :submit, but why-not applies the signal and says why it would fail:
   (create-document! 4 :acme {:title "No amount"})
+  (actions-for 4 ann)
+  ;=> [:submit]
+  (why-not 4 {:type :submit, :by ann})
+  ;=> {:type   :tilakone.core/invalid-value
+  ;    :state  :in-review
+  ;    :errors [{:schema-errors {:amount ["missing required key"]}, ...}]}
+
+  ;; Sending it anyway throws the same. Nothing is saved, the document stays
+  ;; in :draft:
   (handle-signal! 4 {:type :submit, :by ann})
   ;=> throws: invalid value in state :in-review
   ;   ex-data: {:type   :tilakone.core/invalid-value

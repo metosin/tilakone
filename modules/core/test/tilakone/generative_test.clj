@@ -209,9 +209,13 @@
                       (if (#{::tk/missing-transition ::tk/rejected-by-guard} (:type (ex-data e)))
                         e
                         (throw e))))
-        allowed?  (seq (tk/allowed-signals fsm value [signal]))]
+        allowed?  (seq (tk/allowed-signals fsm value [signal]))
+        explained (tk/explain-signal fsm value signal)]
     (if (instance? ExceptionInfo outcome)
-      (do (when (some? expected)
+      (do (when-not (= (:type (ex-data outcome)) (:type explained))
+            (fail! "explain-signal disagrees with transition about why the signal was not allowed"
+                   {:signal signal, :error (:type (ex-data outcome)), :explain-signal explained}))
+          (when (some? expected)
             (fail! "transfers-to returned a state, but the signal was not allowed"
                    {:state (tk/current-state fsm value), :signal signal, :transfers-to expected}))
           (when allowed?
@@ -230,6 +234,8 @@
                  {:state (tk/current-state fsm value), :signal signal, :transfers-to expected, :to to}))
         (when-not allowed?
           (fail! "allowed-signals rejected an allowed signal" {:signal signal}))
+        (when (some? explained)
+          (fail! "explain-signal explained an allowed signal" {:signal signal, :explain-signal explained}))
         (let [log      (filter #(#{:enter :leave :stay} (first %)) (:log value'))
               replayed (replay c before log)
               after    (set (tk/active-states fsm value'))]

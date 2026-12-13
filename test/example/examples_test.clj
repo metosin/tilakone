@@ -65,6 +65,10 @@
     (wf/create-document! 2 :acme {:title "Travel", :amount 300})
     (wf/handle-signal! 2 {:type :submit, :by wf/rita})
     (is (= [:reject] (wf/actions-for 2 wf/rita)))
+    (is (match? {:type        ::tk/rejected-by-guard
+                 :transitions [{:rejected-by-guards [{:guard [:not-submitter]}]}]}
+                (wf/why-not 2 {:type :approve, :by wf/rita})))
+    (is (nil? (wf/why-not 2 {:type :reject, :by wf/rita, :comment "No"})))
     (is (thrown-match? ExceptionInfo
                        {:type        ::tk/rejected-by-guard
                         :transitions [{:rejected-by-guards [{:guard [:not-submitter]}]}]}
@@ -72,6 +76,11 @@
 
   (testing "a document can't enter a state whose value schema it doesn't match; nothing is saved"
     (wf/create-document! 4 :acme {:title "No amount"})
+    (is (= [:submit] (wf/actions-for 4 wf/ann)) "actions-for only runs the guards")
+    (is (match? {:type   ::tk/invalid-value
+                 :state  :in-review
+                 :errors [{:schema-errors {:amount ["missing required key"]}}]}
+                (wf/why-not 4 {:type :submit, :by wf/ann})))
     (is (thrown-match? ExceptionInfo
                        {:type   ::tk/invalid-value
                         :state  :in-review
