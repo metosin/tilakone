@@ -86,6 +86,14 @@
   - New example `examples/example/insurance_claim.clj`.
 - `tk/assoc-state`, `tk/update-state`, `tk/remove-states` and `tk/merge-states` build variants of a definition.
   ([#8](https://github.com/metosin/tilakone/issues/8))
+- New namespace `tilakone.registry`: guards and actions by name. A registry maps each name to an entry with a `:fn`,
+  and optional `:desc` and `:schema`. Guards and actions can be keywords, vectors with parameters or maps; the
+  registry only needs their name, from `default-dispatch` or your own `:dispatch`. `registry/compile` compiles the FSM
+  with `:guard?` and `:action!` that call the entries, and checks that the FSM uses only names in the registry
+  (`:tilakone.registry/unknown-guard`, `:tilakone.registry/unknown-action`, `:tilakone.registry/missing-fn`), also in
+  substates; `registry/validation` does the same check as a `:validation`. `tilakone.malli/registry-schemas` builds
+  the `:guard-schema` and `:action-schema` from the entries' schemas.
+  ([#34](https://github.com/metosin/tilakone/issues/34))
 - Fixed: `transfers-to` returned `nil` for an allowed transition without `:to` (staying in the state).
 - New example `examples/example/order_fulfillment.clj`: per-customer variants, signals from other systems.
 - **Breaking:** The Schema module only describes the shape: `validate-fsm` and `validate-states` are removed, use
