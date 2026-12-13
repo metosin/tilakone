@@ -6,6 +6,13 @@ machine definitions, and the current state of your entities. The
 [CHANGELOG](../CHANGELOG.md) lists every change, and
 [README-0.0.4.md](../README-0.0.4.md) documents the old API.
 
+If you used the unreleased `master` from before the rewrite, the same steps
+apply, with fewer changes: the machine had no `::tk/process` key to unwrap, the
+state was already at the top level as `::tk/state`, and `match?` and
+`apply-guards` already worked like the new API, only with qualified keys.
+`guard?` and `action!` took one argument, the machine, with the signal and the
+guard or action under `::tk/signal`, `::tk/guard` and `::tk/action`.
+
 ## Code
 
 In 0.0.4 the machine, the "process", held everything: the states, the functions,
