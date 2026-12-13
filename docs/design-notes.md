@@ -136,3 +136,58 @@ in an admin UI or built by another system. Some things make that work well:
   `tk/assoc-state`, `tk/update-state`, `tk/remove-states` and
   `tk/merge-states` to make each customer's machine, as
   [order_fulfillment.clj](../examples/example/order_fulfillment.clj) does.
+
+## Offering signals: a query flag for guards?
+
+Not in tilakone, but proposed in
+[#70](https://github.com/metosin/tilakone/issues/70) and left for later.
+
+`tk/allowed-signals` and `tk/transfers-to` run the guards to ask "would this
+signal be offered?", but a guard can't tell that from a real transition.
+`tk/explain-signal` gives the guards and actions `:dry-run? true`; the
+queries give nothing. A guard that reads a form's field, e.g. a required
+comment, then rejects a candidate signal that doesn't have it yet, and the
+button isn't offered.
+
+**The proposal.** The queries would give the guards `:query? true`, as
+`explain-signal` gives `:dry-run? true`, so a guard could allow when it
+depends on input the user hasn't entered yet:
+
+<!-- :test-doc-blocks/skip -->
+```clj
+:has-comment? {:fn (fn [{:keys [signal query?]} _doc]
+                     (or query? (some? (:comment signal))))}
+```
+
+It would be a few lines in `transfers-to` and a sentence in the docstrings,
+and wouldn't change anything for guards that don't read it. The rule would
+live with the guard, so no list of guard names at the call site goes stale
+when a guard is renamed. The eventless transitions that `transfers-to`
+follows would see the flag too, as part of the same query.
+
+**Why not now.** What [Which signals to offer](../README.md#which-signals-to-offer)
+does instead covers it:
+
+- Whether a guard waits for input depends on the screen, not on the guard:
+  one form fills in the comment, another sends it all at once. The runtime
+  `:guard?` option already puts that decision at the call site, and a guard
+  can be marked in its own data (e.g. `:input? true` on its registry entry)
+  so the wrapper reads the mark, not a list of names.
+- A flag gives every guard two meanings. Forget to check it and a button is
+  hidden; check it in the wrong guard and a button is offered that fails when
+  pressed.
+- It doesn't help with the other reason a candidate is rejected: the
+  `:signal-schema` check, which runs before the guards.
+- Other libraries don't have one either: XState's `can`, django-fsm, Symfony
+  Workflow and AASM run the real guards, separate permissions from
+  conditions, or skip all guards.
+- Adding the flag later doesn't break anything, so it can wait for a second
+  case that needs it.
+
+**If it's added.** Before 1.0, decide how a guard tells the kind of call:
+a key per kind (`:dry-run?`, `:query?`), as now, or one key, e.g.
+`:mode #{:apply :query :dry-run}`, which can't have contradictory
+combinations. Another option is a query that answers "why not" without
+running the actions: `tk/explain-signal` that runs every guard but no
+actions, so a UI can show a disabled button with its reasons. The internal
+`step` already does that.

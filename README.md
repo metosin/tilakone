@@ -573,6 +573,10 @@ the entry, and the runtime options of a registry where those entries allow:
 - When the user sends the filled-in signal, `apply-signal` runs every guard
   and checks the signal, and `tk/explain-signal` tells why it's rejected.
 
+Why the queries don't tell the guards they're a query, e.g. with a
+`:query? true`: see the
+[design notes](docs/design-notes.md#offering-signals-a-query-flag-for-guards).
+
 ## Statecharts
 
 A flat FSM gets big when many states share transitions (`:cancel` from
