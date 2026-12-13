@@ -97,13 +97,16 @@
                        {:type ::registry/unknown-action, :action [:notfy :reviewer]}
                        (tk/apply-signal (review [:has-role :reviewer] [:notfy :reviewer])
                                         {:state :draft} :submit
-                                        (select-keys (registry/options registry) [:guard? :action!]))))))
+                                        (registry/runtime-options registry))))))
 
 (deftest runtime-options-test
-  (testing "(registry/options registry) in each call doesn't check a compiled FSM again"
+  (testing "runtime-options has only the runtime options"
+    (is (= #{:guard? :action! :match?}
+           (set (keys (registry/runtime-options registry {:match? =}))))))
+
+  (testing "(registry/runtime-options registry) in each call doesn't check a compiled FSM again"
     (let [calls   (atom 0)
-          options (fn [] (assoc (registry/options registry {:validation (fn [_] (swap! calls inc) nil)})
-                                :match? #(= (:type %1) %2)))
+          options (fn [] (registry/runtime-options registry {:match? #(= (:type %1) %2)}))
           fsm     (registry/compile (review [:has-role :reviewer] [:notify :reviewer]) registry
                                     {:validation (fn [_] (swap! calls inc) nil)})]
       (is (= 1 @calls))
@@ -115,10 +118,10 @@
                                  (options))))
       (is (= 1 @calls))))
 
-  (testing "an uncompiled FSM is still checked against the registry on each call"
+  (testing "registry/options is for compile: the runtime functions throw for its :validation"
     (is (thrown-match? ExceptionInfo
-                       {:type   ::tk/invalid-fsm
-                        :errors [{:type ::registry/unknown-action}]}
-                       (tk/apply-signal (review [:has-role :reviewer] [:notfy :reviewer])
+                       {:type ::tk/compile-only-option
+                        :keys [:validation]}
+                       (tk/apply-signal (review [:has-role :reviewer] [:notify :reviewer])
                                         {:state :draft} :submit
                                         (registry/options registry))))))

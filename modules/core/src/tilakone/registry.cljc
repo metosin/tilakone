@@ -137,13 +137,25 @@
 
 (defn options
   "The options of `tilakone.core/compile` for the registry: `:guard?` and
-  `:action!`, and `:validation` wrapped in `validation`."
+  `:action!`, and `:validation` wrapped in `validation`. For `compile` only: the
+  runtime functions throw for `:validation`, see `runtime-options`."
   ([registry] (tilakone.registry/options registry nil))
   ([registry options]
    (assoc options
           :guard?     (guard? registry)
           :action!    (action! registry)
           :validation (validation registry (:validation options)))))
+
+(defn runtime-options
+  "The runtime options of `tilakone.core/apply-signal` and the other runtime
+  functions for the registry: `:guard?` and `:action!`, added to `options`.
+  E.g. for a registry built for each request. An FSM compiled with `compile`
+  already has them, and needs no options."
+  ([registry] (runtime-options registry nil))
+  ([registry options]
+   (assoc options
+          :guard?  (guard? registry)
+          :action! (action! registry))))
 
 (defn compile
   "Compiles the FSM with the registry, see `options` and

@@ -192,12 +192,28 @@
   #?(:clj Object :cljs default)
   (-checks [_ _] nil))
 
+(def runtime-option-keys
+  "The options the runtime functions of `tilakone.core` take: they don't change
+  what the FSM is compiled from."
+  [:guard? :action! :match? :unhandled])
+
+(def compile-only-keys
+  "The options only `tilakone.core/compile` (and `explain` and `validate`)
+  take: they change how the FSM is checked, or how the state is read and
+  written."
+  [:validation :state-path :get-state :set-state])
+
 (def option-keys
   "The options of `tilakone.core/compile` that are added to the FSM."
-  [:guard? :action! :match? :state-path :get-state :set-state :unhandled])
+  (into runtime-option-keys [:state-path :get-state :set-state]))
 
-(defn with-options [fsm options]
-  (merge fsm (select-keys options option-keys)))
+(defn with-options
+  "The FSM with the options added. An option with a `nil` value isn't given."
+  [fsm options]
+  (reduce (fn [fsm k]
+            (if-some [x (get options k)] (assoc fsm k x) fsm))
+          fsm
+          option-keys))
 
 (defn explain
   "The errors of the FSM: from the `:validation` option first, and if it finds
