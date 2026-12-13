@@ -1,6 +1,6 @@
 (ns example.insurance-claim
-  "Insurance claims, as a statechart: states with substates, and parallel
-  states.
+  "Insurance claims, as a statechart: states with substates, parallel states,
+  and final states.
 
   - An open claim is reported, assessed and decided. `:withdraw` is defined
     once, on `:open`, and works from any state inside it, however deep.
@@ -13,9 +13,18 @@
     to `:rejected`.
   - New evidence restarts every check: a transition of the assessment to
     itself enters each region's first state again.
-  - The decision waits for all three checks: its guards look at the other
-    regions' states (`:active`), a guard per check. `tk/explain-signal` runs
-    them all, so `why-not` tells every check that is still missing.
+  - Each check ends in a final state (`:type :final`). When all three have
+    ended, the assessment is done, and its `:done` transitions decide the
+    clear cases without a signal: a small covered claim is approved, a claim
+    the policy doesn't cover is rejected.
+  - Other claims wait for a handler's decision. `:decide` checks the regions
+    itself: its guards look at the other regions' states (`:active`), a guard
+    per check. `tk/explain-signal` runs them all, so `why-not` tells every
+    check that is still missing.
+  - A final state has no transitions of its own: `:reinspect` is on the
+    inspection region, with a guard that allows it once the inspection has
+    ended.
+  - A closed or withdrawn claim is done: `tk/done?`.
   - A claim keeps its innermost states as a set under `:states`, e.g.
     `#{:inspected :covered :cleared}`, like an array column in a database.
     `tk/leaves->state` and `tk/state->leaves` turn it into the current state
@@ -55,26 +64,29 @@
                                   {:name        :assessment
                                    :type        :parallel
                                    :desc        "Inspection, coverage and fraud checks, side by side"
+                                   :done        [{:to :approved, :guards [:covered :small-claim], :actions [:calculate-payout]}
+                                                 {:to :rejected, :guards [:not-covered]}]
                                    :transitions [{:on :new-evidence, :to :assessment, :actions [:record-evidence]}
                                                  {:on      :decide
                                                   :to      :approved
                                                   :guards  [:inspected :policy-checked :cleared :covered]
                                                   :actions [:calculate-payout]}
                                                  {:on :decide, :to :rejected, :guards [:inspected :policy-checked :cleared]}]
-                                   :states      [{:name   :inspection
-                                                  :states [{:name        :awaiting-inspection
-                                                            :transitions [{:on :inspection-report, :to :inspected, :actions [:record-estimate]}]}
-                                                           {:name         :inspected
-                                                            :value-schema [:map [:damage-estimate pos-int?]]
-                                                            :transitions  [{:on :reinspect, :to :awaiting-inspection}]}]}
+                                   :states      [{:name        :inspection
+                                                  :transitions [{:on :reinspect, :to :awaiting-inspection, :guards [:inspected]}]
+                                                  :states      [{:name        :awaiting-inspection
+                                                                 :transitions [{:on :inspection-report, :to :inspected, :actions [:record-estimate]}]}
+                                                                {:name         :inspected
+                                                                 :type         :final
+                                                                 :value-schema [:map [:damage-estimate pos-int?]]}]}
                                                  {:name   :coverage
                                                   :states [{:name        :awaiting-documents
                                                             :transitions [{:on :documents-received, :to :checking-policy}]}
                                                            {:name        :checking-policy
                                                             :transitions [{:on :policy-checked, :to :covered, :guards [:policy-covers]}
                                                                           {:on :policy-checked, :to :not-covered}]}
-                                                           {:name :covered}
-                                                           {:name :not-covered}]}
+                                                           {:name :covered, :type :final}
+                                                           {:name :not-covered, :type :final}]}
                                                  {:name   :fraud-check
                                                   :states [{:name        :waiting-for-documents
                                                             :transitions [{:on :documents-received, :to :screening}]}
@@ -88,7 +100,7 @@
                                                                            :transitions [{:on :evidence-gathered, :to :under-review}]}
                                                                           {:name        :under-review
                                                                            :transitions [{:on :suspicion-cleared, :to :cleared}]}]}
-                                                           {:name :cleared}]}]}
+                                                           {:name :cleared, :type :final}]}]}
 
                                   {:name   :decision
                                    :states [{:name         :approved
@@ -96,8 +108,8 @@
                                              :transitions  [{:on :payment-made, :to :closed}]}
                                             {:name        :rejected
                                              :transitions [{:on :appeal, :to :assessment}]}]}]}
-                   {:name :closed}
-                   {:name :withdrawn}]})
+                   {:name :closed, :type :final}
+                   {:name :withdrawn, :type :final}]})
 
 ;;
 ;; What the guards and actions mean
@@ -105,15 +117,21 @@
 
 (def deductible 300)
 
+(def small-claim
+  "Covered claims up to this are approved without a handler."
+  1000)
+
 (defn match? [signal on]
   (= (:type signal) on))
 
 (defn guard?
   "The guards get the active states as `:active`, so they can check the other
   regions."
-  [{:keys [guard signal active]} _claim]
+  [{:keys [guard signal active]} claim]
   (case guard
     :policy-covers  (:covered? signal)
+    :small-claim    (<= (:claimed claim) small-claim)
+    :not-covered    (contains? active :not-covered)
     :inspected      (contains? active :inspected)
     :policy-checked (or (contains? active :covered) (contains? active :not-covered))
     :cleared        (contains? active :cleared)
@@ -238,12 +256,38 @@
   ;=> throws: transition from state [[:inspected :covered :screening]] with signal
   ;   [{:type :decide}] forbidden by guard(s)
 
+  ;; All checks have ended, but the claim is too big to approve without a
+  ;; handler: the assessment is done, and waits for :decide.
   (handle-signal! 1 {:type :screening-passed})
+  ;=> {... :states #{:inspected :covered :cleared} ...}
   (handle-signal! 1 {:type :decide})
   ;=> {... :states #{:approved}, :damage-estimate 1500, :payout 1200 ...}
 
   (handle-signal! 1 {:type :payment-made})
   ;=> {... :states #{:closed} ...}
+  (tk/done? process (get @claims 1))
+  ;=> true
+
+  ;; A small covered claim is approved when its last check ends, without
+  ;; :decide. The :done transition is a second step of the same signal:
+  (report-claim! 4 600)
+  (handle-signal! 4 {:type :start-assessment})
+  (handle-signal! 4 {:type :documents-received})
+  (handle-signal! 4 {:type :inspection-report, :estimate 500})
+  (handle-signal! 4 {:type :policy-checked, :covered? true})
+  (handle-signal! 4 {:type :screening-passed})
+  ;=> {... :states #{:approved}, :payout 200
+  ;    :history [... {:signal :screening-passed, :to {:open {:decision :approved}}, :transitions 2}]}
+
+  ;; A claim the policy doesn't cover is rejected the same way, whatever its
+  ;; size:
+  (report-claim! 5 5000)
+  (handle-signal! 5 {:type :start-assessment})
+  (handle-signal! 5 {:type :documents-received})
+  (handle-signal! 5 {:type :inspection-report, :estimate 4000})
+  (handle-signal! 5 {:type :screening-passed})
+  (handle-signal! 5 {:type :policy-checked, :covered? false})
+  ;=> {... :states #{:rejected} ...}
 
   ;; New evidence restarts every check:
   (report-claim! 2 5000)

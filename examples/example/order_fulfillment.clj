@@ -3,9 +3,13 @@
 
   - A default process is defined once. Customers get variants of it, built in
     code with `tk/assoc-state`, `tk/update-state`, `tk/remove-states` and
-    `tk/merge-states`: big customers approve orders over their own limit
-    first, a small shop's supplier ships directly, without picking in our
-    warehouse.
+    `tk/merge-states`: big customers approve paid orders over their own limit
+    before they're fulfilled, a small shop's supplier ships directly, without
+    picking in our warehouse.
+  - An order can be paid in parts. Each payment is recorded, and an eventless
+    transition (`:always`) moves the order on when the payments cover the
+    total: no signal says \"paid in full\", the guard checks the order after
+    every signal.
   - Most signals come from other systems: the payment provider, the warehouse
     and the carrier. They carry data, e.g. the paid amount or a tracking code.
   - The order keeps its state under `:status`, and a history of its
@@ -44,11 +48,9 @@
                    [:cancel [:map [:type :keyword] [:reason :string]]]]
    :states        [{:name        :new
                     :desc        "Waiting for payment"
-                    :transitions [{:on      :payment-received
-                                   :to      :paid
-                                   :guards  [:paid-in-full]
-                                   :actions [:record-payment]}
-                                  {:on :cancel, :to :cancelled}]}
+                    :transitions [{:on :payment-received, :actions [:record-payment]}
+                                  {:on :cancel, :to :cancelled, :actions [:refund]}]
+                    :always      [{:to :paid, :guards [:paid-in-full]}]}
                    {:name        :paid
                     :desc        "Paid, waiting to be picked"
                     :transitions [{:on :picked, :to :picked}
@@ -67,23 +69,19 @@
 ;;
 
 (defn with-approval
-  "Orders over the limit need the customer's approval before they can be paid.
-  The limit is a parameter of the guards, so each customer can have their own."
+  "Paid orders over the limit need the customer's approval before they're
+  fulfilled. The limit is a parameter of the guard, so each customer can have
+  their own. The eventless transition to `:awaiting-approval` comes first, so
+  it's checked before the one to `:paid`."
   [process limit]
   (-> process
-      (tk/update-state :new update :transitions
-                       (fn [transitions]
-                         (into [{:on :submit, :to :awaiting-approval, :guards [[:needs-approval limit]]}]
-                               (for [t transitions]
-                                 (cond-> t
-                                   (= :payment-received (:on t)) (update :guards conj [:approved-if-needed limit]))))))
+      (tk/update-state :new update :always
+                       #(into [{:to :awaiting-approval, :guards [:paid-in-full [:needs-approval limit]]}] %))
       (tk/assoc-state {:name        :awaiting-approval
-                       :desc        "Waiting for the customer's approval"
-                       :transitions [{:on :approved, :to :new, :actions [:record-approval]}
-                                     {:on :cancel, :to :cancelled}]})
-      (update :signal-schema conj
-              [:submit [:map [:type :keyword]]]
-              [:approved [:map [:type :keyword]]])))
+                       :desc        "Paid, waiting for the customer's approval"
+                       :transitions [{:on :approved, :to :paid, :actions [:record-approval]}
+                                     {:on :cancel, :to :cancelled, :actions [:refund]}]})
+      (update :signal-schema conj [:approved [:map [:type :keyword]]])))
 
 (def bigco-process (with-approval default-process 10000))
 (def megacorp-process (with-approval default-process 50000))
@@ -110,19 +108,16 @@
 (def registry
   "The guards and actions of every process, by name. `registry/compile` checks
   that a process only uses these."
-  {:guards  {:paid-in-full       {:desc "The payment covers the total"
-                                  :fn   (fn [{:keys [signal]} order] (>= (:amount signal) (:total order)))}
-             ;; [:needs-approval limit], [:approved-if-needed limit]:
-             :needs-approval     {:desc   "Over the approval limit, and not approved yet"
-                                  :schema [:tuple [:= :needs-approval] pos-int?]
-                                  :fn     (fn [fsm order] (and (over-limit? fsm order) (not (:approved? order))))}
-             :approved-if-needed {:desc   "Under the approval limit, or approved"
-                                  :schema [:tuple [:= :approved-if-needed] pos-int?]
-                                  :fn     (fn [fsm order] (or (not (over-limit? fsm order)) (:approved? order)))}}
-   :actions {:record-payment  {:fn (fn [{:keys [signal]} order] (assoc order :paid (:amount signal)))}
+  {:guards  {:paid-in-full   {:desc "The payments cover the total"
+                              :fn   (fn [_ order] (>= (:paid order 0) (:total order)))}
+             ;; [:needs-approval limit]:
+             :needs-approval {:desc   "Over the approval limit, and not approved yet"
+                              :schema [:tuple [:= :needs-approval] pos-int?]
+                              :fn     (fn [fsm order] (and (over-limit? fsm order) (not (:approved? order))))}}
+   :actions {:record-payment  {:fn (fn [{:keys [signal]} order] (update order :paid (fnil + 0) (:amount signal)))}
              :record-tracking {:fn (fn [{:keys [signal]} order] (assoc order :tracking (:tracking signal)))}
              :record-approval {:fn (fn [_ order] (assoc order :approved? true))}
-             :refund          {:fn (fn [_ order] (assoc order :refunded (:paid order)))}}})
+             :refund          {:fn (fn [_ order] (assoc order :refunded (:paid order 0)))}}})
 
 (def validation
   (tkm/create (tkm/registry-schemas registry)))
@@ -201,14 +196,18 @@
   (next-steps 1)
   ;=> [:payment-received :cancel]
 
+  ;; Paid in two parts: the first payment is recorded, the second covers the
+  ;; total, and the eventless transition moves the order on:
   (handle-signal! 1 {:type :payment-received, :amount 100})
-  ;=> throws: forbidden by guard(s), [:paid-in-full]
+  ;=> {... :status :new, :paid 100 ...}
+  (handle-signal! 1 {:type :payment-received, :amount 20})
+  ;=> {... :status :paid, :paid 120 ...}
 
-  (handle-signal! 1 {:type :payment-received, :amount 120})
   (handle-signal! 1 {:type :picked})
   (handle-signal! 1 {:type :shipped, :tracking "JJ123"})
   ;=> {:id 1, :customer :acme, :status :shipped, :total 120, :paid 120, :tracking "JJ123"
-  ;    :history [{:from :new, :to :paid, :signal :payment-received}
+  ;    :history [{:from :new, :to :new, :signal :payment-received}
+  ;              {:from :new, :to :paid, :signal :payment-received}
   ;              {:from :paid, :to :picked, :signal :picked}
   ;              {:from :picked, :to :shipped, :signal :shipped}]}
 
@@ -216,16 +215,12 @@
   (handle-signal! 1 {:type :shipped})
   ;=> throws: invalid signal, {:tracking ["missing required key"]}
 
-  ;; Big orders of bigco need approval before they can be paid:
+  ;; Big orders of bigco need approval before they're fulfilled:
   (create-order! 2 :bigco 25000)
   (handle-signal! 2 {:type :payment-received, :amount 25000})
-  ;=> throws: forbidden by guard(s), [[:approved-if-needed 10000]]
-  (handle-signal! 2 {:type :submit})
   ;=> {... :status :awaiting-approval ...}
   (handle-signal! 2 {:type :approved})
-  ;=> {... :status :new, :approved? true ...}
-  (handle-signal! 2 {:type :payment-received, :amount 25000})
-  ;=> {... :status :paid ...}
+  ;=> {... :status :paid, :approved? true ...}
 
   ;; megacorp has a higher limit:
   (create-order! 4 :megacorp 25000)
@@ -251,8 +246,9 @@
   ;;   state "shipped" as s2
   ;;   state "delivered" as s3
   ;;   state "cancelled" as s4
-  ;;   s0 --> s1 : payment-received [paid-in-full] / record-payment
-  ;;   s0 --> s4 : cancel
+  ;;   s0 --> s0 : payment-received / record-payment
+  ;;   s0 --> s4 : cancel / refund
+  ;;   s0 --> s1 : [paid-in-full]
   ;;   s1 --> s2 : shipped / record-tracking
   ;;   s1 --> s4 : cancel / refund
   ;;   s2 --> s3 : delivered

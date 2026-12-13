@@ -562,6 +562,10 @@ their guards allow, after a signal's transitions, in the same
 - A new value's state isn't checked: the `:always` transitions run after a
   signal.
 
+[order_fulfillment.clj](examples/example/order_fulfillment.clj) records part
+payments, and an `:always` transition moves the order on when they cover the
+total. In a customer's variant, a big order goes to approval instead.
+
 ### Final states
 
 A state with `:type :final` is where its parent is done. A state with
@@ -610,6 +614,11 @@ completed
 - Being done is worked out from the current state, not stored: if the
   guards reject every `:done` transition, they're checked again after the
   next signal, while the state is still done.
+
+In [insurance_claim.clj](examples/example/insurance_claim.clj), each check
+of the assessment ends in a final state, and `:done` transitions decide the
+clear cases: a small covered claim is approved, an uncovered one rejected.
+The others wait for a handler's decision.
 
 ### Storing the state
 
@@ -694,8 +703,9 @@ The same works for any shape, e.g. a boolean column per state.
 [insurance_claim.clj](examples/example/insurance_claim.clj) is a bigger
 statechart: an insurance claim whose assessment runs the inspection, coverage
 and fraud checks in parallel regions, with a fraud investigation that has its
-own substates. One signal moves several regions, the decision's guards check
-the other regions, new evidence restarts every check, `:withdraw` works from
+own substates. One signal moves several regions, the checks end in final
+states and the clear cases are decided when the last one ends, the
+decision's guards check the other regions, new evidence restarts every check, `:withdraw` works from
 any open state, and a claim stores its innermost states as a set.
 
 Value schemas, diagrams, queries and variants all work with substates: a
@@ -818,8 +828,8 @@ If you need the full statechart toolkit, look at these:
   runs delayed transitions, and a re-frame integration.
 
 In both, the chart's guards and actions are functions inside the chart.
-Tilakone has fewer features: substates and parallel states, but no history
-or final states, delays or invocations. What differs is where things live:
+Tilakone has fewer features: substates, parallel states, final states and
+eventless transitions, but no history states, delays or invocations. What differs is where things live:
 
 - The guards and actions are data, which your `:guard?` and `:action!`
   functions interpret. So the whole chart is plain data that can be stored
