@@ -13,6 +13,23 @@ state was already at the top level as `::tk/state`, and `match?` and
 `guard?` and `action!` took one argument, the machine, with the signal and the
 guard or action under `::tk/signal`, `::tk/guard` and `::tk/action`.
 
+## Dependencies
+
+1.0 is a single artifact, `metosin/tilakone`, without dependencies. Replace
+`metosin/tilakone.core` and `metosin/tilakone.schema` with it: they stay at
+0.0.4, and with either of them on the classpath too, the old and the new
+namespaces would collide. `tilakone.schema` needs `prismatic/schema`, which
+you now add yourself:
+
+<!-- :test-doc-blocks/skip -->
+```clj
+[metosin/tilakone "1.0.0-alpha1-SNAPSHOT"]
+[prismatic/schema "1.4.2"]   ; if you use tilakone.schema
+```
+
+Check that no other dependency brings the 0.0.4 artifacts, e.g. with
+`lein deps :tree`.
+
 ## Code
 
 In 0.0.4 the machine, the "process", held everything: the states, the functions,

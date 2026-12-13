@@ -1,13 +1,10 @@
 #!/bin/bash
 # Usage: scripts/set-version 1.0.0-alpha1
-# Sets the version of every released module and their tilakone dependencies,
-# and the version shown in README.md.
+# Sets the version in project.clj and the version shown in the docs.
 
 set -euo pipefail
 
 version=$1
 
-for f in modules/core/project.clj modules/schema/project.clj modules/malli/project.clj modules/all/project.clj; do
-  sed -i -E "s/(defproject metosin\/tilakone[a-z.]*) \"[^\"]+\"/\1 \"$version\"/; s/(\[metosin\/tilakone[a-z.]*) \"[^\"]+\"\]/\1 \"$version\"]/g" "$f"
-done
-sed -i -E "s/(\[metosin\/tilakone[a-z.]*) \"[^\"]+\"\]/\1 \"$version\"]/g" README.md
+sed -i -E "s/(defproject metosin\/tilakone) \"[^\"]+\"/\1 \"$version\"/" project.clj
+sed -i -E "s/(\[metosin\/tilakone) \"[^\"]+\"\]/\1 \"$version\"]/g" README.md docs/upgrading-from-0.0.4.md

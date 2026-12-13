@@ -1,6 +1,6 @@
 (ns tilakone.validation
   "Structural checks of a state machine, without dependencies. The shape of the
-  data (which keys, which types) is described by the optional schema modules
+  data (which keys, which types) is described by the optional schema namespaces
   (tilakone.schema, tilakone.malli); these checks are about how the parts fit
   together."
   #?@(:cljs

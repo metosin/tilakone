@@ -40,6 +40,8 @@ jobs:
         lein: 2.12.0
     - name: Run tests
       run: lein test
+    - name: Load the namespaces without Malli and Schema
+      run: lein check-no-deps
 
   build-cljs:
     name: ClojureScript
@@ -110,6 +112,6 @@ jobs:
         clj-kondo: 2026.10.26
         cljfmt: 0.16.6
     - name: clj-kondo
-      run: clj-kondo --lint modules/core/src modules/core/test modules/schema/src modules/schema/test modules/malli/src modules/malli/test examples test perf
+      run: clj-kondo --lint src test dev examples perf
     - name: cljfmt check
       run: ./cljfmt.sh check
