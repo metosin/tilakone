@@ -31,7 +31,8 @@
                                   [org.babashka/sci "0.15.60"]
                                   ; Test:
                                   [eftest "0.6.0"]
-                                  [nubank/matcher-combinators "3.11.0"]]}
+                                  [nubank/matcher-combinators "3.11.0"]
+                                  [org.clojure/test.check "1.1.3"]]}
              ;; Checks that the .cljc sources compile with ClojureScript: lein cljs-check
              :cljs {:dependencies [[org.clojure/clojurescript "1.12.145"]]}
              ;; Benchmarks with criterium: lein perf

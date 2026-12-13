@@ -464,6 +464,10 @@ order
   one is taken: a substate's before its parent's, otherwise the first.
 - The guards and actions get all active states as `:active`, so a region can
   wait for another.
+- A transition within one region doesn't leave or reset the other regions.
+  Neither does a transition to the region itself: it starts the region's
+  substates over without leaving the region, as in XState v6. (XState v5
+  leaves and enters all the regions in both cases.)
 - A transition of the parallel state itself, like `:cancel` above, leaves all
   regions. So does a transition from one region to a state in another.
 
