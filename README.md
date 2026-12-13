@@ -147,6 +147,10 @@ More examples are in [examples/](examples/example):
   (`:unhandled :ignore`), old responses and timers are dropped by their id,
   and subscriptions ask the machine which inputs and buttons to enable.
 
+Where to put guards and side effects, on the transitions or in your own
+code, and how to store machines as data: see
+[docs/design-notes.md](docs/design-notes.md).
+
 ## Compiling
 
 All functions accept the machine as plain data. If you apply many signals or run
