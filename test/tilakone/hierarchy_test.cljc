@@ -104,7 +104,48 @@
                            :states      [{:name :dim, :transitions [{:on :up, :to :bright}]}
                                          {:name :bright, :transitions [{:on :down, :to :dim}]}]}]}]
     (testing ":initial is the substate entered"
-      (is (= {:state {:on :bright}} (tk/apply-signal machine {:state :off} :toggle))))))
+      (is (= {:state {:on :bright}} (tk/apply-signal machine {:state :off} :toggle))))
+    (testing "initial-state builds the state entered"
+      (is (= {:on :bright} (tk/initial-state machine :on)))
+      (is (= {:on :dim} (tk/initial-state machine :dim)))
+      (is (= :off (tk/initial-state machine :off))))))
+
+(deftest initial-state-test
+  (testing "a state without substates is just its name"
+    (is (= :draft (tk/initial-state machine :draft))))
+  (testing "a state with substates enters its first substate"
+    (is (= {:awaiting-approval :pending} (tk/initial-state machine :awaiting-approval))))
+  (testing "a substate enters its parents"
+    (is (= {:awaiting-approval :rejected} (tk/initial-state machine :rejected))))
+  (testing "no :enter actions run for the initial state, only the later signal's"
+    (is (= {:state {:awaiting-approval :approved}, :log [[:leave :pending] :approve [:enter :approved]]}
+           (tk/apply-signal machine {:state (tk/initial-state machine :awaiting-approval)} :approve))))
+  (testing "an undefined state"
+    (is (thrown-match? ExceptionInfo
+                       {:type ::tk/unknown-state, :state :nope}
+                       (tk/initial-state machine :nope)))
+    (is (thrown-match? ExceptionInfo
+                       {:type ::tk/unknown-state, :state :nope}
+                       (tk/initial-value machine {} :nope)))))
+
+(deftest initial-value-test
+  (testing "the state is written at the default :state"
+    (is (= {:id 1, :state {:awaiting-approval :pending}}
+           (tk/initial-value machine {:id 1} :awaiting-approval))))
+  (testing "at the machine's :state-path"
+    (is (= {:id 1, :workflow {:state {:awaiting-approval :pending}}}
+           (tk/initial-value (assoc machine :state-path [:workflow :state]) {:id 1} :awaiting-approval))))
+  (testing "with the :state-path given to compile"
+    (is (= {:id 1, :status :draft}
+           (tk/initial-value (tk/compile machine {:state-path :status}) {:id 1} :draft))))
+  (testing "with the machine's :set-state, here as innermost states"
+    (let [machine (tk/compile machine {:get-state (fn [machine value] (tk/leaves->state machine (:leaves value)))
+                                       :set-state (fn [machine value state] (assoc value :leaves (tk/state->leaves machine state)))})
+          value   (tk/initial-value machine {:id 1} :awaiting-approval)]
+      (is (= {:id 1, :leaves #{:pending}} value))
+      (is (= {:awaiting-approval :pending} (tk/current-state machine value)))))
+  (testing "no :enter actions run"
+    (is (nil? (:log (tk/initial-value machine {} :awaiting-approval))))))
 
 (deftest deeper-test
   (let [machine {:states [{:name        :a

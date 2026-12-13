@@ -329,6 +329,17 @@
       (reduce #(step! machine c %1 %2) value signals)
       true)))
 
+(defspec initial-state-enters-the-state 300
+  (prop/for-all [[machine state-name] (gen/let [machine    machine-gen
+                                                state-name (gen/elements (tk/state-names machine))]
+                                        [machine state-name])]
+    (let [c      (r/chart machine)
+          active (set (tk/state->active machine (tk/initial-state machine state-name)))]
+      (and (contains? active state-name)
+           (empty? (structure-errors c active))
+           (or (not= state-name (first (:top c)))
+               (= (r/initial-active c) active))))))
+
 (defspec leaves->state-accepts-only-valid-states 300
   (prop/for-all [[machine leaves] (gen/let [machine machine-gen
                                             leaves  (gen/set (gen/elements (tk/leaf-names machine)))]

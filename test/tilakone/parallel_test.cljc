@@ -189,7 +189,20 @@
                                                              {:name :b2}]}]}]}]}]
     (is (= {:state {:on {:both {:a :a1, :b :b1}}}} (tk/apply-signal machine {:state :off} :on)))
     (is (= {:state {:on {:both {:a :a2, :b :b1}}}} (tk/apply-signal machine {:state {:on {:both {:a :a1, :b :b1}}}} :next)))
-    (is (= {:state :off} (tk/apply-signal machine {:state {:on {:both {:a :a1, :b :b1}}}} :off)))))
+    (is (= {:state :off} (tk/apply-signal machine {:state {:on {:both {:a :a1, :b :b1}}}} :off)))
+    (testing "initial-state"
+      (is (= {:on {:both {:a :a1, :b :b1}}} (tk/initial-state machine :on)))
+      (is (= {:on {:both {:a :a2, :b :b1}}} (tk/initial-state machine :a2)))
+      (is (= {:on :idle} (tk/initial-state machine :idle))))))
+
+(deftest initial-state-test
+  (testing "a parallel state enters all its regions"
+    (is (= (:state started) (tk/initial-state machine :fulfillment))))
+  (testing "a state in a region enters the other regions' initial states"
+    (is (= {:fulfillment {:payment :paid, :shipping :packing}} (tk/initial-state machine :paid)))
+    (is (= {:fulfillment {:payment :unpaid, :shipping :shipped}} (tk/initial-state machine :shipped))))
+  (testing "a region enters its initial substate and the other regions"
+    (is (= (:state started) (tk/initial-state machine :shipping)))))
 
 (deftest validation-test
   (is (nil? (tk/explain machine)))

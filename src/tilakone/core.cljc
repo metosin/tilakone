@@ -328,6 +328,38 @@
         (when (= active (resolve-state machine state))
           state)))))
 
+(defn initial-state
+  "The current state of a value that has just entered the state, e.g. for a new
+  value: the state itself, or for a state with substates, the state with its
+  `:initial` substates (default the first) down to states without substates,
+  and for a parallel state, all its regions. A substate's parents are entered
+  too, with the other regions of the parallel states on the way. E.g.
+  `{:fulfillment {:payment :unpaid, :shipping :packing}}` for `:fulfillment`.
+
+  It only builds the state: it doesn't run `:enter` actions or follow `:always`
+  transitions. Throws `:tilakone.core/unknown-state` if the machine has no such
+  state."
+  [machine state-name]
+  (let [machine (compile machine)]
+    (when-not (u/state machine state-name)
+      (throw (ex-info (str "state [" (pr-str state-name) "] is not defined in the state machine")
+                      {:type  ::unknown-state
+                       :state state-name})))
+    (active->state machine (set (u/entered-states machine nil state-name)))))
+
+(defn initial-value
+  "The value with the `initial-state` of the state written in it, as the
+  machine writes the state: with its `:set-state` or at its `:state-path`
+  (default `:state`). E.g. for a new entity, `(initial-value machine {:id 1}
+  :draft)`, so the code that creates it doesn't repeat how the state is stored.
+
+  Like `initial-state`, it doesn't run `:enter` actions or follow `:always`
+  transitions. Throws `:tilakone.core/unknown-state` if the machine has no such
+  state."
+  [machine value state-name]
+  (let [machine (compile machine)]
+    (set-state machine value (initial-state machine state-name))))
+
 (defn- context
   "The internal view of a compiled machine and a value: the machine with the
   `:active` states, the first innermost one as `:state`, and the `:value`."

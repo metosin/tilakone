@@ -691,6 +691,52 @@ order
 - A transition of the parallel state itself, like `:cancel` above, leaves all
   regions. So does a transition from one region to a state in another.
 
+### The state of a new value
+
+A machine has no initial state of its own: your code creates the values. For
+a state with substates, `tk/initial-state` builds the state a value has when
+it has just entered it, so you don't write the nested map by hand:
+
+```clj
+(tk/initial-state order-machine :fulfillment)
+;; => {:fulfillment {:payment :unpaid, :shipping :packing}}
+
+; A substate enters its parents, and the other regions' initial states:
+(tk/initial-state order-machine :paid)
+;; => {:fulfillment {:payment :paid, :shipping :packing}}
+
+(tk/initial-state order-machine :new)
+;; => :new
+
+(tk/apply-signal order-machine {:state (tk/initial-state order-machine :paid)} :ship)
+;; => {:state {:fulfillment {:payment :paid, :shipping :shipped}}}
+```
+
+It only builds the state: it doesn't run `:enter` actions or follow `:always`
+transitions.
+
+A new entity is your own data, with its state. `tk/initial-value` writes the
+initial state in it as the machine writes states, at its `:state-path` or with
+its `:set-state`, so the code that creates entities doesn't repeat how the
+state is stored:
+
+```clj
+(defn new-order [id customer]
+  (tk/initial-value order-machine {:id id, :customer customer} :fulfillment))
+
+(new-order 1 :acme)
+;; => {:id 1, :customer :acme, :state {:fulfillment {:payment :unpaid, :shipping :packing}}}
+
+(tk/apply-signal order-machine (new-order 1 :acme) :pay)
+;; => {:id 1, :customer :acme, :state {:fulfillment {:payment :paid, :shipping :packing}}}
+```
+
+`report-claim!` in [insurance_claim.clj](examples/example/insurance_claim.clj)
+creates a claim that stores its innermost states, `#{:reported}`, with its
+`:set-state`, and `create-order` in
+[split_order.clj](examples/example/split_order.clj) an order in its parent
+state's initial substate.
+
 ### Eventless transitions
 
 A state's `:always` transitions have no signal: they are taken as soon as
@@ -730,7 +776,7 @@ their guards allow, after a signal's transitions, in the same
 - `tk/transfers-to` follows them, but doesn't run actions, so their guards see
   the value as it is before the signal. `tk/explain-signal` runs everything.
 - A new value's state isn't checked: the `:always` transitions run after a
-  signal.
+  signal. Neither does `tk/initial-state` follow them.
 
 [order_fulfillment.clj](examples/example/order_fulfillment.clj) records part
 payments, and an `:always` transition moves the order on when they cover the

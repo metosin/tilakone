@@ -289,6 +289,26 @@
         :else
         (narrow machine lca target)))))
 
+(defn entered-states
+  "The names of the states entered when entering the target from below the
+  `domain` state (`nil` for the top), outermost first: the states on the path
+  from the domain to the target, the target's substates down to states without
+  substates (see `entry-states`), and the other regions of the parallel states
+  on the way, with their substates."
+  [machine domain target]
+  (let [path-below (below (path machine target) domain)
+        on-path?   (set path-below)
+        more       (concat (entry-states machine target)
+                           (mapcat (fn [state-name]
+                                     (let [s (state machine state-name)]
+                                       (when (and (not= state-name target) (parallel? s))
+                                         (->> (:states s)
+                                              (map :name)
+                                              (remove on-path?)
+                                              (mapcat #(cons % (entry-states machine %)))))))
+                                   path-below))]
+    (in-order machine (distinct (concat path-below more)))))
+
 (defn transition-plan
   "What taking the transition of the `source` state does, when the transition
   was found from the innermost state `(:state machine)`, and the active states
@@ -337,22 +357,9 @@
        :to     target}
 
       :else
-      (let [domain     (transition-domain machine source target)
-            path-below (below (path machine target) domain)
-            on-path?   (set path-below)
-            ; The target's substates, and the other substates of the parallel
-            ; states on the way to the target:
-            more       (concat (entry-states machine target)
-                               (mapcat (fn [state-name]
-                                         (let [s (state machine state-name)]
-                                           (when (and (not= state-name target) (parallel? s))
-                                             (->> (:states s)
-                                                  (map :name)
-                                                  (remove on-path?)
-                                                  (mapcat #(cons % (entry-states machine %)))))))
-                                       path-below))
-            enter      (in-order machine (distinct (concat path-below more)))
-            exit       (vec (rseq (in-order machine (filter #(descendant? machine % domain) active))))]
+      (let [domain (transition-domain machine source target)
+            enter  (entered-states machine domain target)
+            exit   (vec (rseq (in-order machine (filter #(descendant? machine % domain) active))))]
         {:stay   []
          :exit   exit
          :enter  enter
