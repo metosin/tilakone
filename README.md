@@ -718,6 +718,11 @@ stored, or the chart's structure:
 It runs the `:enter` actions of the states entered, and takes the eventless
 transitions, see [Eventless transitions](#eventless-transitions).
 
+For a simple FSM, writing the state yourself is still fine, as most examples
+here do: `{:state :draft}`. Use `tk/start` when the first state has substates,
+`:enter` actions or `:always` transitions, or the machine stores its state
+with `:get-state` and `:set-state`.
+
 `report-claim!` in [insurance_claim.clj](examples/example/insurance_claim.clj)
 starts a claim that stores its innermost states, `#{:reported}`, with its
 `:set-state`, and `create-order` in
