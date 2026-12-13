@@ -247,8 +247,9 @@
   was found from the innermost state `(:state fsm)`, and the active states are
   `(active-states fsm)`:
 
-  - `:stay`: the states that stay, from the innermost state up to `source`,
-    when the transition has no `:to`, or its `:to` is the innermost state.
+  - `:stay`: the states that stay, when the transition has no `:to`, or its
+    `:to` is the innermost state: the source and its active substates, in all
+    regions, innermost and last first.
   - `:exit`: the states left, innermost first.
   - `:enter`: the states entered, outermost first, down to states without
     substates: a state with substates enters its `:initial` substate, and a
@@ -268,7 +269,10 @@
         target  (:to transition)]
     (cond
       (or (nil? target) (= target current source))
-      {:stay   (vec (reverse (drop-while #(not= source %) (path fsm current))))
+      {:stay   (if (= active #{current})
+                 [current]
+                 ; The source and its active substates, in all regions:
+                 (vec (rseq (in-order fsm (filter #(or (= source %) (descendant? fsm % source)) active)))))
        :exit   []
        :enter  []
        :active active

@@ -236,3 +236,15 @@
       (reset! calls [])
       (is (= :cancelled (tk/transfers-to fsm start :cancel)))
       (is (= [:allow] @calls)))))
+
+(deftest stay-test
+  (let [stays (fn [state-name] {:name state-name, :stay {:actions [[:stay state-name]]}})
+        fsm   {:states  [(assoc (stays :p)
+                                :type :parallel
+                                :transitions [{:on :note, :actions [:note]}]
+                                :states [(assoc (stays :ra) :states [(stays :a1)])
+                                         (assoc (stays :rb) :states [(stays :b1)])])]
+               :action! (fn [{:keys [action]} value] (update value :log (fnil conj []) action))}]
+    (testing "a parallel state's transition without :to runs the :stay actions of all its active substates"
+      (is (= [:note [:stay :b1] [:stay :rb] [:stay :a1] [:stay :ra] [:stay :p]]
+             (:log (tk/apply-signal fsm {:state {:p {:ra :a1, :rb :b1}}} :note)))))))
