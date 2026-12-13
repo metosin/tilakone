@@ -116,11 +116,13 @@
                             (u/all-states (:states machine)))
         ; Indexes the states, without checking the machine:
         machine (u/compile-machine machine)
+        ; Schema types like s/pred are records, which are maps too: merge only map schemas.
+        map-schema? (fn [schema] (and (map? schema) (not (record? schema))))
         combine (fn [base state-schema]
                   (cond
                     (nil? state-schema) base
                     (nil? base) state-schema
-                    (and (map? base) (map? state-schema)) (merge base state-schema)
+                    (and (map-schema? base) (map-schema? state-schema)) (merge base state-schema)
                     :else (s/both base state-schema)))
         ; With substates, the schemas of the states the value is in, from the top:
         checker (memoize (fn [active-states]
