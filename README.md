@@ -42,8 +42,15 @@ Status: maintained again, preparing a new release.
 
 Tested with Clojure `1.12` on Java 11, 17, 21 and 25. The core also compiles with ClojureScript.
 
-The next version isn't released yet. To try it, install it to your local Maven
-repository with `lein install`.
+The next version isn't released yet. To try it, use it as a git dependency in
+`deps.edn`, with the SHA of the commit you want:
+
+<!-- :test-doc-blocks/skip -->
+```clj
+io.github.metosin/tilakone {:git/sha "..."}
+```
+
+Or install it to your local Maven repository with `lein install`:
 
 <!-- :test-doc-blocks/skip -->
 ```clj
