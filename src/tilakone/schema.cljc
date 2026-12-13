@@ -10,6 +10,7 @@
 
   Needs `prismatic/schema` (tested with 1.4.2), which tilakone doesn't depend
   on: add it to your project."
+  (:refer-clojure :exclude [Fn])
   (:require [schema.core :as s]
             [tilakone.core :as tk]
             [tilakone.util :as u]

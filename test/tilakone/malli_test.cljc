@@ -8,7 +8,7 @@
             [tilakone.malli :as tkm]
             [tilakone.registry :as registry]
             [tilakone.validation :as v])
-  (:import (clojure.lang ExceptionInfo)))
+  #?(:clj (:import (clojure.lang ExceptionInfo))))
 
 (def shape-invalid-in-invalid
   "State machines in f/invalid that don't match the schema already."

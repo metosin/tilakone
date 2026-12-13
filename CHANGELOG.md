@@ -165,6 +165,9 @@ migrate definitions and entities stored in a database.
   in app-db, all run by one machine. Its test runs it on the JVM.
 - Maintenance: CI on GitHub Actions (tests on Java 11–25, ClojureScript compile check, clj-kondo), tests use
   matcher-combinators, LICENSE file added.
+- Babashka: tested on babashka in CI (`bb test`).
+- ClojureScript: `tilakone.schema` is a `.cljc` namespace and works in ClojureScript. All the tests but the examples,
+  including the generative tests, run with ClojureScript on Node in CI.
 
 
 # 0.0.4  (2019/01/19)  Breaking changes
