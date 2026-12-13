@@ -167,6 +167,9 @@ migrate definitions and entities stored in a database.
   are expected. The default is `:throw`.
 - New example `examples/example/re_frame_contacts.cljc`: a contact list in a re-frame app, with a form per contact
   in app-db, all run by one machine. Its test runs it on the JVM.
+- New example `examples/example/split_order.clj`: a parent machine with a varying number of child machines, an order
+  split into suborders, with a generative test of their invariants.
+  ([#66](https://github.com/metosin/tilakone/issues/66))
 - Maintenance: CI on GitHub Actions (tests on Java 11–25, ClojureScript, clj-kondo), tests use
   matcher-combinators, LICENSE file added.
 - Babashka: tested on babashka in CI (`bb test`).
