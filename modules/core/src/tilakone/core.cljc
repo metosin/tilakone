@@ -339,20 +339,54 @@
   (when-let [check (:signal (u/checks fsm))]
     (seq (check signal))))
 
-(defn- check-signal! [fsm signal]
+(defn- signal-error [fsm signal]
   (when-let [errors (signal-errors fsm signal)]
-    (throw (ex-info (str "invalid signal: " (pr-str signal))
-                    {:type   ::invalid-signal
-                     :signal signal
-                     :errors (vec errors)}))))
+    {:message (str "invalid signal: " (pr-str signal))
+     :data    {:type   ::invalid-signal
+               :signal signal
+               :errors (vec errors)}}))
 
-(defn- check-value! [fsm value state-name]
+(defn- value-error [fsm value state-name]
   (when-let [check (:value (u/checks fsm))]
     (when-let [errors (seq (check value))]
-      (throw (ex-info (str "invalid value in state " (pr-str state-name))
-                      {:type   ::invalid-value
-                       :state  state-name
-                       :errors (vec errors)})))))
+      {:message (str "invalid value in state " (pr-str state-name))
+       :data    {:type   ::invalid-value
+                 :state  state-name
+                 :errors (vec errors)}})))
+
+(defn- step
+  "Applies the signal to the value without throwing for a signal that isn't
+  allowed: returns `{:result <see transition>}`, or `{:error {:message
+  <message>, :data <ex-data>}}` with the first error found: an invalid signal,
+  no matching transition, guards that reject every one, or an invalid new
+  value. Exceptions from guards and actions propagate.
+
+  Options: `:actions?` (default `true`) runs the actions and checks the new
+  value, else only finds out where the transitions lead (`:value` is not
+  set); `:all-guards?` runs every guard of a rejected transition;
+  `:dry-run?` gives `:dry-run? true` to the guards and actions."
+  [fsm value signal {:keys [actions? all-guards? dry-run?] :or {actions? true}}]
+  (or (when-let [error (signal-error fsm signal)]
+        {:error error})
+      (let [ctx       (cond-> (context fsm value) dry-run? (assoc :dry-run? true))
+            selection (u/select-transitions ctx signal all-guards?)
+            selected  (:selected selection)]
+        (if-not (seq selected)
+          {:error (u/selection-error ctx signal selection)}
+          (let [{value' :value, active :active} (u/take-transitions ctx signal selected actions?)
+                to-state (active->state ctx active)
+                value'   (when actions? (set-state fsm value' to-state))]
+            (if-let [error (when actions? (value-error fsm value' to-state))]
+              {:error error}
+              {:result {:value       value'
+                        :signal      signal
+                        :from        (current-state fsm value)
+                        :to          to-state
+                        :transition  (:transition (first selected))
+                        :transitions (mapv :transition selected)}}))))))
+
+(defn- unhandled? [error]
+  (contains? #{::missing-transition ::rejected-by-guard} (-> error :data :type)))
 
 ;;
 ;; Signals:
@@ -387,23 +421,12 @@
   new value is returned."
   ([fsm value signal] (transition fsm value signal nil))
   ([fsm value signal options]
-   (let [fsm      (prepare fsm options)
-         _        (check-signal! fsm signal)
-         ctx      (context fsm value)
-         selected (if (= :ignore (:unhandled fsm))
-                    (:selected (u/select-transitions ctx signal))
-                    (u/select-transitions! ctx signal))]
-     (when (seq selected)
-       (let [{value' :value, active :active} (u/take-transitions ctx signal selected true)
-             to-state (active->state ctx active)
-             value'   (set-state fsm value' to-state)]
-         (check-value! fsm value' to-state)
-         {:value       value'
-          :signal      signal
-          :from        (current-state fsm value)
-          :to          to-state
-          :transition  (:transition (first selected))
-          :transitions (mapv :transition selected)})))))
+   (let [fsm                    (prepare fsm options)
+         {:keys [result error]} (step fsm value signal nil)]
+     (cond
+       result result
+       (and (= :ignore (:unhandled fsm)) (unhandled? error)) nil
+       :else (throw (ex-info (:message error) (:data error)))))))
 
 (defn apply-signal
   "Applies the signal to the value, and returns the new value: as updated by the
@@ -439,15 +462,50 @@
   is not allowed: no transition matches it, the
   guards reject them, or it doesn't match the FSM's `:signal-schema` (with the
   runtime checks of a `:validation`). The `options` are those of `compile`,
-  see there how they are used at runtime."
+  see there how they are used at runtime.
+
+  It doesn't run the actions or check the new value against its new state's
+  value schema, so a signal it allows can still throw
+  `:tilakone.core/invalid-value` in `apply-signal`, e.g. when the new state
+  requires a field the value doesn't have yet. It's meant for what to offer,
+  e.g. before a user has filled in the signal's data. For whether a complete
+  signal would be applied, and why not, see `explain-signal`."
   ([fsm value signal] (transfers-to fsm value signal nil))
   ([fsm value signal options]
-   (let [fsm (prepare fsm options)]
-     (when-not (signal-errors fsm signal)
-       (let [ctx                (context fsm value)
-             {:keys [selected]} (u/select-transitions ctx signal)]
-         (when (seq selected)
-           (active->state ctx (:active (u/take-transitions ctx signal selected false)))))))))
+   (:to (:result (step (prepare fsm options) value signal {:actions? false})))))
+
+(defn explain-signal
+  "Returns `nil` if the signal would be applied to the value, or why not: the
+  ex-data `transition` would throw, a map with `:type`:
+
+  - `:tilakone.core/invalid-signal`: the signal doesn't match the FSM's
+    `:signal-schema`, with the `:errors`
+  - `:tilakone.core/missing-transition`: no transition matches the signal
+  - `:tilakone.core/rejected-by-guard`: the guards reject every matching
+    transition. Unlike `transition`, every guard of a rejected transition
+    runs, so `:rejected-by-guards` of each of the `:transitions` has all the
+    guards that rejected it, e.g. to show a user every unmet condition.
+  - `:tilakone.core/invalid-value`: the new value wouldn't match its new
+    state's value schema, with the `:state` and the `:errors`
+
+  Unlike `transfers-to`, it applies the signal: it runs the actions and checks
+  the new value (with the runtime checks of a `:validation`), and returns
+  `nil` exactly when `transition` would return a new value. The new value is
+  thrown away. The guards and actions get `:dry-run? true` in the FSM, so
+  an action with side effects can skip them, and the signal must be the one
+  you'd send, with its data: an action that copies a field from an incomplete
+  signal can make the value invalid.
+
+  The checks are in that order, and it returns the first error: e.g. a value
+  is only checked once the guards allow a transition. As every guard runs,
+  a guard can't assume the earlier guards of its transition allowed it.
+  Exceptions from guards and actions propagate, and so do
+  `:tilakone.core/unknown-state` and the like for a value whose state isn't
+  defined. The `options` are those of `compile`, see there how they are used
+  at runtime."
+  ([fsm value signal] (explain-signal fsm value signal nil))
+  ([fsm value signal options]
+   (:data (:error (step (prepare fsm options) value signal {:all-guards? true, :dry-run? true})))))
 
 ;;
 ;; Queries:
@@ -475,7 +533,12 @@
   The candidates come from the caller, as signals can be any data, and a
   transition's `:on` can match many signals (`tilakone.core/_`, a custom
   `:match?`). The `options` are those of `compile`,
-  see there how they are used at runtime."
+  see there how they are used at runtime.
+
+  Like `transfers-to`, it doesn't check the new value against its new state's
+  value schema: `apply-signal` can still throw `:tilakone.core/invalid-value`
+  for an allowed signal. To check the complete signal before sending it, see
+  `explain-signal`."
   ([fsm value candidates] (allowed-signals fsm value candidates nil))
   ([fsm value candidates options]
    (let [fsm (prepare fsm options)]

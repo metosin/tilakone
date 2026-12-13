@@ -73,6 +73,12 @@ migrate definitions and entities stored in a database.
 - `tk/transition` returns what happened: `{:value :signal :from :to :transition}`.
   ([#20](https://github.com/metosin/tilakone/issues/20))
 - `tk/transitions` and `tk/allowed-signals`. ([#19](https://github.com/metosin/tilakone/issues/19))
+- `tk/explain-signal` returns `nil` if a signal would be applied, or why not: the ex-data `transition` would throw.
+  Unlike `transfers-to` and `allowed-signals`, which only run the guards, it runs the actions and checks the new value
+  against its state's value schema, so it also reports `:tilakone.core/invalid-value`. It runs every guard of a
+  rejected transition, so `:rejected-by-guards` lists all the guards that rejected it; `transition` still stops at the
+  first. The guards and actions get `:dry-run? true`.
+  ([#17](https://github.com/metosin/tilakone/issues/17), [#43](https://github.com/metosin/tilakone/issues/43))
 - Statecharts: a state can have substates in `:states`, and its `:initial` substate (default the first) is entered
   with it. A state with `:type :parallel` is in all its substates, its regions, at once. The current state is then a
   map from each state to its current substate, e.g. `{:in-review :pending}` or

@@ -65,6 +65,10 @@
     (wf/create-document! 2 :acme {:title "Travel", :amount 300})
     (wf/handle-signal! 2 {:type :submit, :by wf/rita})
     (is (= [:reject] (wf/actions-for 2 wf/rita)))
+    (is (match? {:type        ::tk/rejected-by-guard
+                 :transitions [{:rejected-by-guards [{:guard [:not-submitter]}]}]}
+                (wf/why-not 2 {:type :approve, :by wf/rita})))
+    (is (nil? (wf/why-not 2 {:type :reject, :by wf/rita, :comment "No"})))
     (is (thrown-match? ExceptionInfo
                        {:type        ::tk/rejected-by-guard
                         :transitions [{:rejected-by-guards [{:guard [:not-submitter]}]}]}
@@ -72,6 +76,11 @@
 
   (testing "a document can't enter a state whose value schema it doesn't match; nothing is saved"
     (wf/create-document! 4 :acme {:title "No amount"})
+    (is (= [:submit] (wf/actions-for 4 wf/ann)) "actions-for only runs the guards")
+    (is (match? {:type   ::tk/invalid-value
+                 :state  :in-review
+                 :errors [{:schema-errors {:amount ["missing required key"]}}]}
+                (wf/why-not 4 {:type :submit, :by wf/ann})))
     (is (thrown-match? ExceptionInfo
                        {:type   ::tk/invalid-value
                         :state  :in-review
@@ -201,17 +210,23 @@
                             :transitions 2}]}
                 (claim/handle-signal! 1 {:type :documents-received})))
     (is (= [1] (claim/claims-in :awaiting-inspection)))
+    (is (= {:approved [:inspected :policy-checked :cleared :covered]
+            :rejected [:inspected :policy-checked :cleared]}
+           (claim/why-not 1 {:type :decide}))
+        "every check the decision waits for")
     (is (= [:inspection-report :new-evidence :decide :withdraw :policy-checked :screening-passed :fraud-suspected]
            (claim/next-steps 1))))
 
   (testing "the decision waits for all checks, in all regions"
     (claim/handle-signal! 1 {:type :inspection-report, :estimate 1500})
     (claim/handle-signal! 1 {:type :policy-checked, :covered? true})
+    (is (= {:approved [:cleared], :rejected [:cleared]} (claim/why-not 1 {:type :decide})))
     (is (thrown-match? ExceptionInfo
                        {:type   ::tk/rejected-by-guard
                         :states [:inspected :covered :screening]}
                        (claim/handle-signal! 1 {:type :decide})))
     (claim/handle-signal! 1 {:type :screening-passed})
+    (is (nil? (claim/why-not 1 {:type :decide})))
     (is (match? {:states #{:approved}, :payout 1200}
                 (claim/handle-signal! 1 {:type :decide})))
     (is (= #{:closed} (:states (claim/handle-signal! 1 {:type :payment-made})))))
@@ -237,6 +252,7 @@
   (testing "signals and values are checked"
     (claim/report-claim! 3 800)
     (claim/handle-signal! 3 {:type :start-assessment})
+    (is (match? {:type ::tk/invalid-signal} (claim/why-not 3 {:type :inspection-report})))
     (is (thrown-match? ExceptionInfo
                        {:type ::tk/invalid-signal}
                        (claim/handle-signal! 3 {:type :inspection-report})))

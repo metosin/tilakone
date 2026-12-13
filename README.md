@@ -296,7 +296,8 @@ Transitions, and the `:enter`, `:leave` and `:stay` of a state, can have
   transition. With [substates](#statecharts), `:state` is the innermost
   state the transition was found from, `:source` the state whose transition
   it is (e.g. a parent's), and `:active` the set of all active states,
-  parents included, as they were before the signal.
+  parents included, as they were before the signal. `tk/explain-signal`
+  calls them with `:dry-run? true`, as it throws the new value away.
 - The second argument is the value. Guards return truthy to allow the
   transition, actions return the new value. After the actions, tilakone sets
   the new state in the value.
@@ -388,6 +389,15 @@ registry this way.
 - `tk/allowed-signals` returns the given signals that would be allowed now,
   e.g. to decide which buttons to show a user:
   `(tk/allowed-signals fsm doc [{:type :approve, :by user} {:type :reject, :by user}])`.
+  Like `tk/transfers-to`, it only runs the guards, so the signals can be
+  incomplete, e.g. before the user has filled in a form.
+- `tk/explain-signal` returns `nil` if a signal would be applied, or why not:
+  the ex-data `tk/transition` would throw. It runs the actions and checks the
+  new value, so it also catches a value its new state's `:value-schema`
+  rejects, which the guards-only queries don't. It runs every guard of a
+  rejected transition and reports all that rejected it, e.g. to show a user
+  every unmet condition. The guards and actions get `:dry-run? true`, so an
+  action with side effects can skip them.
 - `tk/assoc-state`, `tk/update-state`, `tk/remove-states` and
   `tk/merge-states` build variants of a definition, e.g. a customer's version
   of a default process. States stay in order, and a variant is checked like

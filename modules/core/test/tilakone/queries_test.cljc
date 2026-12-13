@@ -1,7 +1,8 @@
 (ns tilakone.queries-test
   (:require [clojure.test :refer [deftest is testing]]
             [matcher-combinators.test]
-            [tilakone.core :as tk])
+            [tilakone.core :as tk]
+            [tilakone.validation :as v])
   #?(:clj (:import (clojure.lang ExceptionInfo))))
 
 (def fsm
@@ -91,3 +92,98 @@
       (is (= :draft (tk/transfers-to variant {:state :in-review} {:type :withdraw})))
       (is (thrown-match? ExceptionInfo {:type ::tk/invalid-fsm}
                          (tk/compile (tk/assoc-state fsm {:name :x, :transitions [{:on :y, :to :nowhere}]})))))))
+
+;;
+;; explain-signal
+;;
+
+(def checked-fsm
+  "Two guards on :submit, and runtime checks: a signal needs a :type, and a
+  document in :in-review needs a :submitted-by, which the :submit action sets
+  from the signal."
+  {:states  [{:name        :draft
+              :transitions [{:on :submit, :to :in-review, :guards [:has-title? :has-amount?], :actions [:record-submitter]}
+                            {:on :save, :to :in-review, :guards [:has-title?]}
+                            ; An unguarded fallback: :save is always allowed
+                            {:on :save, :actions [:touch]}]}
+             {:name :in-review}]
+   :match?  (fn [signal on] (= (:type signal) on))
+   :guard?  (fn [{:keys [guard]} doc]
+              (case guard
+                :has-title?  (some? (:title doc))
+                :has-amount? (some? (:amount doc))))
+   :action! (fn [{:keys [action signal]} doc]
+              (case action
+                :record-submitter (assoc doc :submitted-by (:by signal))
+                :touch            (update doc :edits (fnil inc 0))))})
+
+(def checks
+  (reify
+    v/Validation
+    (-validator [_] (constantly true))
+    (-explainer [_] (constantly nil))
+    v/Checks
+    (-checks [_ _]
+      {:signal (fn [signal] (when-not (keyword? (:type signal)) [{:type ::no-type}]))
+       :value  (fn [doc] (when (and (= :in-review (:state doc)) (not (string? (:submitted-by doc))))
+                           [{:type ::no-submitter}]))})))
+
+(deftest explain-signal-test
+  (let [fsm (tk/compile checked-fsm {:validation checks})
+        doc {:state :draft, :title "T", :amount 1}]
+    (testing "nil when the signal would be applied"
+      (is (nil? (tk/explain-signal fsm doc {:type :submit, :by "ann"}))))
+
+    (testing "an invalid signal"
+      (is (match? {:type ::tk/invalid-signal, :errors [{:type ::no-type}]}
+                  (tk/explain-signal fsm doc {:by "ann"}))))
+
+    (testing "no matching transition"
+      (is (match? {:type ::tk/missing-transition, :state :draft}
+                  (tk/explain-signal fsm doc {:type :approve}))))
+
+    (testing "every guard that rejects a transition, unlike transition"
+      (is (match? {:type        ::tk/rejected-by-guard
+                   :transitions [{:transition         {:on :submit}
+                                  :rejected-by-guards [{:guard :has-title?} {:guard :has-amount?}]}]}
+                  (tk/explain-signal fsm {:state :draft} {:type :submit, :by "ann"})))
+      (is (thrown-match? ExceptionInfo
+                         {:type        ::tk/rejected-by-guard
+                          :transitions [{:rejected-by-guards [{:guard :has-title?}]}]}
+                         (tk/transition fsm {:state :draft} {:type :submit, :by "ann"})))
+      (is (= 1 (-> (try (tk/transition fsm {:state :draft} {:type :submit, :by "ann"})
+                        (catch #?(:clj Exception :cljs :default) e (ex-data e)))
+                   :transitions first :rejected-by-guards count))
+          "transition stops at the first rejecting guard"))
+
+    (testing "follows the selection: a rejected transition with an allowed fallback is allowed"
+      (is (nil? (tk/explain-signal fsm {:state :draft} {:type :save}))))
+
+    (testing "runs the actions and checks the new value, which transfers-to doesn't"
+      (is (= :in-review (tk/transfers-to fsm doc {:type :submit})))
+      (is (match? {:type ::tk/invalid-value, :state :in-review, :errors [{:type ::no-submitter}]}
+                  (tk/explain-signal fsm doc {:type :submit})))
+      (is (thrown-match? ExceptionInfo {:type ::tk/invalid-value}
+                         (tk/transition fsm doc {:type :submit}))))
+
+    (testing "with :unhandled :ignore, still explains why"
+      (is (match? {:type ::tk/missing-transition}
+                  (tk/explain-signal fsm doc {:type :approve} {:unhandled :ignore}))))
+
+    (testing "exceptions from guards and actions propagate"
+      (is (thrown? #?(:clj Exception :cljs :default)
+                   (tk/explain-signal (assoc checked-fsm :action! (fn [_ _] (throw (ex-info "boom" {}))))
+                                      doc {:type :submit, :by "ann"}))))))
+
+(deftest explain-signal-dry-run-test
+  (let [seen (atom [])
+        fsm  (assoc checked-fsm
+                    :guard? (fn [{:keys [dry-run?]} _] (swap! seen conj [:guard dry-run?]) true)
+                    :action! (fn [{:keys [dry-run?]} doc] (swap! seen conj [:action dry-run?]) doc))]
+    (testing "guards and actions get :dry-run? true"
+      (is (nil? (tk/explain-signal fsm {:state :draft} {:type :submit})))
+      (is (= [[:guard true] [:guard true] [:action true]] @seen)))
+    (testing "but not when the signal is applied"
+      (reset! seen [])
+      (tk/apply-signal fsm {:state :draft} {:type :submit})
+      (is (= [[:guard nil] [:guard nil] [:action nil]] @seen)))))
