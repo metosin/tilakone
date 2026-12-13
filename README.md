@@ -135,6 +135,16 @@ More examples are in [examples/](examples/example):
   signals from other systems (payment, warehouse, carrier).
 - [insurance_claim.clj](examples/example/insurance_claim.clj): an insurance
   claim as a statechart, see [Statecharts](#statecharts).
+- [re_frame_contacts.cljc](examples/example/re_frame_contacts.cljc): a
+  contact list in a [re-frame](https://github.com/day8/re-frame) app, where
+  each contact is edited in a form of its own, so many forms are in app-db
+  at once. One FSM runs them all: its value is the effects map with the
+  contact's id, `:get-state` and `:set-state` find the contact's state by the
+  id, and the actions add effects (the save request, a timer). The guards
+  see the whole app-db, e.g. to check that an email is unique among the
+  contacts. Signals a form doesn't take now are ignored
+  (`:unhandled :ignore`), old responses and timers are dropped by their id,
+  and subscriptions ask the FSM which inputs and buttons to enable.
 
 ## Compiling
 

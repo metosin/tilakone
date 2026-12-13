@@ -125,6 +125,8 @@ migrate definitions and entities stored in a database.
   is, instead of throwing `:tilakone.core/missing-transition` or `:tilakone.core/rejected-by-guard`. `apply-signal`
   returns the value unchanged and `tk/transition` returns `nil`. E.g. in a UI, where double clicks and late responses
   are expected. The default is `:throw`.
+- New example `examples/example/re_frame_contacts.cljc`: a contact list in a re-frame app, with a form per contact
+  in app-db, all run by one FSM. Its test runs it on the JVM.
 - Maintenance: CI on GitHub Actions (tests on Java 11–25, ClojureScript compile check, clj-kondo), tests use
   matcher-combinators, LICENSE file added.
 
