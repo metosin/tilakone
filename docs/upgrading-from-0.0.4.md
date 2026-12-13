@@ -36,6 +36,27 @@ current state lives in your own data, the value:
 ;; => (2 0 1)
 ```
 
+The definition is still plain data, so you can keep storing it in a
+database: in a table of its own, or in the same entity as the state. Load
+it, compile it and pass the entity as the value:
+
+```clj
+(def entity
+  {:fsm   {:states [{:name :start, :transitions [{:on :go, :to :done}]}
+                    {:name :done}]}
+   :state :start})
+
+(tk/apply-signal (tk/compile (:fsm entity)) entity :go)
+;; => {:fsm   {:states [{:name :start, :transitions [{:on :go, :to :done}]}
+;;                      {:name :done}]}
+;;     :state :done}
+```
+
+The actions get the whole entity, the definition included. `tk/compile`
+validates the definition, so with many signals, keep the compiled FSM around,
+e.g. cached by the definition's id, rather than compiling it for every
+signal.
+
 | 0.0.4 | 1.0.0-alpha1 |
 |---|---|
 | `:tilakone.core/states`, `::tk/name`, `::tk/transitions`, ... | Plain keys: `:states`, `:name`, `:desc`, `:transitions`, `:on`, `:to`, `:guards`, `:actions`, `:enter`, `:leave`, `:stay`, `:match?`, `:guard?`, `:action!`. The any-signal marker `_` is still `:tilakone.core/_`. |
