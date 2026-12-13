@@ -102,10 +102,12 @@ migrate definitions and entities stored in a database.
   - `tk/active-states` and `tk/in-state?` for a value, `tk/state->active` for a state. `tk/state->leaves` and
     `tk/leaves->state` convert between the current state and its innermost states, a set, e.g. to store it in a
     column. `tk/state-names` and `tk/leaf-names` list the states, e.g. to store a flag per state.
-  - `tk/initial-state` builds the state of a value that has just entered a state, e.g. for a new value: `(tk/initial-state
-    machine :fulfillment)` returns `{:fulfillment {:payment :unpaid, :shipping :packing}}`. It doesn't run `:enter`
-    actions or follow `:always` transitions. `tk/initial-value` writes it in a value as the machine writes states, at
-    its `:state-path` or with its `:set-state`, e.g. for a new entity: `(tk/initial-value machine {:id 1} :draft)`.
+  - A machine can have an `:initial` state, a top-level one, default the first, as a state's `:initial` substate.
+    `tk/start` creates a new value in it, or in a given state: `(tk/start machine {:id 1})`. It enters the state and
+    its `:initial` substates, runs their `:enter` actions, takes the eventless transitions, e.g. for a first state
+    that decides with `:always` where a new value goes, and writes the state at the machine's `:state-path` or with its
+    `:set-state`. `tk/start-transition` returns what happened, as `tk/transition` does, with a first step of `:kind
+    :start`. Diagrams start at the machine's `:initial` state, if it has one.
   - `tk/explain` checks the structure: `:tilakone.core/unknown-initial-state`,
     `:tilakone.core/initial-in-parallel-state`, `:tilakone.core/parallel-without-substates`, `:tilakone.core/region-without-substates` and
     `:tilakone.core/unknown-state-type`. A value whose current state has substates, but no current one, throws
@@ -155,8 +157,8 @@ migrate definitions and entities stored in a database.
   keyword no longer passes).
 - Diagrams: `tilakone.dot/transform`, `tilakone.plantuml/transform` and `tilakone.mermaid/transform` return a machine as
   a Graphviz DOT, PlantUML or Mermaid state diagram, like `malli.dot` and `malli.plantuml`. The old, never released
-  `graph` module (dorothy, Swing) is removed. ([#21](https://github.com/metosin/tilakone/issues/21)) The `:initial`
-  option starts a diagram at a state, `:guards? :eventless` shows only the guards of `:always` and `:done` transitions, and a
+  `graph` module (dorothy, Swing) is removed. ([#21](https://github.com/metosin/tilakone/issues/21)) The
+  `:guards? :eventless` option shows only the guards of `:always` and `:done` transitions, and a
   parameterised guard or action `[:create-task :review]` is labelled `create-task review` and a set
   `#{:a :b}` `a | b`. ([#67](https://github.com/metosin/tilakone/issues/67),
   [#68](https://github.com/metosin/tilakone/issues/68))

@@ -526,11 +526,13 @@
 (defn get-transitions [machine signal]
   (seq (map :transition (candidates machine signal))))
 
-(defn- check-transition
+(defn check-transition
   "Runs the guards of the candidate's transition until one rejects it, or with
-  `all-guards?`, all of them. Returns the candidate with `:allow?`, plus
-  `:rejected-by-guards` (the results of the guards that rejected the
-  transition) if it was not allowed."
+  `all-guards?`, all of them. Returns the candidate with `:allow?` and its
+  `:plan`, plus `:rejected-by-guards` (the results of the guards that rejected
+  the transition) if it was not allowed. With a `nil` `:source`, and no
+  current `:state` or `:active` states, it's a start: the transition enters
+  its target from outside the machine."
   [machine signal {:keys [source transition] :as candidate} all-guards?]
   (let [value    (-> machine :value)
         plan     (transition-plan machine source transition)

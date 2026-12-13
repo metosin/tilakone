@@ -15,6 +15,7 @@
             [tilakone.queries-test]
             [tilakone.registry-test]
             [tilakone.schema-test]
+            [tilakone.start-test]
             [tilakone.util-test]
             [tilakone.validation-test]))
 
@@ -36,6 +37,7 @@
                'tilakone.queries-test
                'tilakone.registry-test
                'tilakone.schema-test
+               'tilakone.start-test
                'tilakone.util-test
                'tilakone.validation-test))
 

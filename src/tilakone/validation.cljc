@@ -178,6 +178,14 @@
             (str ":unhandled must be :throw or :ignore, not " (pr-str (:unhandled machine)))
             {:unhandled (:unhandled machine)})]))
 
+(defn- initial-errors [machine states]
+  (when (and (contains? machine :initial)
+             (not (some #(and (map? %) (= (:initial machine) (:name %))) states)))
+    [(error :tilakone.core/unknown-initial-state
+            (str "the state machine has :initial [" (pr-str (:initial machine)) "],"
+                 " which is not one of its top-level states")
+            {:initial (:initial machine)})]))
+
 (defn errors
   "Returns a seq of errors in the machine, or `nil` if there are none. Each
   error is a map with `:type`, `:message` and data about where the error is."
@@ -190,6 +198,7 @@
                {})]
        (concat (state-errors states)
                (transition-errors states)
+               (initial-errors machine states)
                (instance-errors machine)
                (unhandled-errors machine))))))
 

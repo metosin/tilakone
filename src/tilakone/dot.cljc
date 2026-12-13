@@ -15,12 +15,11 @@
   their name, `:desc` and `:enter`, `:stay` and `:leave` guards and actions.
   Transitions are edges, labelled with their signal (`*` for
   `tilakone.core/_`), guards and actions. A final state (`:type :final`) has a
-  double border.
+  double border. The machine's `:initial` state, if it has one, has an edge
+  from a dot.
 
   Options, as in `tilakone.diagram/model`:
 
-  - `:initial`: the state the values start in, drawn as an edge from a
-    dot.
   - `:value`: the current value, whose current state is highlighted.
   - `:guards?`, `:actions?`: show guards and actions, default `true`.
     `:guards? :eventless` shows only the guards of `:always` and `:done`

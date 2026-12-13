@@ -159,6 +159,12 @@
                                     :schema-errors {:paid-by ["missing required key"]}}]}
                          (tk/apply-signal machine {:state :paid, :items ["a"], :paid-by "ann"} {:type :pay, :by "bob"}))))
 
+    (testing "a started value that doesn't match its state's schema throws"
+      (is (= {:state :new, :items ["a"]} (tk/start machine {:items ["a"]} :new)))
+      (is (thrown-match? ExceptionInfo
+                         {:type ::tk/invalid-value, :state :paid}
+                         (tk/start machine {:items ["a"]} :paid))))
+
     (testing "options for the compiled machine are used by the checks"
       (is (thrown-match? ExceptionInfo
                          {:type ::tk/invalid-signal}

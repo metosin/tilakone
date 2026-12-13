@@ -222,7 +222,7 @@
          (plantuml/transform with-regions))))
 
 (deftest parallel-dot-test
-  (let [dot (dot/transform with-regions {:initial :fulfillment})]
+  (let [dot (dot/transform (assoc with-regions :initial :fulfillment))]
     (is (str/includes? dot "subgraph cluster_s1 {"))
     (is (str/includes? dot "style=\"rounded,dashed\""))
     (is (str/includes? dot "s2 -> s6 [label=\"cancel\", ltail=\"cluster_s0\"]"))
@@ -230,14 +230,15 @@
         "the start goes to the first state's initial innermost state")))
 
 (deftest initial-test
-  (testing "no start without :initial, as a machine has no initial state of its own"
+  (testing "no start without the machine's :initial, so existing diagrams don't change"
     (is (nil? (:initial (d/model machine))))
     (is (not (str/includes? (mermaid/transform machine) "[*]"))))
-  (is (= "s1" (:initial (d/model machine {:initial :review}))))
-  (is (= "unknown:nope" (:initial (d/model machine {:initial :nope}))))
-  (is (str/includes? (mermaid/transform machine {:initial :draft}) "\n  [*] --> s0\n"))
-  (is (str/includes? (plantuml/transform machine {:initial :draft}) "\n[*] --> s0\n"))
-  (is (str/includes? (dot/transform machine {:initial :draft}) "\n  start -> s0\n")))
+  (testing "the start is the machine's :initial"
+    (is (= "s1" (:initial (d/model (assoc machine :initial :review)))))
+    (is (= "unknown:nope" (:initial (d/model (assoc machine :initial :nope)))))
+    (is (str/includes? (mermaid/transform (assoc machine :initial :draft)) "\n  [*] --> s0\n"))
+    (is (str/includes? (plantuml/transform (assoc machine :initial :draft)) "\n[*] --> s0\n"))
+    (is (str/includes? (dot/transform (assoc machine :initial :draft)) "\n  start -> s0\n"))))
 
 (deftest escaping-test
   (testing "colons are escaped in Mermaid, as a colon starts a label"

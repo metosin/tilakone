@@ -328,37 +328,17 @@
         (when (= active (resolve-state machine state))
           state)))))
 
-(defn initial-state
-  "The current state of a value that has just entered the state, e.g. for a new
-  value: the state itself, or for a state with substates, the state with its
-  `:initial` substates (default the first) down to states without substates,
-  and for a parallel state, all its regions. A substate's parents are entered
-  too, with the other regions of the parallel states on the way. E.g.
-  `{:fulfillment {:payment :unpaid, :shipping :packing}}` for `:fulfillment`.
-
-  It only builds the state: it doesn't run `:enter` actions or follow `:always`
-  transitions. Throws `:tilakone.core/unknown-state` if the machine has no such
-  state."
+(defn- start-state-name
+  "The state to start in: the given one, or with `nil`, the machine's
+  `:initial` state (default its first). Throws
+  `:tilakone.core/unknown-state` if the machine has no such state."
   [machine state-name]
-  (let [machine (compile machine)]
+  (let [state-name (if (some? state-name) state-name (u/initial-substate machine))]
     (when-not (u/state machine state-name)
       (throw (ex-info (str "state [" (pr-str state-name) "] is not defined in the state machine")
                       {:type  ::unknown-state
                        :state state-name})))
-    (active->state machine (set (u/entered-states machine nil state-name)))))
-
-(defn initial-value
-  "The value with the `initial-state` of the state written in it, as the
-  machine writes the state: with its `:set-state` or at its `:state-path`
-  (default `:state`). E.g. for a new entity, `(initial-value machine {:id 1}
-  :draft)`, so the code that creates it doesn't repeat how the state is stored.
-
-  Like `initial-state`, it doesn't run `:enter` actions or follow `:always`
-  transitions. Throws `:tilakone.core/unknown-state` if the machine has no such
-  state."
-  [machine value state-name]
-  (let [machine (compile machine)]
-    (set-state machine value (initial-state machine state-name))))
+    state-name))
 
 (defn- context
   "The internal view of a compiled machine and a value: the machine with the
@@ -441,6 +421,35 @@
                               :to          (active->state ctx active')
                               :transitions (mapv :transition selected)})))))))
 
+(defn- take-step
+  "Takes the selected transitions in the context `ctx`, then the eventless
+  transitions until none is allowed (see `settle`), and only then writes the
+  new state to the value and checks it: the states passed through are never
+  stored or checked. Returns `{:result <see transition>}`, or `{:error
+  {:message <message>, :data <ex-data>}}` for an invalid new value. The first
+  step is of the `kind`, from the state `from`. With `actions?` false, runs
+  no actions and doesn't check the value (`:value` is not set)."
+  [machine ctx signal kind from selected actions?]
+  (let [{value :value, active :active} (u/take-transitions ctx signal selected actions?)
+        first-step                     {:kind        kind
+                                        :from        from
+                                        :to          (active->state ctx active)
+                                        :transitions (mapv :transition selected)}
+        {value :value, more :steps}    (if (u/eventless? ctx)
+                                         (settle ctx signal active value actions?)
+                                         {:value value, :steps []})
+        to-state                       (if (seq more) (:to (peek more)) (:to first-step))
+        value                          (when actions? (set-state machine value to-state))]
+    (if-let [error (when actions? (value-error machine value to-state))]
+      {:error error}
+      {:result {:value       value
+                :signal      signal
+                :from        from
+                :to          to-state
+                :transition  (:transition (first selected))
+                :transitions (into (:transitions first-step) (mapcat :transitions) more)
+                :steps       (into [first-step] more)}})))
+
 (defn- step
   "Applies the signal to the value without throwing for a signal that isn't
   allowed: returns `{:result <see transition>}`, or `{:error {:message
@@ -465,27 +474,7 @@
             selected  (:selected selection)]
         (if-not (seq selected)
           {:error (u/selection-error ctx signal selection)}
-          (let [{value' :value, active :active} (u/take-transitions ctx signal selected actions?)
-                from          (current-state machine value)
-                first-step    {:kind        :signal
-                               :from        from
-                               :to          (active->state ctx active)
-                               :transitions (mapv :transition selected)}
-                {value' :value, more :steps}
-                (if (u/eventless? ctx)
-                  (settle ctx signal active value' actions?)
-                  {:value value', :steps []})
-                to-state      (if (seq more) (:to (peek more)) (:to first-step))
-                value'        (when actions? (set-state machine value' to-state))]
-            (if-let [error (when actions? (value-error machine value' to-state))]
-              {:error error}
-              {:result {:value       value'
-                        :signal      signal
-                        :from        from
-                        :to          to-state
-                        :transition  (:transition (first selected))
-                        :transitions (into (:transitions first-step) (mapcat :transitions) more)
-                        :steps       (into [first-step] more)}}))))))
+          (take-step machine ctx signal :signal (current-state machine value) selected actions?)))))
 
 (defn- unhandled? [error]
   (contains? #{::missing-transition ::rejected-by-guard} (-> error :data :type)))
@@ -558,6 +547,64 @@
    (if-let [result (transition machine value signal options)]
      (:value result)
      value)))
+
+(defn start-transition
+  "Starts the value in the state, default the machine's `:initial` state
+  (default its first top-level state), as if it entered the state from
+  outside the machine, and returns what happened, as `transition` does. E.g.
+  for a new entity, whose first state may decide with `:always` transitions
+  where it goes.
+
+  Enters the state, its `:initial` substates (default the first) down to states
+  without substates, and for a parallel state all its regions; for a
+  substate, its parents and the other regions of the parallel states on the
+  way. Runs the `:enter` actions of the states entered, outermost first. Then takes the eventless
+  transitions (`:always`, and `:done` of states that are done) until none is
+  allowed, as after a signal, and writes the new state in the value, with the
+  machine's `:set-state` or at its `:state-path` (default `:state`). The
+  value's state before isn't read.
+
+  The guards and actions get a `nil` `:signal`, and for the start, a `nil`
+  `:state` and `:source`, no `:active` states, and `:transition` `{:to
+  <state-name>}`. In the result, `:signal` and `:from` are `nil`, and the first
+  step is `{:kind :start, :from nil, :to <state>, :transitions [{:to
+  <state-name>}]}`.
+
+  Throws `:tilakone.core/unknown-state` if the machine has no such state, and
+  `:tilakone.core/rejected-by-guard` if an `:enter` guard of a state entered
+  rejects the start, also with `:unhandled :ignore`. With the runtime checks
+  of a `:validation`, throws `:tilakone.core/invalid-value` if the new value
+  doesn't match its state's value schema. The `options` are the runtime
+  options, see `compile`; with options, give `nil` as the state for the
+  machine's `:initial` state."
+  ([machine value] (start-transition machine value nil nil))
+  ([machine value state-name] (start-transition machine value state-name nil))
+  ([machine value state-name options]
+   (let [machine    (prepare machine options)
+         state-name (start-state-name machine state-name)
+         ctx        (assoc (u/with-data machine) :state nil :active #{} :value value)
+         start      (u/check-transition ctx nil {:transition {:to state-name}} false)]
+     (when-not (:allow? start)
+       (throw (ex-info (str "start in state [" (pr-str state-name) "] forbidden by guard(s)")
+                       {:type        ::rejected-by-guard
+                        :signal      nil
+                        :transitions [(select-keys start [:allow? :transition :rejected-by-guards])]})))
+     (let [{:keys [result error]} (take-step machine ctx nil :start nil [start] true)]
+       (if error
+         (throw (ex-info (:message error) (:data error)))
+         result)))))
+
+(defn start
+  "Starts the value in the state, default the machine's `:initial` state, and
+  returns the new value: as updated by the `:enter` actions, with the state
+  after the eventless transitions, e.g. a new entity, `(start machine {:id
+  1})`. See `start-transition` for what it does and throws. The `options` are
+  the runtime options, see `compile`; with options, give `nil` as the state
+  for the machine's `:initial` state."
+  ([machine value] (start machine value nil nil))
+  ([machine value state-name] (start machine value state-name nil))
+  ([machine value state-name options]
+   (:value (start-transition machine value state-name options))))
 
 (defn apply-guards
   "Resolves all transitions from the value's current state that match the
@@ -763,6 +810,7 @@
                    :type        (enum :parallel :final)
                    ; Taken like :always transitions when the state is done:
                    :done        [{:to Any, :guards [Guard], :actions [Action]}]}]
+     :initial    Any ;                                  The top-level state values start in, default the first
      :state-path Any ;                                  Where the current state is in the value, default :state
      :match?     (fn [signal on] ... true/false) ;      Signal matching predicate
      ; The guard? and action! get the machine, with the :signal, the :state
