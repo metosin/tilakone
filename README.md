@@ -117,6 +117,13 @@ More examples are in [examples/](examples/example):
 - [order_fulfillment.clj](examples/example/order_fulfillment.clj): a sales
   order process with variants per customer, built from a default process, and
   signals from other systems (payment, warehouse, carrier).
+- [insurance_claim.clj](examples/example/insurance_claim.clj): an insurance
+  claim as a statechart. The assessment is a parallel state, with the
+  inspection, coverage and fraud checks in their own regions, and a fraud
+  investigation with its own substates. A signal can move several regions,
+  the decision's guards check the other regions, new evidence restarts every
+  check, and `:withdraw` works from any open state. A claim stores its
+  innermost states as a set.
 
 ## Compiling
 

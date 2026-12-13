@@ -12,7 +12,8 @@
             [example.light-machine :as light]
             [example.simple :as simple]
             [example.document-workflow :as wf]
-            [example.order-fulfillment :as of])
+            [example.order-fulfillment :as of]
+            [example.insurance-claim :as claim])
   (:import (clojure.lang ExceptionInfo)))
 
 (deftest small-examples-test
@@ -35,6 +36,7 @@
     (let [definitions @wf/definitions]
       (reset! wf/documents {})
       (reset! of/orders {})
+      (reset! claim/claims {})
       (test)
       (reset! wf/definitions definitions))))
 
@@ -181,3 +183,68 @@
   (testing "a broken variant is caught when it's checked"
     (is (match? [{:type ::tk/unknown-target-state, :to :picked}]
                 (tk/explain (tk/remove-states of/default-process [:picked]))))))
+
+(deftest insurance-claim-test
+  (testing "the assessment's regions run side by side, and one signal can move several"
+    (claim/report-claim! 1 2000)
+    (is (= #{:awaiting-inspection :awaiting-documents :waiting-for-documents}
+           (:states (claim/handle-signal! 1 {:type :start-assessment}))))
+    (is (= [:open :assessment :inspection :awaiting-inspection :coverage :awaiting-documents
+            :fraud-check :waiting-for-documents]
+           (tk/active-states claim/process (get @claim/claims 1))))
+    (is (match? {:states  #{:awaiting-inspection :checking-policy :screening}
+                 :history [{:signal :start-assessment, :transitions 1}
+                           {:signal      :documents-received
+                            :to          {:open {:assessment {:inspection  :awaiting-inspection
+                                                              :coverage    :checking-policy
+                                                              :fraud-check :screening}}}
+                            :transitions 2}]}
+                (claim/handle-signal! 1 {:type :documents-received})))
+    (is (= [1] (claim/claims-in :awaiting-inspection)))
+    (is (= [:inspection-report :new-evidence :decide :withdraw :policy-checked :screening-passed :fraud-suspected]
+           (claim/next-steps 1))))
+
+  (testing "the decision waits for all checks, in all regions"
+    (claim/handle-signal! 1 {:type :inspection-report, :estimate 1500})
+    (claim/handle-signal! 1 {:type :policy-checked, :covered? true})
+    (is (thrown-match? ExceptionInfo
+                       {:type   ::tk/rejected-by-guard
+                        :states [:inspected :covered :screening]}
+                       (claim/handle-signal! 1 {:type :decide})))
+    (claim/handle-signal! 1 {:type :screening-passed})
+    (is (match? {:states #{:approved}, :payout 1200}
+                (claim/handle-signal! 1 {:type :decide})))
+    (is (= #{:closed} (:states (claim/handle-signal! 1 {:type :payment-made})))))
+
+  (testing "new evidence restarts every check"
+    (claim/report-claim! 2 5000)
+    (claim/handle-signal! 2 {:type :start-assessment})
+    (claim/handle-signal! 2 {:type :documents-received})
+    (claim/handle-signal! 2 {:type :inspection-report, :estimate 4000})
+    (is (match? {:states   #{:awaiting-inspection :awaiting-documents :waiting-for-documents}
+                 :evidence ["Photos of earlier damage"]}
+                (claim/handle-signal! 2 {:type :new-evidence, :note "Photos of earlier damage"}))))
+
+  (testing "a confirmed fraud leaves the whole assessment, an appeal starts it again, and :withdraw works anywhere"
+    (claim/handle-signal! 2 {:type :documents-received})
+    (claim/handle-signal! 2 {:type :fraud-suspected})
+    (is (= [2] (claim/claims-in :investigation)))
+    (is (= #{:rejected} (:states (claim/handle-signal! 2 {:type :fraud-confirmed}))))
+    (is (= #{:awaiting-inspection :awaiting-documents :waiting-for-documents}
+           (:states (claim/handle-signal! 2 {:type :appeal}))))
+    (is (= #{:withdrawn} (:states (claim/handle-signal! 2 {:type :withdraw})))))
+
+  (testing "signals and values are checked"
+    (claim/report-claim! 3 800)
+    (claim/handle-signal! 3 {:type :start-assessment})
+    (is (thrown-match? ExceptionInfo
+                       {:type ::tk/invalid-signal}
+                       (claim/handle-signal! 3 {:type :inspection-report})))
+    (is (= #{:awaiting-inspection :awaiting-documents :waiting-for-documents}
+           (:states (get @claim/claims 3)))))
+
+  (testing "the diagram shows the regions, and marks the claim's states"
+    (let [diagram (claim/diagram 3)]
+      (is (str/includes? diagram "      --\n"))
+      (is (str/includes? diagram "s14 --> s20 : fraud-confirmed"))
+      (is (str/includes? diagram "class s4 current\n  class s7 current\n  class s12 current")))))
