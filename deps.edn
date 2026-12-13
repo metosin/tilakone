@@ -1,0 +1,5 @@
+;; For tools.deps git dependencies. Development and builds use project.clj.
+;; No runtime dependencies: tilakone.malli and tilakone.schema need Malli or
+;; Prismatic Schema, which the user adds.
+{:paths ["src"]
+ :deps  {}}

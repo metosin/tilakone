@@ -5,3 +5,4 @@ pom.xml.asc
 /.nrepl-port
 .clj-kondo/.cache
 .lsp/.cache
+/.cpcache
