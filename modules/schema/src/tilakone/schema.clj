@@ -70,6 +70,7 @@
     (s/optional-key :get-state)     Fn
     (s/optional-key :set-state)     Fn
     (s/optional-key :match?)        Fn
+    (s/optional-key :unhandled)     (s/enum :throw :ignore)
     (s/optional-key :guard?)        Fn
     (s/optional-key :action!)       Fn
     s/Keyword                       s/Any}))

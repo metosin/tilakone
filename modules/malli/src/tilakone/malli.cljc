@@ -66,6 +66,7 @@
       [:get-state {:optional true} fn?]
       [:set-state {:optional true} fn?]
       [:match? {:optional true} fn?]
+      [:unhandled {:optional true} [:enum :throw :ignore]]
       [:guard? {:optional true} fn?]
       [:action! {:optional true} fn?]])))
 

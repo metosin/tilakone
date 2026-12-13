@@ -75,6 +75,11 @@
     storing the state as its innermost states with `state->leaves` and
     `leaves->state`, which take the `fsm`. They take precedence over
     `:state-path`.
+  - `:unhandled`: what to do with a signal that has no allowed transition: no
+    transition matches it, or the guards reject them. `:throw` (the default)
+    throws, see `transition`. `:ignore` leaves the value as it is:
+    `apply-signal` returns it unchanged and `transition` returns `nil`. E.g. in
+    a UI, where a double click or a late response is not an error.
 
   Options, not added to the FSM:
 
@@ -345,8 +350,9 @@
   just the `:value`. The `options` are given to `compile`.
 
   Throws if no transition matches the signal (`:tilakone.core/missing-transition`),
-  if the guards reject every matching transition
-  (`:tilakone.core/rejected-by-guard`), or if the value's current state isn't
+  or if the guards reject every matching transition
+  (`:tilakone.core/rejected-by-guard`). With the `:unhandled :ignore` option
+  (see `compile`), returns `nil` for those instead. Always throws if the value's current state isn't
   defined (`:tilakone.core/unknown-state`). With the runtime checks of a
   `:validation` (see `compile`), also if the signal doesn't match the FSM's
   `:signal-schema` (`:tilakone.core/invalid-signal`), or the new value doesn't
@@ -357,25 +363,32 @@
    (let [fsm      (compile fsm options)
          _        (check-signal! fsm signal)
          ctx      (context fsm value)
-         selected (u/select-transitions! ctx signal)
-         {value' :value, active :active} (u/take-transitions ctx signal selected true)
-         to-state (active->state ctx active)
-         value'   (set-state fsm value' to-state)]
-     (check-value! fsm value' to-state)
-     {:value       value'
-      :signal      signal
-      :from        (current-state fsm value)
-      :to          to-state
-      :transition  (:transition (first selected))
-      :transitions (mapv :transition selected)})))
+         selected (if (= :ignore (:unhandled fsm))
+                    (:selected (u/select-transitions ctx signal))
+                    (u/select-transitions! ctx signal))]
+     (when (seq selected)
+       (let [{value' :value, active :active} (u/take-transitions ctx signal selected true)
+             to-state (active->state ctx active)
+             value'   (set-state fsm value' to-state)]
+         (check-value! fsm value' to-state)
+         {:value       value'
+          :signal      signal
+          :from        (current-state fsm value)
+          :to          to-state
+          :transition  (:transition (first selected))
+          :transitions (mapv :transition selected)})))))
 
 (defn apply-signal
   "Applies the signal to the value, and returns the new value: as updated by the
-  actions, with the new state. See `transition` for what it throws. The
-  `options` are given to `compile`."
+  actions, with the new state. See `transition` for what it throws. With the
+  `:unhandled :ignore` option (see `compile`), a signal that has no allowed
+  transition returns the value unchanged. The `options` are given to
+  `compile`."
   ([fsm value signal] (apply-signal fsm value signal nil))
   ([fsm value signal options]
-   (:value (transition fsm value signal options))))
+   (if-let [result (transition fsm value signal options)]
+     (:value result)
+     value)))
 
 (defn apply-guards
   "Resolves all transitions from the value's current state that match the

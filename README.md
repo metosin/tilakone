@@ -281,6 +281,16 @@ If no transition matches the signal, or guards reject every matching
 transition, `apply-signal` throws an `ex-info` with `:type`
 `:tilakone.core/missing-transition` or `:tilakone.core/rejected-by-guard`.
 
+Where such signals are expected, e.g. in a UI with double clicks and
+responses that arrive late, compile the FSM with `:unhandled :ignore`:
+`apply-signal` then returns the value unchanged, and `tk/transition`
+returns `nil`.
+
+```clj
+(tk/apply-signal (tk/compile document-fsm {:unhandled :ignore}) doc :approve)
+;; => {:id 1, :state :draft, :title "Quarterly report"}
+```
+
 ### Guards and actions by name
 
 `tilakone.registry` is an optional helper for the usual case: each guard and

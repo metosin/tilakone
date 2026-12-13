@@ -138,6 +138,13 @@
             "the FSM has :state or :value; the current state is in your own data now, passed to apply-signal (see the :state-path option)"
             {:keys (vec (filter #(contains? fsm %) [:state :value]))})]))
 
+(defn- unhandled-errors [fsm]
+  (when (and (contains? fsm :unhandled)
+             (not (#{:throw :ignore} (:unhandled fsm))))
+    [(error :tilakone.core/invalid-unhandled
+            (fmt ":unhandled must be :throw or :ignore, not %s" (pr-str (:unhandled fsm)))
+            {:unhandled (:unhandled fsm)})]))
+
 (defn errors
   "Returns a seq of errors in the FSM, or `nil` if there are none. Each error
   is a map with `:type`, `:message` and data about where the error is."
@@ -150,7 +157,8 @@
                {})]
        (concat (state-errors states)
                (transition-errors states)
-               (instance-errors fsm))))))
+               (instance-errors fsm)
+               (unhandled-errors fsm))))))
 
 ;;
 ;; Pluggable validation, like reitit coercion: tilakone.malli/create and
@@ -186,7 +194,7 @@
 
 (def option-keys
   "The options of `tilakone.core/compile` that are added to the FSM."
-  [:guard? :action! :match? :state-path :get-state :set-state])
+  [:guard? :action! :match? :state-path :get-state :set-state :unhandled])
 
 (defn with-options [fsm options]
   (merge fsm (select-keys options option-keys)))
