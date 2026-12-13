@@ -1,6 +1,4 @@
-(defproject metosin/tilakone.root "0.0.0"
-  ;; See modules/*/project.clj for the projects used when releasing.
-  ;; This project.clj is just for local development.
+(defproject metosin/tilakone "1.0.0-alpha1-SNAPSHOT"
   :description "Finite state machines and statecharts as data"
   :url "https://github.com/metosin/tilakone"
   :license {:name "Eclipse Public License"
@@ -11,22 +9,17 @@
                                      :sign-releases false
                                      :username :env/CLOJARS_USER
                                      :password :env/CLOJARS_DEPLOY_TOKEN}]]
+  ;; No runtime dependencies. tilakone.malli and tilakone.schema need Malli or
+  ;; Prismatic Schema, which the user adds; these are the versions tested with.
   :dependencies []
-  :source-paths ["dev"
-                 "modules/core/src"
-                 "modules/schema/src"
-                 "modules/malli/src"
-                 "examples"]
-  :test-paths ["modules/core/test"
-               "modules/schema/test"
-               "modules/malli/test"
-               "test"]
-  :profiles {:dev {:dependencies [[org.clojure/clojure "1.12.8"]
-                                  ; Dev workflow:
+  :source-paths ["src"]
+  :test-paths ["test"]
+  :profiles {:provided {:dependencies [[org.clojure/clojure "1.12.8"]
+                                       [metosin/malli "0.20.4"]
+                                       [prismatic/schema "1.4.2"]]}
+             :dev {:source-paths ["dev" "examples"]
+                   :dependencies [; Dev workflow:
                                   [org.clojure/tools.namespace "1.5.1"]
-                                  ; Module deps:
-                                  [prismatic/schema "1.4.2"]
-                                  [metosin/malli "0.20.4"]
                                   ; Lets Malli evaluate functions in stored schemas, e.g. {:dispatch first}:
                                   [org.babashka/sci "0.15.60"]
                                   ; examples/example/re_frame_contacts.cljc, run on the JVM in its test:
@@ -35,6 +28,8 @@
                                   [eftest "0.6.0"]
                                   [nubank/matcher-combinators "3.11.0"]
                                   [org.clojure/test.check "1.1.3"]]}
+             ;; Only Clojure, without Malli and Schema: lein check-no-deps
+             :no-deps {:dependencies [[org.clojure/clojure "1.12.8"]]}
              ;; Checks that the .cljc sources compile with ClojureScript: lein cljs-check
              :cljs {:dependencies [[org.clojure/clojurescript "1.12.145"]]}
              ;; Benchmarks with criterium: lein perf
@@ -53,7 +48,11 @@
   :plugins [[lein-eftest "0.6.0"]]
   :eftest {:multithread? false
            :report       eftest.report.pretty/report}
-  :aliases {"cljs-check" ["with-profile" "+cljs" "run" "-m" "cljs.main"
+  :aliases {;; Loads every namespace but tilakone.malli and tilakone.schema
+            ;; without the provided deps, to check they don't need them:
+            "check-no-deps" ["with-profile" "-provided,-dev,+no-deps" "run" "-m" "clojure.main" "-e"
+                             "(require 'tilakone.core 'tilakone.diagram 'tilakone.dot 'tilakone.mermaid 'tilakone.plantuml 'tilakone.registry 'tilakone.util 'tilakone.validation)"]
+            "cljs-check" ["with-profile" "+cljs" "run" "-m" "cljs.main"
                           "-t" "node" "-d" "target/cljs/out" "-o" "target/cljs/main.js"
                           "-c" "tilakone.cljs-check"]
             ;; Compiles the core tests for Node; scripts/cljs-test also runs them:

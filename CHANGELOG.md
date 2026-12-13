@@ -7,6 +7,9 @@ migrate definitions and entities stored in a database.
 
 ## Changes
 
+- **Breaking:** One artifact, `metosin/tilakone`, without dependencies. It has the `tilakone.malli` and
+  `tilakone.schema` namespaces too; add `metosin/malli` or `prismatic/schema` to your project to use them. The
+  `metosin/tilakone.core` and `metosin/tilakone.schema` artifacts stay at 0.0.4: remove them.
 - **Breaking:** The state machine is only the definition, and the current state is in your own data. `apply-signal`,
   `apply-guards` and `transfers-to` take the machine, the value and the signal: `(tk/apply-signal machine document :submit)`
   returns the document as updated by the actions, with the new state. The state is under `:state` by default; use the
@@ -66,7 +69,7 @@ migrate definitions and entities stored in a database.
 - Running a guard without `:guard?` or an action without `:action!` throws `:tilakone.core/missing-guard-fn` /
   `:tilakone.core/missing-action-fn` with the state, signal and guard or action. Before, it failed with a
   NullPointerException, or in ClojureScript the guard silently rejected the transition.
-- New module `metosin/tilakone.malli`: Malli schemas for state machines. Both schema modules have `create`, returning a
+- New namespace `tilakone.malli`: Malli schemas for state machines. Both schema namespaces have `create`, returning a
   validation for the `:validation` option, and `machine-schema`.
 - A machine can describe its own data with schemas: `:guard-schema` and `:action-schema` are checked with the machine,
   `:signal-schema` and `:value-schema` (also per state, merged on top of the machine's) at runtime by a machine compiled with
@@ -142,7 +145,7 @@ migrate definitions and entities stored in a database.
   ([#34](https://github.com/metosin/tilakone/issues/34))
 - Fixed: `transfers-to` returned `nil` for an allowed transition without `:to` (staying in the state).
 - New example `examples/example/order_fulfillment.clj`: per-customer variants, signals from other systems.
-- **Breaking:** The Schema module only describes the shape: `validate-machine` and `validate-states` are removed, use
+- **Breaking:** `tilakone.schema` only describes the shape: `validate-machine` and `validate-states` are removed, use
   `(tk/explain machine {:validation (tilakone.schema/create)})` or the same options with `tk/compile`. `:transitions` is
   optional in the schema, and `:match?`, `:guard?` and `:action!` must be functions (a
   keyword no longer passes).
@@ -153,7 +156,6 @@ migrate definitions and entities stored in a database.
 - New example `examples/example/document_workflow.clj`: definitions and entities in a database, versioned definitions,
   guards and actions with parameters, signals with data, and schemas stored in the definition. The examples are run by
   tests. ([#30](https://github.com/metosin/tilakone/issues/30))
-- The bundle `metosin/tilakone` (`modules/all`, before `modules/uber`) includes the Malli module too.
 - `tilakone.util` is internal: no compatibility promise.
 - `:unhandled :ignore`, an option of `tk/compile`: a signal that has no allowed transition leaves the value as it
   is, instead of throwing `:tilakone.core/missing-transition` or `:tilakone.core/rejected-by-guard`. `apply-signal`

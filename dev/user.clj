@@ -7,9 +7,7 @@
 (def start (constantly :ok))
 (def stop (constantly :ok))
 
-(def test-dirs (->> ["core" "schema" "malli"]
-                    (map (fn [module]
-                           (str "modules/" module "/test")))))
+(def test-dirs ["test"])
 
 (defn run-unit-tests []
   (eftest/run-tests

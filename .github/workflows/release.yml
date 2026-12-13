@@ -26,7 +26,7 @@ jobs:
     - name: Run tests
       run: lein test
     - name: Deploy to Clojars
-      run: ./scripts/lein-modules do jar, deploy
+      run: lein deploy
       env:
         CLOJARS_USER: metosinci
         CLOJARS_DEPLOY_TOKEN: "${{ secrets.CLOJARS_DEPLOY_TOKEN }}"

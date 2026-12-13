@@ -1,5 +1,5 @@
 (ns tilakone.cljs-check
-  "Requires the .cljc namespaces of the core module, so `lein cljs-check`
+  "Requires the .cljc namespaces without dependencies, so `lein cljs-check`
   compiles them all with ClojureScript."
   (:require [tilakone.core]
             [tilakone.diagram]

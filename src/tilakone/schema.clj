@@ -6,7 +6,10 @@
   Like with `tilakone.malli`, a machine can describe its own data with schemas:
   `:guard-schema`, `:action-schema`, `:signal-schema` and `:value-schema` (also
   per state). Prismatic schemas are code, so such machines can't be stored as
-  data; use `tilakone.malli` for that."
+  data; use `tilakone.malli` for that.
+
+  Needs `prismatic/schema` (tested with 1.4.2), which tilakone doesn't depend
+  on: add it to your project."
   (:require [schema.core :as s]
             [tilakone.core :as tk]
             [tilakone.util :as u]

@@ -43,25 +43,21 @@ Status: maintained again, preparing a new release.
 Tested with Clojure `1.12` on Java 11, 17, 21 and 25. The core also compiles with ClojureScript.
 
 The next version isn't released yet. To try it, install it to your local Maven
-repository with `./scripts/lein-modules install`.
-
-All bundled:
+repository with `lein install`.
 
 <!-- :test-doc-blocks/skip -->
 ```clj
 [metosin/tilakone "1.0.0-alpha1-SNAPSHOT"]
 ```
 
-Optionally, the modules can be required separately:
+It has no dependencies. To check the shape of machines with schemas, add the
+schema library you use; tilakone is tested with these versions:
 
 <!-- :test-doc-blocks/skip -->
 ```clj
-[metosin/tilakone.core "1.0.0-alpha1-SNAPSHOT"]
-[metosin/tilakone.schema "1.0.0-alpha1-SNAPSHOT"]  ; Prismatic Schema for the machine shape
-[metosin/tilakone.malli "1.0.0-alpha1-SNAPSHOT"]   ; Malli schemas for the machine shape
+[metosin/malli "0.20.4"]      ; for tilakone.malli
+[prismatic/schema "1.4.2"]    ; for tilakone.schema
 ```
-
-`metosin/tilakone` bundles the core, the Schema module and the Malli module.
 
 ## Intro
 
@@ -221,8 +217,8 @@ action without its function throws `:tilakone.core/missing-guard-fn` or
 if the machine is invalid.
 
 The shape of the data (which keys, which types) can be checked with the
-optional schema modules, `tilakone.malli` (Malli) or `tilakone.schema`
-(Prismatic Schema). The core doesn't depend on either. Like reitit coercion,
+optional schema namespaces, `tilakone.malli` (Malli) or `tilakone.schema`
+(Prismatic Schema). Tilakone doesn't depend on either: add the one you use. Like reitit coercion,
 their `create` returns a validation for the `:validation` option. Its errors
 are reported first, and its fast validator is used, with the explainer only
 when the machine is invalid:

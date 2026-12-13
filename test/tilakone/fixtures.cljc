@@ -1,5 +1,5 @@
 (ns tilakone.fixtures
-  "Example machines shared by the core validation tests and the schema module tests,
+  "Example machines shared by the core validation tests and the schema namespace tests,
   so that they agree on what is valid."
   (:require [tilakone.core :as tk]))
 
@@ -30,7 +30,7 @@
    :title "Report"})
 
 (def valid
-  "State machines that are valid for core validation and for the schema modules."
+  "State machines that are valid for core validation and for the schema namespaces."
   {"document"                   document
    "without guards and actions"   {:states [{:name :a, :transitions [{:on :x, :to :b}]}
                                             {:name :b, :transitions [{:on :x, :to :a}]}]}
@@ -48,7 +48,7 @@
 
 (def invalid
   "State machines whose parts don't fit together, with the error types core validation
-  reports. The schema modules reject them too."
+  reports. The schema namespaces reject them too."
   {"duplicate state"
    {:machine (update document :states conj {:name :draft, :transitions []})
     :types   #{::tk/duplicate-state}}
@@ -93,7 +93,7 @@
 
 (def invalid-shape
   "State machines whose parts fit together, but whose data has the wrong shape. Only the
-  schema modules reject these."
+  schema namespaces reject these."
   {"transition without :on" (assoc-in document [:states 2 :transitions] [{:to :draft}])
    "transitions not a vector" (assoc-in document [:states 2 :transitions] {:on :x})
    "guard? not a function"    (assoc document :guard? :not-a-function)

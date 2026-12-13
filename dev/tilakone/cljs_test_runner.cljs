@@ -1,5 +1,5 @@
 (ns tilakone.cljs-test-runner
-  "Runs the .cljc tests of the core module with ClojureScript on Node:
+  "Runs the .cljc tests with ClojureScript on Node:
   scripts/cljs-test"
   (:require [cljs.test :as t]
             [tilakone.actions-and-guards-test]

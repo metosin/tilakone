@@ -11,7 +11,10 @@
   - `:signal-schema`: a signal, checked at runtime
   - `:value-schema`: the value, e.g. the entity the machine controls, checked at
     runtime. Each state can have its own `:value-schema`, merged on top of the
-    machine's: what a value in that state must have."
+    machine's: what a value in that state must have.
+
+  Needs `metosin/malli` (tested with 0.20.4), which tilakone doesn't depend on:
+  add it to your project."
   (:require [malli.core :as m]
             [malli.error :as me]
             [malli.util :as mu]
