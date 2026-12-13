@@ -440,6 +440,28 @@ options. They get the FSM too, for the conversion:
 ;; => {:states #{:paid :packing}}
 ```
 
+The same works for any shape, e.g. a boolean column per state.
+`tk/state-names` lists all states, `tk/leaf-names` the innermost ones, and
+`tk/state->active` gives the active states of a state, parents included:
+
+```clj
+(defn flag [state-name] (keyword (str (name state-name) "?")))
+
+(def flagged-order-fsm
+  (tk/compile order-fsm
+              {:get-state (fn [fsm order]
+                            (tk/leaves->state fsm (set (filter (comp order flag) (tk/leaf-names fsm)))))
+               :set-state (fn [fsm order state]
+                            (let [active (set (tk/state->active fsm state))]
+                              (reduce #(assoc %1 (flag %2) (contains? active %2))
+                                      order
+                                      (tk/state-names fsm))))}))
+
+(tk/apply-signal flagged-order-fsm {:new? true} :place)
+;; => {:new? false, :fulfillment? true, :payment? true, :unpaid? true, :paid? false
+;;     :shipping? true, :packing? true, :shipped? false, :cancelled? false}
+```
+
 [insurance_claim.clj](examples/example/insurance_claim.clj) is a bigger
 statechart: an insurance claim whose assessment runs the inspection, coverage
 and fraud checks in parallel regions, with a fraud investigation that has its

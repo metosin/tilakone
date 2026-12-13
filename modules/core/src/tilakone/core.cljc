@@ -216,6 +216,16 @@
                 :else state-name)))]
     (state-of (current (:states fsm)))))
 
+(defn state->active
+  "The names of the active states of the current state: the innermost ones and
+  the states they're in, in document order (parents before their substates),
+  e.g. `[:awaiting-approval :pending]` for `{:awaiting-approval :pending}`, or
+  `nil` if the state isn't valid. See `active-states` for a value's."
+  [fsm state]
+  (let [fsm    (compile fsm)
+        result (resolve-state fsm state)]
+    (when (set? result) (u/in-order fsm result))))
+
 (defn active-states
   "The names of the value's active states: its current state and the states
   it's in, in document order (parents before their substates), e.g.
@@ -223,9 +233,22 @@
   the FSM. The `options` are given to `compile`."
   ([fsm value] (active-states fsm value nil))
   ([fsm value options]
-   (let [fsm    (compile fsm options)
-         result (resolve-state fsm (current-state fsm value))]
-     (when (set? result) (u/in-order fsm result)))))
+   (let [fsm (compile fsm options)]
+     (state->active fsm (current-state fsm value)))))
+
+(defn state-names
+  "The names of all states, substates included, in document order (parents
+  before their substates)."
+  [fsm]
+  (mapv :name (u/all-states (:states (compile fsm)))))
+
+(defn leaf-names
+  "The names of the innermost states, the ones without substates, in document
+  order: the states `state->leaves` can return. E.g. to store the state as a
+  flag per state, see `:get-state` and `:set-state`."
+  [fsm]
+  (let [fsm (compile fsm)]
+    (filterv #(not (u/compound? (u/state fsm %))) (state-names fsm))))
 
 (defn in-state?
   "`true` if the value is in the state: its current state is the state, or a

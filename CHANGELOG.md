@@ -56,6 +56,8 @@
 - `tk/transition` returns what happened: `{:value :signal :from :to :transition}`.
   ([#20](https://github.com/metosin/tilakone/issues/20))
 - `tk/transitions` and `tk/allowed-signals`. ([#19](https://github.com/metosin/tilakone/issues/19))
+- `tk/state-names` and `tk/leaf-names` list the states, and `tk/state->active` the active states of a state, e.g.
+  to store the state as a flag per state with `:get-state` and `:set-state`.
 - `tk/assoc-state`, `tk/update-state`, `tk/remove-states` and `tk/merge-states` build variants of a definition.
   ([#8](https://github.com/metosin/tilakone/issues/8))
 - Fixed: `transfers-to` returned `nil` for an allowed transition without `:to` (staying in the state).

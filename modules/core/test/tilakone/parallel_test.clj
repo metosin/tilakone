@@ -140,6 +140,38 @@
     (is (nil? (tk/leaves->state fsm #{:unpaid})))
     (is (nil? (tk/leaves->state fsm #{:unpaid :paid :packing})))))
 
+(deftest state-names-test
+  (testing "all states, and the innermost ones, in document order"
+    (is (= [:new :fulfillment :payment :unpaid :paid :shipping :packing :shipped :express :returned :cancelled]
+           (tk/state-names fsm)))
+    (is (= [:new :unpaid :paid :packing :shipped :express :returned :cancelled]
+           (tk/leaf-names fsm))))
+
+  (testing "the active states of a state, not of a value"
+    (is (= [:fulfillment :payment :unpaid :shipping :packing]
+           (tk/state->active fsm (:state started))))
+    (is (= [:new] (tk/state->active fsm :new)))
+    (is (nil? (tk/state->active fsm :payment)))))
+
+(deftest flags-test
+  (testing "the state stored as a flag per state, parents included"
+    (let [flag   (fn [state-name] (keyword (str (name state-name) "?")))
+          stored (tk/compile fsm
+                             {:get-state (fn [fsm value]
+                                           (tk/leaves->state fsm (set (filter (comp value flag) (tk/leaf-names fsm)))))
+                              :set-state (fn [fsm value state]
+                                           (let [active (set (tk/state->active fsm state))]
+                                             (reduce #(assoc %1 (flag %2) (contains? active %2))
+                                                     value
+                                                     (tk/state-names fsm))))})]
+      (is (= {:new?      false, :fulfillment? true, :payment? true, :unpaid? false, :paid? true
+              :shipping? true, :packing? true, :shipped? false, :express? false, :returned? false
+              :cancelled? false}
+             (as-> {:new? true} value
+               (tk/apply-signal stored value :start)
+               (tk/apply-signal stored value :pay)
+               (dissoc value :log)))))))
+
 (deftest nested-parallel-test
   (let [fsm {:states [{:name        :off
                        :transitions [{:on :on, :to :on}]}
