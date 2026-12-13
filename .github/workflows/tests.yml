@@ -68,6 +68,33 @@ jobs:
     - name: Compile tilakone.core with ClojureScript
       run: lein cljs-check
 
+  test-docs:
+    name: Documentation examples
+
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v7
+    - name: Cache dependencies
+      uses: actions/cache@v6
+      with:
+        path: ~/.m2/repository
+        key: ${{ runner.os }}-docs-${{ hashFiles('**/project.clj') }}
+        restore-keys: |
+          ${{ runner.os }}-docs-
+    - name: Setup Java
+      uses: actions/setup-java@v6
+      with:
+        distribution: zulu
+        java-version: 21
+    - name: Setup Clojure
+      uses: DeLaGuardo/setup-clojure@13.7.0
+      with:
+        # 2.13.x tags on the GitHub mirror have a stale bin/lein (2.12.1-SNAPSHOT)
+        lein: 2.12.0
+    - name: Run README code blocks as tests
+      run: lein test-docs
+
   lint:
     name: Lint and format check
 
@@ -81,6 +108,6 @@ jobs:
         clj-kondo: 2026.10.26
         cljfmt: 0.16.6
     - name: clj-kondo
-      run: clj-kondo --lint modules/core/src modules/core/test modules/schema/src modules/schema/test modules/malli/src modules/malli/test examples test
+      run: clj-kondo --lint modules/core/src modules/core/test modules/schema/src modules/schema/test modules/malli/src modules/malli/test examples test perf
     - name: cljfmt check
       run: ./cljfmt.sh check

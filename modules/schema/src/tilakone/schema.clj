@@ -9,6 +9,7 @@
   use `tilakone.malli` for that."
   (:require [schema.core :as s]
             [tilakone.core :as tk]
+            [tilakone.util :as u]
             [tilakone.validation :as v]))
 
 (def StateName s/Any)
@@ -34,6 +35,7 @@
                             (s/optional-key :guards)  [guard]
                             (s/optional-key :actions) [action]
                             s/Keyword                 s/Any}
+        state-ref          (atom nil)
         state-schema       {:name                          StateName
                             (s/optional-key :desc)         s/Str
                             (s/optional-key :value-schema) s/Any
@@ -41,7 +43,11 @@
                             (s/optional-key :enter)        guards-and-actions
                             (s/optional-key :stay)         guards-and-actions
                             (s/optional-key :leave)        guards-and-actions
-                            s/Keyword                      s/Any}]
+                            (s/optional-key :type)         (s/eq :parallel)
+                            (s/optional-key :initial)      StateName
+                            (s/optional-key :states)       [(s/recursive state-ref)]
+                            s/Keyword                      s/Any}
+        _                  (reset! state-ref state-schema)]
     {:guards-and-actions guards-and-actions
      :transition         transition
      :state              state-schema}))
@@ -91,18 +97,25 @@
   [fsm base]
   (let [state-schemas (into {} (keep (fn [state] (when-let [schema (:value-schema state)]
                                                    [(:name state) schema])))
-                            (:states fsm))
-        checker       (memoize (fn [state-name]
-                                 (let [state-schema (get state-schemas state-name)]
-                                   (s/checker (cond
-                                                (and (nil? state-schema) (nil? base)) s/Any
-                                                (nil? state-schema) base
-                                                (nil? base) state-schema
-                                                (and (map? base) (map? state-schema)) (merge base state-schema)
-                                                :else (s/both base state-schema))))))]
+                            (u/all-states (:states fsm)))
+        ; Indexes the states, without checking the FSM:
+        fsm           (u/compile-fsm fsm)
+        combine       (fn [base state-schema]
+                        (cond
+                          (nil? state-schema) base
+                          (nil? base) state-schema
+                          (and (map? base) (map? state-schema)) (merge base state-schema)
+                          :else (s/both base state-schema)))
+        ; With substates, the schemas of the states the value is in, from the top:
+        checker       (memoize (fn [active-states]
+                                 (s/checker (or (reduce (fn [schema state-name]
+                                                          (combine schema (get state-schemas state-name)))
+                                                        base
+                                                        active-states)
+                                                s/Any))))]
     (when (or base (seq state-schemas))
       (fn [value]
-        (some->> ((checker (tk/current-state fsm value)) value)
+        (some->> ((checker (tk/active-states fsm value)) value)
                  (schema-error "value does not match the value schema of its state")
                  (vector))))))
 

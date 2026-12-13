@@ -1,6 +1,17 @@
 # tilakone
 
-Minimalistic finite state machine (FSM) in Clojure.
+Simple finite state machines (FSM) and [statecharts](https://statecharts.dev/) in Clojure.
+
+The machine is plain data, the current state lives in your own data, and
+what the guards and actions mean is up to your functions. Tilakone has no
+event loop and no runtime of its own: a signal goes in, a new value
+comes out. It's built with the learnings from
+[Malli](https://github.com/metosin/malli) and
+[Reitit](https://github.com/metosin/reitit): definitions as data, compiled
+once for speed, and validated with schemas.
+
+Start with a flat FSM; add [substates and parallel states](#statecharts)
+when the process needs them.
 
 Status: maintained again, preparing a new release.
 
@@ -35,12 +46,14 @@ repository with `./scripts/lein-modules install`.
 
 All bundled:
 
+<!-- :test-doc-blocks/skip -->
 ```clj
 [metosin/tilakone "1.0.0-SNAPSHOT"]
 ```
 
 Optionally, the modules can be required separately:
 
+<!-- :test-doc-blocks/skip -->
 ```clj
 [metosin/tilakone.core "1.0.0-SNAPSHOT"]
 [metosin/tilakone.schema "1.0.0-SNAPSHOT"]  ; Prismatic Schema for the FSM shape
@@ -86,19 +99,22 @@ the document the process is about:
 (as-> doc doc
   (tk/apply-signal document-fsm doc :submit)
   (tk/apply-signal document-fsm doc :approve))
-;=> {:id 1, :state :approved, :title "Quarterly report", :submitted? true}
+;; => {:id 1, :state :approved, :title "Quarterly report", :submitted? true}
 
 ; Would :submit be allowed for a document without a title?
 (tk/transfers-to document-fsm (dissoc doc :title) :submit)
-;=> nil
+;; => nil
 ```
 
 - `:states` are the states and their transitions. A transition moves to the
   state in `:to` when the signal matches `:on`; without `:to` it stays in the
-  current state. `tk/_` as `:on` matches any signal.
+  current state. `tk/_` as `:on` matches any signal. A state can have its own
+  `:states`, see [Statecharts](#statecharts).
 - The value is your own data, any map, with the current state under `:state`.
   Use the `:state-path` option for another key or a path (`:status`,
-  `[:workflow :state]`), or `:get-state` and `:set-state` functions.
+  `[:workflow :state]`), or `:get-state` and `:set-state` functions
+  (`(fn [fsm value] state)`, `(fn [fsm value state] value)`) to store it
+  another way, e.g. as a string.
 - `tk/apply-signal` takes the FSM, the value and the signal, and returns the
   value as updated by the actions, with the new state. A signal that has no
   matching transition, or whose transitions the guards reject, throws an
@@ -117,6 +133,8 @@ More examples are in [examples/](examples/example):
 - [order_fulfillment.clj](examples/example/order_fulfillment.clj): a sales
   order process with variants per customer, built from a default process, and
   signals from other systems (payment, warehouse, carrier).
+- [insurance_claim.clj](examples/example/insurance_claim.clj): an insurance
+  claim as a statechart, see [Statecharts](#statecharts).
 
 ## Compiling
 
@@ -124,6 +142,7 @@ All functions accept the FSM as plain data. If you apply many signals or run
 many queries with the same FSM, compile it once with `tk/compile`, e.g. when
 loading it:
 
+<!-- :test-doc-blocks/skip -->
 ```clj
 ;; e.g. a definition stored in a database, as data:
 (def document-fsm
@@ -146,7 +165,8 @@ uncompiled one. An uncompiled FSM is compiled, and checked, on every call.
 
 `tk/explain` checks that the parts of an FSM fit together, and returns a seq of
 errors, or `nil` (`tk/validate` returns `true` or `false`): duplicate state
-names, and transitions to undefined states. It checks only the FSM, so a
+names, transitions to undefined states, and the structure of substates (see
+[Statecharts](#statecharts)). It checks only the FSM, so a
 definition loaded from a database can be checked before the `:guard?` and
 `:action!` functions are attached. At runtime, a value whose current state
 isn't defined throws `:tilakone.core/unknown-state`, and running a guard or
@@ -155,7 +175,7 @@ action without its function throws `:tilakone.core/missing-guard-fn` or
 
 ```clj
 (tk/explain {:states [{:name :a, :transitions [{:on :x, :to :b}]}]})
-;=> ({:type       :tilakone.core/unknown-target-state
+;; => ({:type       :tilakone.core/unknown-target-state
 ;     :message    "state [:a] has transition [on :x] to unknown state [:b]"
 ;     :state      :a
 ;     :to         :b
@@ -173,6 +193,7 @@ their `create` returns a validation for the `:validation` option. Its errors
 are reported first, and its fast validator is used, with the explainer only
 when the FSM is invalid:
 
+<!-- :test-doc-blocks/skip -->
 ```clj
 (require '[tilakone.malli :as tkm])
 
@@ -192,6 +213,7 @@ when the FSM is invalid:
 Guards, actions, signals and values are your data. An FSM can describe them
 with schemas, as part of the definition:
 
+<!-- :test-doc-blocks/skip -->
 ```clj
 {:guard-schema  [:enum :has-title?]
  :action-schema [:enum :mark-submitted :notify-reviewer]
@@ -233,6 +255,7 @@ Transitions, and the `:enter`, `:leave` and `:stay` of a state, can have
 `:guards` and `:actions`. They are data too: tilakone calls the `:guard?` and
 `:action!` functions of the FSM with them.
 
+<!-- :test-doc-blocks/skip -->
 ```clj
 {:guard?  (fn [{:keys [signal state transition to-state guard] :as fsm} value] ... truthy/falsey)
  :action! (fn [{:keys [signal state transition to-state action] :as fsm} value] ... new-value)}
@@ -243,7 +266,10 @@ Transitions, and the `:enter`, `:leave` and `:stay` of a state, can have
   (the current state when the transition stays in it), and the `:guard` or
   `:action` being run. All guards and actions of a transition (the `:leave`,
   the transition's own, and the `:enter` or `:stay` ones) see the same
-  transition.
+  transition. With [substates](#statecharts), `:state` is the innermost
+  state the transition was found from, `:source` the state whose transition
+  it is (e.g. a parent's), and `:active` the set of all active states,
+  parents included, as they were before the signal.
 - The second argument is the value. Guards return truthy to allow the
   transition, actions return the new value. After the actions, tilakone sets
   the new state in the value.
@@ -251,6 +277,67 @@ Transitions, and the `:enter`, `:leave` and `:stay` of a state, can have
 If no transition matches the signal, or guards reject every matching
 transition, `apply-signal` throws an `ex-info` with `:type`
 `:tilakone.core/missing-transition` or `:tilakone.core/rejected-by-guard`.
+
+### Guards and actions by name
+
+`tilakone.registry` is an optional helper for the usual case: each guard and
+action has a name, and a function that implements it. The registry maps the
+names to entries, each with a `:fn`, and optional `:desc` and `:schema`:
+
+```clj
+(require '[tilakone.registry :as registry])
+
+(def guards-and-actions
+  {:guards  {:has-role        {:desc "The user who sent the signal has the role"
+                               :fn   (fn [{[_ role] :guard, :keys [signal]} _doc]
+                                       (contains? (:roles signal) role))}}
+   :actions {:record-approver {:fn (fn [{:keys [signal]} doc]
+                                     (assoc doc :approved-by (:user signal)))}}})
+
+(def review-definition
+  {:states [{:name        :in-review
+             :transitions [{:on      :approve, :to :approved
+                            :guards  [[:has-role :reviewer]]
+                            :actions [:record-approver]}]}
+            {:name :approved}]})
+
+(def review-process
+  (registry/compile review-definition guards-and-actions
+                    {:match? (fn [signal on] (= (:type signal) on))}))
+
+(tk/apply-signal review-process {:state :in-review}
+                 {:type :approve, :user "Ann", :roles #{:reviewer}})
+;; => {:state :approved, :approved-by "Ann"}
+```
+
+- The registry only needs the name of a guard or action, so they can look
+  like anything: a keyword (`:has-title?`), a vector with parameters
+  (`[:has-role :reviewer]`) or a map (`{:type :has-role, :role :reviewer}`).
+  `registry/default-dispatch` takes the keyword, the first item or the
+  `:type`; give your own with `:dispatch`, or `:guard-dispatch` and
+  `:action-dispatch`.
+- `registry/compile` compiles the FSM with `:guard?` and `:action!` that call
+  the entries, and checks that the FSM uses only guards and actions in the
+  registry. It takes the other options of `tk/compile`.
+- `registry/validation` does the same check as a `:validation`, e.g. to check
+  a definition before saving it:
+
+```clj
+(tk/explain (assoc-in review-definition [:states 0 :transitions 0 :guards] [[:has-roel :reviewer]])
+            {:validation (registry/validation guards-and-actions)})
+;; => ({:type    :tilakone.registry/unknown-guard
+;;      :message "state :in-review uses guards [:has-roel :reviewer], not in the registry"
+;;      :state   :in-review
+;;      :at      [:transitions 0 :guards 0]})
+```
+
+An entry's `:schema` describes the whole guard or action, e.g.
+`[:tuple [:= :has-role] [:enum :author :reviewer]]`, and
+`tilakone.malli/registry-schemas` builds the FSM's `:guard-schema` and
+`:action-schema` from them, to also check the parameters:
+`(registry/compile fsm registry {:validation (tkm/create (tkm/registry-schemas registry))})`.
+[order_fulfillment.clj](examples/example/order_fulfillment.clj) uses a
+registry this way.
 
 ## Transitions, queries and variants
 
@@ -269,6 +356,193 @@ transition, `apply-signal` throws an `ex-info` with `:type`
 [order_fulfillment.clj](examples/example/order_fulfillment.clj) builds
 per-customer variants of a sales order process, with signals from other
 systems (payment, warehouse, carrier).
+
+## Statecharts
+
+A flat FSM gets big when many states share transitions (`:cancel` from
+every open state), or when independent things happen at the same time
+(payment and shipping). [Statecharts](https://statecharts.dev/) solve both
+with two additions, and tilakone has them: substates and parallel states.
+The rest stays the same: the chart is data, the state is in your value, and
+the same functions work on it.
+
+### Substates
+
+A state can have its own `:states`. Entering it enters its `:initial`
+substate, by default the first. The current state is then a map from the
+state to its current substate:
+
+```clj
+(def review-fsm
+  (tk/compile
+    {:states [{:name        :draft
+               :transitions [{:on :submit, :to :in-review}]}
+              {:name        :in-review
+               :transitions [{:on :withdraw, :to :draft}]
+               :states      [{:name        :pending
+                              :transitions [{:on :approve, :to :approved}
+                                            {:on :request-changes, :to :changes-requested}]}
+                             {:name        :changes-requested
+                              :transitions [{:on :resubmit, :to :pending}]}]}
+              {:name :approved}]}))
+
+(tk/apply-signal review-fsm {:state :draft} :submit)
+;; => {:state {:in-review :pending}}
+
+; :withdraw is defined once, on :in-review, and works from all its substates:
+(tk/apply-signal review-fsm {:state {:in-review :changes-requested}} :withdraw)
+;; => {:state :draft}
+
+(tk/active-states review-fsm {:state {:in-review :changes-requested}})
+;; => [:in-review :changes-requested]
+
+(tk/in-state? review-fsm {:state {:in-review :changes-requested}} :in-review)
+;; => true
+```
+
+- A signal goes to the innermost state first, then to its parent, up to the
+  top. A parent's transition is also taken when the substate's transitions
+  for the signal are rejected by their guards.
+- State names are unique in the whole chart, so `:to` is just a name, even to
+  a state in another branch. Two regions can't both have a `:pending`.
+- A transition to a state with substates enters its `:initial` substate. A
+  state's own transition to itself, e.g. `{:on :restart, :to :in-review}` on
+  `:in-review`, starts its substates over without leaving it.
+- States are left and entered as in
+  [XState v5](https://stately.ai/docs/transitions): `:leave` actions run
+  innermost first, then the transitions' own actions, then `:enter` actions
+  outermost first. A transition between substates doesn't leave their
+  parent.
+- `tk/active-states` returns the current state and all the states it's in,
+  parents first, and `tk/in-state?` checks one, e.g. "is the document in
+  review, whatever the step".
+
+### Parallel states
+
+A state with `:type :parallel` is in all its substates at once. Each
+substate is a region, with its own substates:
+
+```clj
+(def order-fsm
+  (tk/compile
+    {:states  [{:name        :new
+                :transitions [{:on :place, :to :fulfillment}]}
+               {:name        :fulfillment
+                :type        :parallel
+                :transitions [{:on :cancel, :to :cancelled}]
+                :states      [{:name   :payment
+                               :states [{:name        :unpaid
+                                         :transitions [{:on :pay, :to :paid}]}
+                                        {:name :paid}]}
+                              {:name   :shipping
+                               :states [{:name        :packing
+                                         :transitions [{:on :ship, :to :shipped, :guards [:paid?]}]}
+                                        {:name :shipped}]}]}
+               {:name :cancelled}]
+     ; Guards and actions get the active states of all regions as :active
+     :guard?  (fn [{:keys [guard active]} _order]
+                (case guard
+                  :paid? (contains? active :paid)))}))
+
+(def order (tk/apply-signal order-fsm {:state :new} :place))
+
+order
+;; => {:state {:fulfillment {:payment :unpaid, :shipping :packing}}}
+
+(tk/transfers-to order-fsm order :ship)
+;; => nil
+
+(as-> order order
+  (tk/apply-signal order-fsm order :pay)
+  (tk/apply-signal order-fsm order :ship))
+;; => {:state {:fulfillment {:payment :paid, :shipping :shipped}}}
+```
+
+- A signal goes to every region. If several regions have a transition for
+  it, each takes its own, and `tk/transition` returns them all under
+  `:transitions`. Of two transitions that would leave the same states, only
+  one is taken: a substate's before its parent's, otherwise the first.
+- The guards and actions get all active states as `:active`, so a region can
+  wait for another.
+- A transition of the parallel state itself, like `:cancel` above, leaves all
+  regions. So does a transition from one region to a state in another.
+
+### Storing the state
+
+`tk/state->leaves` and `tk/leaves->state` turn the current state into its
+innermost states, a set, and back:
+
+```clj
+(tk/state->leaves order-fsm {:fulfillment {:payment :paid, :shipping :packing}})
+;; => #{:paid :packing}
+```
+
+A set fits in a database column (e.g. an array), and it survives changes to
+the chart better than the map. "Start flat, add substates later" changes the
+shape of the current state: when `:draft` and `:in-review` are wrapped in a
+new parent `:open`, a stored `{:state :draft}` must become
+`{:state {:open :draft}}`, but a stored `#{:draft}` still works, as names are
+unique in the whole chart. Some changes break both: a stored state that gets
+substates of its own (a state with substates can't be the current state on
+its own), or a new parallel region, which needs a state of its own. So when
+you change a chart that has values stored, check them, e.g. with
+`tk/active-states`, which returns `nil` for a state that isn't valid.
+
+To store the set, read and write it with the `:get-state` and `:set-state`
+options. They get the FSM too, for the conversion:
+
+```clj
+(def stored-order-fsm
+  (tk/compile order-fsm
+              {:get-state (fn [fsm order] (tk/leaves->state fsm (:states order)))
+               :set-state (fn [fsm order state] (assoc order :states (tk/state->leaves fsm state)))}))
+
+(tk/apply-signal stored-order-fsm {:states #{:unpaid :packing}} :pay)
+;; => {:states #{:paid :packing}}
+```
+
+The same works for any shape, e.g. a boolean column per state.
+`tk/state-names` lists all states, `tk/leaf-names` the innermost ones, and
+`tk/state->active` gives the active states of a state, parents included:
+
+```clj
+(defn flag [state-name] (keyword (str (name state-name) "?")))
+
+(def flagged-order-fsm
+  (tk/compile order-fsm
+              {:get-state (fn [fsm order]
+                            (tk/leaves->state fsm (set (filter (comp order flag) (tk/leaf-names fsm)))))
+               :set-state (fn [fsm order state]
+                            (let [active (set (tk/state->active fsm state))]
+                              (reduce #(assoc %1 (flag %2) (contains? active %2))
+                                      order
+                                      (tk/state-names fsm))))}))
+
+(tk/apply-signal flagged-order-fsm {:new? true} :place)
+;; => {:new? false, :fulfillment? true, :payment? true, :unpaid? true, :paid? false
+;;     :shipping? true, :packing? true, :shipped? false, :cancelled? false}
+```
+
+[insurance_claim.clj](examples/example/insurance_claim.clj) is a bigger
+statechart: an insurance claim whose assessment runs the inspection, coverage
+and fraud checks in parallel regions, with a fraud investigation that has its
+own substates. One signal moves several regions, the decision's guards check
+the other regions, new evidence restarts every check, `:withdraw` works from
+any open state, and a claim stores its innermost states as a set.
+
+Value schemas, diagrams, queries and variants all work with substates: a
+substate's `:value-schema` is merged on top of its parents', in a parallel
+state the schemas of every region apply, and `tk/update-state` and friends
+find substates by name. `tk/explain` also checks the chart's structure: an
+`:initial` that isn't a substate (`:tilakone.core/unknown-initial-state`), a
+parallel state without regions (`:tilakone.core/parallel-without-substates`)
+or a region without substates (`:tilakone.core/region-without-substates`),
+an `:initial` on a parallel state, and an unknown `:type`.
+
+Not supported: history states, final states, eventless (`always`) and delayed
+(`after`) transitions, and invoked services. Delays and services need a
+clock or a running process, which tilakone leaves to you: e.g. a scheduled
+job that sends a `:timeout` signal.
 
 ## Diagrams
 
@@ -299,17 +573,24 @@ stateDiagram-v2
   class s0 current
 ```
 
-Options: `:value` highlights the value's current state, `:guards?`,
+Substates are drawn inside their parent, and the regions of a parallel state
+side by side.
+
+Options: `:value` highlights the value's current state (in a statechart, its
+innermost states), `:guards?`,
 `:actions?` and `:desc?` hide parts, and `:label` turns state names, signals,
 guards and actions into text, e.g. `{:type :notify, :to :reviewer}` into
 `notify reviewer`.
 
-## Compared to reduce-fsm
+## Compared to other libraries
+
+### reduce-fsm
 
 [cdorrat/reduce-fsm](https://github.com/cdorrat/reduce-fsm) is an excellent,
 older and more widely used FSM library. It defines the FSM with macros, and
 actions are functions:
 
+<!-- :test-doc-blocks/skip -->
 ```clj
 (fsm/defsm count-ab
   [[:start
@@ -320,7 +601,7 @@ actions are functions:
     _ -> :start]])
 
 (map (partial count-ab 0) ["abaaabc" "aaacb" "bbbcab"])
-;=> (2 0 1)
+;; => (2 0 1)
 ```
 
 The same with tilakone (from [examples/](examples/example/count_ab_example.clj)):
@@ -341,7 +622,7 @@ The same with tilakone (from [examples/](examples/example/count_ab_example.clj))
 (->> ["abaaabc" "aaacb" "bbbcab"]
      (map (partial reduce #(tk/apply-signal count-ab %1 %2) {:state :start, :count 0}))
      (map :count))
-;=> (2 0 1)
+;; => (2 0 1)
 ```
 
 - reduce-fsm stays in the current state when no transition matches the signal;
@@ -351,6 +632,32 @@ The same with tilakone (from [examples/](examples/example/count_ab_example.clj))
   serialize, store or generate them. Tilakone machines are pure data.
 - reduce-fsm has more features and may be faster; tilakone is smaller and has
   no macros.
+
+### Statechart libraries
+
+If you need the full statechart toolkit, look at these:
+
+- [fulcrologic/statecharts](https://github.com/fulcrologic/statecharts)
+  follows the W3C [SCXML](https://www.w3.org/TR/scxml/) algorithm: history
+  and final states, eventless transitions, delayed events, invoked child
+  charts, and an event queue to run them. Its working memory is data, with
+  pluggable storage.
+- [lucywang000/clj-statecharts](https://github.com/lucywang000/clj-statecharts)
+  is inspired by [XState](https://stately.ai/docs/xstate). It has a pure
+  API, where a transition returns the new state, an optional service that
+  runs delayed transitions, and a re-frame integration.
+
+In both, the chart's guards and actions are functions inside the chart.
+Tilakone has fewer features: substates and parallel states, but no history
+or final states, delays or invocations. What differs is where things live:
+
+- The guards and actions are data, which your `:guard?` and `:action!`
+  functions interpret. So the whole chart is plain data that can be stored
+  per customer, checked with `tk/explain` and schemas, varied with
+  `tk/update-state` and drawn.
+- The state is in your own data, next to the rest of the entity the process
+  is about. Tilakone defines the state's shape, a state name or a map of
+  substates, and you choose where and how it's stored.
 
 ## Status
 

@@ -19,23 +19,39 @@
     (pr-str (:name transition))
     (str "on " (pr-str (:on transition)))))
 
+(defn- all-states
+  "The states and their substates in `:states`, depth first, each as
+  `[parent-name index state]`, where `index` is its index in its parent's
+  `:states`."
+  ([states] (all-states nil states))
+  ([parent states]
+   (when (sequential? states)
+     (apply concat
+            (map-indexed (fn [i state]
+                           (cons [parent i state]
+                                 (when (map? state)
+                                   (all-states (:name state) (:states state)))))
+                         states)))))
+
 (defn- state-errors [states]
   (concat
     ; Every state is a map with a :name:
-   (keep-indexed (fn [i state]
-                   (cond
-                     (not (map? state))
-                     (error :tilakone.core/invalid-state
-                            (fmt "state at index %d is not a map" i)
-                            {:index i})
+   (keep (fn [[parent i state]]
+           (let [where (if (some? parent)
+                         (fmt "substate of [%s] at index %d" (pr-str parent) i)
+                         (fmt "state at index %d" i))
+                 data  (cond-> {:index i}
+                         (some? parent) (assoc :parent parent))]
+             (cond
+               (not (map? state))
+               (error :tilakone.core/invalid-state (str where " is not a map") data)
 
-                     (not (contains? state :name))
-                     (error :tilakone.core/invalid-state
-                            (fmt "state at index %d has no :name" i)
-                            {:index i})))
-                 states)
-    ; No duplicate names:
-   (->> states
+               (not (contains? state :name))
+               (error :tilakone.core/invalid-state (str where " has no :name") data))))
+         (all-states states))
+    ; No duplicate names, anywhere in the FSM:
+   (->> (all-states states)
+        (map peek)
         (filter map?)
         (map :name)
         (frequencies)
@@ -43,12 +59,63 @@
                 (when (> n 1)
                   (error :tilakone.core/duplicate-state
                          (fmt "state [%s] is defined %d times" (pr-str state-name) n)
-                         {:state state-name})))))))
+                         {:state state-name})))))
+    ; :states of a state is a vector of states, and its :initial one of them:
+   (for [[_ _ state] (all-states states)
+         :when (map? state)
+         :let [substates (:states state)
+               error     (cond
+                           (and (contains? state :states) (not (sequential? substates)))
+                           (error :tilakone.core/invalid-states
+                                  (fmt "the :states of state [%s] must be a vector of states" (pr-str (:name state)))
+                                  {:state (:name state)})
+
+                           (and (contains? state :type) (not= :parallel (:type state)))
+                           (error :tilakone.core/unknown-state-type
+                                  (fmt "state [%s] has unknown :type [%s], the only type is :parallel"
+                                       (pr-str (:name state))
+                                       (pr-str (:type state)))
+                                  {:state      (:name state)
+                                   :state-type (:type state)})
+
+                           (and (= :parallel (:type state)) (empty? substates))
+                           (error :tilakone.core/parallel-without-substates
+                                  (fmt "parallel state [%s] has no substates" (pr-str (:name state)))
+                                  {:state (:name state)})
+
+                           (and (= :parallel (:type state)) (contains? state :initial))
+                           (error :tilakone.core/initial-in-parallel-state
+                                  (fmt "parallel state [%s] has :initial, but it's in all its substates"
+                                       (pr-str (:name state)))
+                                  {:state (:name state)})
+
+                           (and (contains? state :initial)
+                                (not (some #(and (map? %) (= (:initial state) (:name %))) substates)))
+                           (error :tilakone.core/unknown-initial-state
+                                  (fmt "state [%s] has :initial [%s], which is not one of its substates"
+                                       (pr-str (:name state))
+                                       (pr-str (:initial state)))
+                                  {:state   (:name state)
+                                   :initial (:initial state)}))]
+         :when error]
+     error)
+    ; The regions of a parallel state have substates, so that the current
+    ; state can tell each region's current state:
+   (for [[_ _ state] (all-states states)
+         :when (and (map? state) (= :parallel (:type state)) (sequential? (:states state)))
+         region (:states state)
+         :when (and (map? region) (empty? (:states region)))]
+     (error :tilakone.core/region-without-substates
+            (fmt "region [%s] of parallel state [%s] has no substates"
+                 (pr-str (:name region))
+                 (pr-str (:name state)))
+            {:state  (:name state)
+             :region (:name region)}))))
 
 (defn- transition-errors [states]
-  (let [known-state? (->> states (filter map?) (map :name) (set))]
+  (let [states       (->> (all-states states) (map peek) (filter map?))
+        known-state? (->> states (map :name) (set))]
     (for [state      states
-          :when (map? state)
           transition (:transitions state)
           :let [to (:to transition)]
           ; A transition without :to (or with nil) stays in the current state:

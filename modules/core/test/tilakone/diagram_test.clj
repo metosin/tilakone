@@ -85,3 +85,141 @@
          (mermaid/transform fsm {:value {:state :review}})))
   (is (not (str/includes? (mermaid/transform fsm) "classDef"))
       "no current state without :value"))
+
+(def nested
+  {:states [{:name        :draft
+             :transitions [{:on :submit, :to :approval}]}
+            {:name        :approval
+             :enter       {:actions [:notify]}
+             :initial     :pending
+             :transitions [{:on :cancel, :to :draft}]
+             :states      [{:name :approved}
+                           {:name        :pending
+                            :transitions [{:on :approve, :to :approved}]}]}]})
+
+(deftest nested-model-test
+  (is (= [{:id "s0", :name :draft, :label "draft", :details [], :current? false}
+          {:id "s1", :name :approval, :label "approval", :details ["enter / notify"], :current? false, :initial "s3"}
+          {:id "s2", :name :approved, :label "approved", :details [], :current? true, :parent "s1"}
+          {:id "s3", :name :pending, :label "pending", :details [], :current? false, :parent "s1"}]
+         (:states (d/model nested {:value {:state {:approval :approved}}})))))
+
+(deftest nested-dot-test
+  (is (= (lines "digraph {"
+                "  compound=true"
+                "  node [shape=\"box\", style=\"rounded,filled\", fillcolor=\"#ffffff\", fontname=\"sans-serif\"]"
+                "  edge [fontname=\"sans-serif\", fontsize=\"10\"]"
+                "  s0 [label=\"draft\"]"
+                "  subgraph cluster_s1 {"
+                "    graph [label=\"approval\\nenter / notify\", style=\"rounded\", fontname=\"sans-serif\"]"
+                "    s2 [label=\"approved\"]"
+                "    s3 [label=\"pending\"]"
+                "  }"
+                "  s0 -> s3 [label=\"submit\", lhead=\"cluster_s1\"]"
+                "  s3 -> s0 [label=\"cancel\", ltail=\"cluster_s1\"]"
+                "  s3 -> s2 [label=\"approve\"]"
+                "}")
+         (dot/transform nested))))
+
+(deftest nested-plantuml-test
+  (is (= (lines "@startuml"
+                "state \"draft\" as s0"
+                "state \"approval\" as s1 {"
+                "  [*] --> s3"
+                "  state \"approved\" as s2"
+                "  state \"pending\" as s3"
+                "}"
+                "s1 : enter / notify"
+                "s0 --> s1 : submit"
+                "s1 --> s0 : cancel"
+                "s3 --> s2 : approve"
+                "@enduml")
+         (plantuml/transform nested))))
+
+(deftest nested-mermaid-test
+  (is (= (lines "stateDiagram-v2"
+                "  state \"draft\" as s0"
+                "  state \"approval\" as s1"
+                "  state s1 {"
+                "    [*] --> s3"
+                "    state \"approved\" as s2"
+                "    state \"pending\" as s3"
+                "  }"
+                "  note right of s1"
+                "    enter / notify"
+                "  end note"
+                "  s0 --> s1 : submit"
+                "  s1 --> s0 : cancel"
+                "  s3 --> s2 : approve")
+         (mermaid/transform nested))))
+
+(def with-regions
+  {:states [{:name        :fulfillment
+             :type        :parallel
+             :transitions [{:on :cancel, :to :cancelled}]
+             :states      [{:name   :payment
+                            :states [{:name :unpaid, :transitions [{:on :pay, :to :paid, :guards [[:in :x]]}]}
+                                     {:name :paid}]}
+                           {:name   :shipping
+                            :states [{:name :packing}]}]}
+            {:name :cancelled}]})
+
+(deftest parallel-model-test
+  (is (= [{:id "s0", :name :fulfillment, :parallel? true, :current? false}
+          {:id "s1", :name :payment, :initial "s2", :parent "s0", :current? false}
+          {:id "s2", :name :unpaid, :parent "s1", :current? true}
+          {:id "s3", :name :paid, :parent "s1", :current? false}
+          {:id "s4", :name :shipping, :initial "s5", :parent "s0", :current? false}
+          {:id "s5", :name :packing, :parent "s4", :current? true}
+          {:id "s6", :name :cancelled, :current? false}]
+         (map #(dissoc % :label :details)
+              (:states (d/model with-regions {:value {:state {:fulfillment {:payment :unpaid, :shipping :packing}}}}))))))
+
+(deftest parallel-mermaid-test
+  (is (= (lines "stateDiagram-v2"
+                "  state \"fulfillment\" as s0"
+                "  state s0 {"
+                "    state \"payment\" as s1"
+                "    state s1 {"
+                "      [*] --> s2"
+                "      state \"unpaid\" as s2"
+                "      state \"paid\" as s3"
+                "    }"
+                "    --"
+                "    state \"shipping\" as s4"
+                "    state s4 {"
+                "      [*] --> s5"
+                "      state \"packing\" as s5"
+                "    }"
+                "  }"
+                "  state \"cancelled\" as s6"
+                "  s0 --> s6 : cancel"
+                ; Colons are escaped, as a colon starts a label:
+                "  s2 --> s3 : pay [[#58;in #58;x]]")
+         (mermaid/transform with-regions))))
+
+(deftest parallel-plantuml-test
+  (is (= (lines "@startuml"
+                "state \"fulfillment\" as s0 {"
+                "  state \"payment\" as s1 {"
+                "    [*] --> s2"
+                "    state \"unpaid\" as s2"
+                "    state \"paid\" as s3"
+                "  }"
+                "  --"
+                "  state \"shipping\" as s4 {"
+                "    [*] --> s5"
+                "    state \"packing\" as s5"
+                "  }"
+                "}"
+                "state \"cancelled\" as s6"
+                "s0 --> s6 : cancel"
+                "s2 --> s3 : pay [[:in :x]]"
+                "@enduml")
+         (plantuml/transform with-regions))))
+
+(deftest parallel-dot-test
+  (let [dot (dot/transform with-regions)]
+    (is (str/includes? dot "subgraph cluster_s1 {"))
+    (is (str/includes? dot "style=\"rounded,dashed\""))
+    (is (str/includes? dot "s2 -> s6 [label=\"cancel\", ltail=\"cluster_s0\"]"))))

@@ -220,3 +220,86 @@
                           :errors [{:type ::registry/unknown-guard, :at [:transitions 0 :guards 0]}]}
                          (registry/compile (assoc-in fsm [:states 1 :transitions 0 :guards 0] [:has-roel :reviewer])
                                            registry {:validation (tkm/create schemas)}))))))
+
+(def nested
+  {:value-schema [:map [:items [:vector :string]]]
+   :states       [{:name        :draft
+                   :transitions [{:on :submit, :to :approval}]}
+                  {:name         :approval
+                   :value-schema [:map [:submitted-by :string]]
+                   :states       [{:name        :pending
+                                   :transitions [{:on :approve, :to :approved}]}
+                                  {:name         :approved
+                                   :value-schema [:map [:approved-by :string]]}]}]})
+
+(deftest substates-test
+  (testing "the FSM schema checks substates"
+    (is (nil? (tk/explain nested {:validation (tkm/create)})))
+    (is (match? [{:type :tilakone.core/schema-error}]
+                (tk/explain (assoc-in nested [:states 1 :states 0 :transitions 0 :guards] [:not-allowed])
+                            {:validation (tkm/create {:guard-schema [:enum :allowed]})})))
+    (is (match? [{:type :tilakone.core/schema-error}]
+                (tk/explain (assoc-in nested [:states 1 :states 0 :desc] 42)
+                            {:validation (tkm/create)}))))
+
+  (testing "the value schemas of substates are checked"
+    (is (match? [{:type :tilakone.core/invalid-schema, :at [:states :approved :value-schema]}]
+                (tk/explain (assoc-in nested [:states 1 :states 1 :value-schema] [:map [:x :no-such-schema]])
+                            {:validation (tkm/create)}))))
+
+  (testing "a value matches the schemas of the states it's in, merged from the top"
+    (let [schema (tkm/value-schema nested)]
+      (is (m/validate schema {:state {:approval :pending}, :items [], :submitted-by "ann"}))
+      (is (not (m/validate schema {:state {:approval :pending}, :items []})))
+      (is (not (m/validate schema {:state {:approval :approved}, :items [], :submitted-by "ann"})))
+      (is (m/validate schema {:state {:approval :approved}, :items [], :submitted-by "ann", :approved-by "bob"}))
+      (is (m/validate schema {:state :draft, :items []}))
+      (is (not (m/validate schema {:state :approval, :items [], :submitted-by "ann"}))
+          "a state with substates isn't a current state on its own")))
+
+  (testing "at runtime"
+    (let [fsm (tk/compile nested {:validation (tkm/create)})]
+      (is (thrown-match? ExceptionInfo
+                         {:type :tilakone.core/invalid-value, :state {:approval :pending}}
+                         (tk/apply-signal fsm {:state :draft, :items []} :submit))))))
+
+(def with-regions
+  {:states [{:name        :new
+             :transitions [{:on :start, :to :fulfillment}]}
+            {:name   :fulfillment
+             :type   :parallel
+             :states [{:name   :payment
+                       :states [{:name :unpaid}
+                                {:name :paid, :value-schema [:map [:paid-by :string]]}]}
+                      {:name   :shipping
+                       :states [{:name :packing}
+                                {:name :shipped, :value-schema [:map [:tracking :string]]}]}]}]})
+
+(deftest parallel-test
+  (testing "the FSM schema accepts parallel states"
+    (is (nil? (tk/explain with-regions {:validation (tkm/create)})))
+    (is (match? [{:type :tilakone.core/schema-error}]
+                (tk/explain (assoc-in with-regions [:states 1 :type] :concurrent) {:validation (tkm/create)}))))
+
+  (testing "a value matches the schemas of all its active states"
+    (let [schema (tkm/value-schema with-regions)]
+      (is (m/validate schema {:state {:fulfillment {:payment :unpaid, :shipping :packing}}}))
+      (is (not (m/validate schema {:state {:fulfillment {:payment :paid, :shipping :shipped}}, :paid-by "ann"})))
+      (is (m/validate schema {:state {:fulfillment {:payment :paid, :shipping :shipped}}, :paid-by "ann", :tracking "x"}))
+      (is (not (m/validate schema {:state {:fulfillment {:payment :paid}}, :paid-by "ann"}))))))
+
+(deftest value-schema-shape-test
+  (testing "without substates, a :multi on the state name, as before"
+    (is (= [:new :paid :shipped] (map first (drop 2 (tkm/value-schema order))))))
+
+  (testing "a parallel state's schema grows with its states, not with their combinations"
+    (let [region (fn [r] {:name   r
+                          :states (vec (for [i (range 5)]
+                                         {:name         (keyword (str (name r) i))
+                                          :value-schema [:map [(keyword (str (name r) i)) :int]]}))})
+          fsm    {:states [{:name :p, :type :parallel, :states (mapv region [:a :b :c])}]}
+          schema (tkm/value-schema fsm)]
+      (is (= 15 (count (filter #(and (keyword? %) (re-matches #"[abc]\d" (name %))) (flatten schema))))
+          "each state once, in its region's :multi")
+      (is (m/validate schema {:state {:p {:a :a1, :b :b2, :c :c3}}, :a1 1, :b2 2, :c3 3}))
+      (is (not (m/validate schema {:state {:p {:a :a1, :b :b2, :c :c3}}, :a1 1, :b2 2}))))))

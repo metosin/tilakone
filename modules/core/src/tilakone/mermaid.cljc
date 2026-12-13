@@ -5,8 +5,9 @@
             [tilakone.diagram :as d]))
 
 (defn- text [s]
-  ; Mermaid uses #...; for entity codes, and a new line ends a statement:
-  (str/escape (str s) {\" "#quot;", \# "#35;", \; "#59;", \newline " "}))
+  ; Mermaid uses #...; for entity codes, a colon starts a label, and a new
+  ; line ends a statement:
+  (str/escape (str s) {\" "#quot;", \# "#35;", \; "#59;", \: "#58;", \newline " "}))
 
 (defn transform
   "Returns the FSM as a Mermaid state diagram (`stateDiagram-v2`). States are
@@ -17,13 +18,33 @@
   state."
   ([fsm] (transform fsm nil))
   ([fsm options]
-   (let [{:keys [states transitions]} (d/model fsm options)]
+   (let [{:keys [states transitions] :as model} (d/model fsm options)]
      (with-out-str
        (println "stateDiagram-v2")
-       (doseq [{:keys [id label details]} states]
-         (println (str "  state \"" (text label) "\" as " id))
-         (doseq [detail details]
-           (println (str "  " id " : " (text detail)))))
+       (letfn [(print-state [indent {:keys [id label details initial parallel?]}]
+                 (println (str indent "state \"" (text label) "\" as " id))
+                 (if (or initial parallel?)
+                   ; A state with substates is a composite state, which can't
+                   ; have a description, so its details are in a note:
+                   (do (println (str indent "state " id " {"))
+                       (if parallel?
+                         ; Its regions, separated by --:
+                         (doseq [[i region] (map-indexed vector (d/children model id))]
+                           (when (pos? i) (println (str indent "  --")))
+                           (print-state (str indent "  ") region))
+                         (do (println (str indent "  [*] --> " initial))
+                             (doseq [child (d/children model id)]
+                               (print-state (str indent "  ") child))))
+                       (println (str indent "}"))
+                       (when (seq details)
+                         (println (str indent "note right of " id))
+                         (doseq [detail details]
+                           (println (str indent "  " (text detail))))
+                         (println (str indent "end note"))))
+                   (doseq [detail details]
+                     (println (str indent id " : " (text detail))))))]
+         (doseq [state (d/children model nil)]
+           (print-state "  " state)))
        (doseq [{:keys [from to label]} transitions]
          (println (str "  " from " --> " to " : " (text label))))
        (when-let [current (seq (filter :current? states))]

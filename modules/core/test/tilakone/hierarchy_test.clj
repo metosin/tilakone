@@ -1,0 +1,253 @@
+(ns tilakone.hierarchy-test
+  (:require [clojure.test :refer [deftest is testing]]
+            [matcher-combinators.test]
+            [tilakone.core :as tk])
+  (:import (clojure.lang ExceptionInfo)))
+
+;; Each state logs its :enter, :leave and :stay actions, and transitions their
+;; own, so the tests can check what ran, in which order.
+
+(defn- state [state-name & {:as more}]
+  (merge {:name  state-name
+          :enter {:actions [[:enter state-name]]}
+          :leave {:actions [[:leave state-name]]}
+          :stay  {:actions [[:stay state-name]]}}
+         more))
+
+(def fsm
+  (tk/compile
+   {:states  [(state :draft
+                     :transitions [{:on :submit, :to :awaiting-approval, :actions [:submit]}])
+              (state :awaiting-approval
+                     :transitions [{:on :cancel, :to :cancelled, :actions [:cancel]}
+                                   {:on :comment, :actions [:comment]}
+                                   {:on :restart, :to :awaiting-approval}]
+                     :states [(state :pending
+                                     :transitions [{:on :approve, :to :approved, :actions [:approve]}
+                                                   {:on :reject, :to :rejected}
+                                                   ; Rejected by its guard, so :cancel goes to the parent:
+                                                   {:on :cancel, :to :rejected, :guards [:never]}])
+                              (state :approved
+                                     :transitions [{:on :ship, :to :shipped}
+                                                   {:on :reconsider, :to :awaiting-approval}])
+                              (state :rejected
+                                     :transitions [{:on :revise, :to :pending}])])
+              (state :shipped)
+              (state :cancelled)]
+    :guard?  (fn [{:keys [guard]} _] (not= guard :never))
+    :action! (fn [{:keys [action]} value] (update value :log (fnil conj []) action))}))
+
+(defn- apply-signals [value & signals]
+  (reduce #(tk/apply-signal fsm %1 %2) value signals))
+
+(deftest enter-a-state-with-substates-test
+  (testing "entering a state with substates enters its first substate"
+    (is (= {:state {:awaiting-approval :pending}
+            :log   [[:leave :draft] :submit [:enter :awaiting-approval] [:enter :pending]]}
+           (apply-signals {:state :draft} :submit)))))
+
+(deftest transitions-between-substates-test
+  (testing "the parent stays when moving between its substates"
+    (is (= {:state {:awaiting-approval :approved}
+            :log   [[:leave :pending] :approve [:enter :approved]]}
+           (apply-signals {:state {:awaiting-approval :pending}} :approve))))
+
+  (testing "a transition to a sibling substate by name"
+    (is (= {:awaiting-approval :pending}
+           (:state (apply-signals {:state {:awaiting-approval :pending}} :reject :revise))))))
+
+(deftest signals-go-to-the-parent-test
+  (testing "a signal the substate doesn't handle goes to its parent, leaving the substate first"
+    (is (= {:state :cancelled
+            :log   [[:leave :approved] [:leave :awaiting-approval] :cancel [:enter :cancelled]]}
+           (apply-signals {:state {:awaiting-approval :approved}} :cancel))))
+
+  (testing "a signal whose substate transitions the guards reject goes to the parent"
+    (is (= :cancelled
+           (:state (apply-signals {:state {:awaiting-approval :pending}} :cancel)))))
+
+  (testing "a transition from a substate out of its parent"
+    (is (= {:state :shipped
+            :log   [[:leave :approved] [:leave :awaiting-approval] [:enter :shipped]]}
+           (apply-signals {:state {:awaiting-approval :approved}} :ship))))
+
+  (testing "no transition in the substate or its parents"
+    (is (thrown-match? ExceptionInfo
+                       {:type   ::tk/missing-transition
+                        :state  :pending
+                        :signal :ship}
+                       (apply-signals {:state {:awaiting-approval :pending}} :ship)))))
+
+(deftest stay-test
+  (testing "a parent's transition without :to stays, and runs the :stay actions from the substate up"
+    (is (= {:state {:awaiting-approval :approved}
+            :log   [:comment [:stay :approved] [:stay :awaiting-approval]]}
+           (apply-signals {:state {:awaiting-approval :approved}} :comment)))))
+
+(deftest transition-to-a-parent-test
+  (testing "a transition of a substate to its parent leaves and enters the parent, and its first substate"
+    (is (= {:state {:awaiting-approval :pending}
+            :log   [[:leave :approved] [:leave :awaiting-approval] [:enter :awaiting-approval] [:enter :pending]]}
+           (apply-signals {:state {:awaiting-approval :approved}} :reconsider))))
+
+  (testing "a parent's transition to itself enters its first substate again, without leaving the parent"
+    (is (= {:state {:awaiting-approval :pending}
+            :log   [[:leave :approved] [:enter :pending]]}
+           (apply-signals {:state {:awaiting-approval :approved}} :restart)))))
+
+(deftest initial-test
+  (let [fsm {:states [{:name        :off
+                       :transitions [{:on :toggle, :to :on}]}
+                      {:name        :on
+                       :initial     :bright
+                       :transitions [{:on :toggle, :to :off}]
+                       :states      [{:name :dim, :transitions [{:on :up, :to :bright}]}
+                                     {:name :bright, :transitions [{:on :down, :to :dim}]}]}]}]
+    (testing ":initial is the substate entered"
+      (is (= {:state {:on :bright}} (tk/apply-signal fsm {:state :off} :toggle))))))
+
+(deftest deeper-test
+  (let [fsm {:states [{:name        :a
+                       :transitions [{:on :x, :to :c}]
+                       :states      [{:name   :b
+                                      :states [{:name :c, :transitions [{:on :y, :to :e}]}
+                                               {:name :d}]}
+                                     {:name :e}]}
+                      {:name :f, :transitions [{:on :x, :to :a}]}]}]
+    (testing "a transition to a state with substates enters down to a state without them"
+      (is (= {:state {:a {:b :c}}} (tk/apply-signal fsm {:state :f} :x))))
+    (testing "a transition to a state deeper inside"
+      (is (= {:state {:a :e}} (tk/apply-signal fsm {:state {:a {:b :c}}} :y)))
+      (is (= {:state {:a {:b :c}}} (tk/apply-signal fsm {:state {:a :e}} :x))))
+    (testing "active-states"
+      (is (= [:a :b :c] (tk/active-states fsm {:state {:a {:b :c}}})))
+      (is (= [:f] (tk/active-states fsm {:state :f})))
+      (is (nil? (tk/active-states fsm {:state {:a :c}}))))))
+
+(deftest current-state-test
+  (testing "a state with substates isn't a current state on its own"
+    (is (thrown-match? ExceptionInfo
+                       {:type ::tk/compound-state, :state :awaiting-approval}
+                       (apply-signals {:state :awaiting-approval} :approve))))
+
+  (testing "the substates must be in their parents"
+    (is (thrown-match? ExceptionInfo
+                       {:type ::tk/unknown-state, :state {:draft :pending}}
+                       (apply-signals {:state {:draft :pending}} :approve)))
+    (is (thrown-match? ExceptionInfo
+                       {:type ::tk/unknown-state, :state :pending}
+                       (apply-signals {:state :pending} :approve)))))
+
+(deftest queries-test
+  (let [value {:state {:awaiting-approval :pending}}]
+    (testing "in-state?"
+      (is (tk/in-state? fsm value :pending))
+      (is (tk/in-state? fsm value :awaiting-approval))
+      (is (not (tk/in-state? fsm value :approved)))
+      (is (not (tk/in-state? fsm {:state :nonexistent} :pending))))
+
+    (testing "transfers-to returns the new current state"
+      (is (= {:awaiting-approval :approved} (tk/transfers-to fsm value :approve)))
+      (is (= :cancelled (tk/transfers-to fsm value :cancel)))
+      (is (= {:awaiting-approval :pending} (tk/transfers-to fsm value :comment)))
+      (is (nil? (tk/transfers-to fsm value :ship))))
+
+    (testing "transitions of the substate first, then of its parents"
+      (is (= [:approve :reject :cancel :cancel :comment :restart]
+             (map :on (tk/transitions fsm value)))))
+
+    (testing "apply-guards reports the substate's and the parent's matching transitions"
+      (is (match? [[{:on :cancel, :to :rejected} [{:allow? false, :guard :never}]]
+                   [{:on :cancel, :to :cancelled} nil]]
+                  (tk/apply-guards fsm value :cancel))))
+
+    (testing "allowed-signals"
+      (is (= [:approve :cancel] (tk/allowed-signals fsm value [:approve :ship :cancel]))))
+
+    (testing "transition reports the states before and after"
+      (is (match? {:from {:awaiting-approval :pending}
+                   :to   :cancelled}
+                  (tk/transition fsm value :cancel))))))
+
+(deftest callbacks-test
+  (let [seen (atom [])
+        fsm  (assoc fsm :action! (fn [{:keys [state source to-state]} value]
+                                   (swap! seen conj [state source to-state])
+                                   value))]
+    (tk/apply-signal fsm {:state {:awaiting-approval :approved}} :cancel)
+    (testing "callbacks get the innermost current and target states, and the state whose transition it is"
+      (is (every? #{[:approved :awaiting-approval :cancelled]} @seen)))))
+
+(deftest leaves-test
+  (testing "state->leaves and leaves->state convert between the current state and its innermost states"
+    (is (= #{:pending} (tk/state->leaves fsm {:awaiting-approval :pending})))
+    (is (= #{:draft} (tk/state->leaves fsm :draft)))
+    (is (= {:awaiting-approval :pending} (tk/leaves->state fsm #{:pending})))
+    (is (= :draft (tk/leaves->state fsm #{:draft}))))
+
+  (testing "storing the innermost states with :get-state and :set-state"
+    (let [fsm (tk/compile fsm {:get-state (fn [fsm value] (tk/leaves->state fsm (:leaves value)))
+                               :set-state (fn [fsm value state] (assoc value :leaves (tk/state->leaves fsm state)))})]
+      (is (= #{:approved}
+             (:leaves (tk/apply-signal fsm {:leaves #{:pending}} :approve)))))))
+
+(deftest validation-test
+  (testing "valid"
+    (is (nil? (tk/explain fsm))))
+
+  (testing "names are unique in the whole FSM"
+    (is (match? [{:type ::tk/duplicate-state, :state :a}]
+                (tk/explain {:states [{:name :a}
+                                      {:name :b, :states [{:name :a}]}]}))))
+
+  (testing "transitions can go to substates, and unknown ones are reported anywhere"
+    (is (nil? (tk/explain {:states [{:name :a, :transitions [{:on :x, :to :c}]}
+                                    {:name :b, :states [{:name :c}]}]})))
+    (is (match? [{:type ::tk/unknown-target-state, :state :c, :to :nope}]
+                (tk/explain {:states [{:name :a}
+                                      {:name :b, :states [{:name :c, :transitions [{:on :x, :to :nope}]}]}]}))))
+
+  (testing ":initial is one of the substates"
+    (is (match? [{:type ::tk/unknown-initial-state, :state :b, :initial :a}]
+                (tk/explain {:states [{:name :a}
+                                      {:name :b, :initial :a, :states [{:name :c}]}]}))))
+
+  (testing "substates are maps with names"
+    (is (match? [{:type ::tk/invalid-state, :parent :b, :index 1}]
+                (tk/explain {:states [{:name :a}
+                                      {:name :b, :states [{:name :c} {:desc "no name"}]}]})))
+    (is (match? [{:type ::tk/invalid-states, :state :b}]
+                (tk/explain {:states [{:name :b, :states :c}]})))))
+
+(deftest variants-test
+  (let [plain {:states [{:name :draft}
+                        {:name   :approval
+                         :states [{:name :pending}
+                                  {:name :approved}]}]}]
+    (testing "assoc-state replaces a substate in its position"
+      (is (= {:states [{:name :draft}
+                       {:name   :approval
+                        :states [{:name :pending, :desc "waiting"}
+                                 {:name :approved}]}]}
+             (tk/assoc-state plain {:name :pending, :desc "waiting"}))))
+
+    (testing "a new state is added at the top"
+      (is (= [:draft :approval :archived]
+             (map :name (:states (tk/assoc-state plain {:name :archived}))))))
+
+    (testing "update-state updates a substate, e.g. to add a substate to it"
+      (is (= [:pending :approved :rejected]
+             (map :name (-> (tk/update-state plain :approval update :states conj {:name :rejected})
+                            :states second :states))))
+      (is (= {:name :approved, :desc "ok"}
+             (-> (tk/update-state plain :approved assoc :desc "ok") :states second :states second))))
+
+    (testing "remove-states removes substates"
+      (is (= {:states [{:name :draft}
+                       {:name :approval, :states [{:name :pending}]}]}
+             (tk/remove-states plain [:approved]))))
+
+    (testing "merge-states replaces substates"
+      (is (= [{:name :pending, :desc "a"} {:name :approved, :desc "b"}]
+             (-> (tk/merge-states plain [{:name :pending, :desc "a"} {:name :approved, :desc "b"}])
+                 :states second :states))))))

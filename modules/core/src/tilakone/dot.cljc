@@ -19,14 +19,49 @@
   state."
   ([fsm] (transform fsm nil))
   ([fsm options]
-   (let [{:keys [states transitions]} (d/model fsm options)]
+   (let [{:keys [states transitions] :as model} (d/model fsm options)
+         by-id    (into {} (map (juxt :id identity)) states)
+         ; Edges can't end at a cluster, so an edge to or from a state with
+         ; substates goes to its initial innermost state, clipped at the
+         ; cluster's border:
+         node     (fn node [id]
+                    (let [{:keys [initial parallel?]} (by-id id)]
+                      (cond
+                        initial (node initial)
+                        ; A parallel state's first region:
+                        parallel? (node (:id (first (d/children model id))))
+                        :else id)))
+         composite? #(let [{:keys [initial parallel?]} (by-id %)] (or initial parallel?))
+         cluster  #(str "cluster_" %)
+         inside?  (fn [id ancestor-id]
+                    (loop [id id]
+                      (cond
+                        (nil? id) false
+                        (= id ancestor-id) true
+                        :else (recur (get-in by-id [id :parent])))))
+         nested?  (some #(or (:initial %) (:parallel? %)) states)]
      (with-out-str
        (println "digraph {")
+       (when nested?
+         (println " " "compound=true"))
        (println " " "node" (attrs {:shape "box", :style "rounded,filled", :fillcolor "#ffffff", :fontname "sans-serif"}))
        (println " " "edge" (attrs {:fontname "sans-serif", :fontsize "10"}))
-       (doseq [{:keys [id label details current?]} states]
-         (println " " id (attrs (cond-> {:label (str/join "\n" (cons label details))}
-                                  current? (assoc :fillcolor "#ffd966")))))
+       ((fn print-states [indent parent-id]
+          (doseq [{:keys [id label details current? initial parallel?]} (d/children model parent-id)]
+            (if (or initial parallel?)
+              (do (println indent "subgraph" (cluster id) "{")
+                  (println indent " " "graph" (attrs {:label     (str/join "\n" (cons label details))
+                                                       ; The regions of a parallel state are dashed:
+                                                      :style     (if (get-in by-id [parent-id :parallel?]) "rounded,dashed" "rounded")
+                                                      :fontname "sans-serif"}))
+                  (print-states (str indent "  ") id)
+                  (println indent "}"))
+              (println indent id (attrs (cond-> {:label (str/join "\n" (cons label details))}
+                                          current? (assoc :fillcolor "#ffd966")))))))
+        " " nil)
        (doseq [{:keys [from to label]} transitions]
-         (println " " from "->" to (attrs {:label label})))
+         (println " " (node from) "->" (node to)
+                  (attrs (cond-> {:label label}
+                           (and (composite? from) (not (inside? to from))) (assoc :ltail (cluster from))
+                           (and (composite? to) (not (inside? from to))) (assoc :lhead (cluster to))))))
        (println "}")))))

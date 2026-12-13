@@ -92,3 +92,55 @@
     (let [fsm (tk/compile (dissoc order :value-schema) {:validation (tks/create)})]
       (is (= {:state :shipped, :paid-by "ann"}
              (tk/apply-signal fsm {:state :paid, :paid-by "ann"} {:type :ship, :by "ann"}))))))
+
+(def nested
+  {:value-schema {:items [s/Str], s/Keyword s/Any}
+   :states       [{:name        :draft
+                   :transitions [{:on :submit, :to :approval}]}
+                  {:name         :approval
+                   :value-schema {:submitted-by s/Str, s/Keyword s/Any}
+                   :states       [{:name        :pending
+                                   :transitions [{:on :approve, :to :approved, :actions [:approve]}]}
+                                  {:name         :approved
+                                   :value-schema {:approved-by s/Str, s/Keyword s/Any}}]}]})
+
+(deftest substates-test
+  (testing "the FSM schema checks substates"
+    (is (nil? (tk/explain nested {:validation (tks/create)})))
+    (is (match? [{:type :tilakone.core/schema-error}]
+                (tk/explain (assoc-in nested [:states 1 :states 0 :desc] 42)
+                            {:validation (tks/create)}))))
+
+  (testing "a value matches the schemas of the states it's in, merged from the top"
+    (let [fsm (tk/compile nested {:validation (tks/create)})]
+      (is (thrown-match? ExceptionInfo
+                         {:type :tilakone.core/invalid-value, :state {:approval :pending}}
+                         (tk/apply-signal fsm {:state :draft, :items []} :submit)))
+      (is (= {:state {:approval :approved}, :items [], :submitted-by "ann", :approved-by "bob"}
+             (tk/apply-signal (assoc fsm :action! (fn [_ v] (assoc v :approved-by "bob")))
+                              {:state {:approval :pending}, :items [], :submitted-by "ann"}
+                              :approve)))
+      (is (thrown-match? ExceptionInfo
+                         {:type :tilakone.core/invalid-value, :state {:approval :approved}}
+                         (tk/apply-signal (assoc fsm :action! (fn [_ v] v))
+                                          {:state {:approval :pending}, :items [], :submitted-by "ann"}
+                                          :approve))))))
+
+(deftest parallel-test
+  (let [fsm {:states [{:name   :fulfillment
+                       :type   :parallel
+                       :states [{:name   :payment
+                                 :states [{:name :unpaid, :transitions [{:on :pay, :to :paid}]}
+                                          {:name :paid, :value-schema {:paid-by s/Str, s/Keyword s/Any}}]}
+                                {:name   :shipping
+                                 :states [{:name :packing}]}]}]}]
+    (testing "the FSM schema accepts parallel states"
+      (is (nil? (tk/explain fsm {:validation (tks/create)})))
+      (is (match? [{:type :tilakone.core/schema-error}]
+                  (tk/explain (assoc-in fsm [:states 0 :type] :concurrent) {:validation (tks/create)}))))
+    (testing "a value matches the schemas of all its active states"
+      (is (thrown-match? ExceptionInfo
+                         {:type :tilakone.core/invalid-value}
+                         (tk/apply-signal (tk/compile fsm {:validation (tks/create)})
+                                          {:state {:fulfillment {:payment :unpaid, :shipping :packing}}}
+                                          :pay))))))

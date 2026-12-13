@@ -70,9 +70,11 @@
     is data, e.g. from a database.
   - `:state-path`: where the current state is in your value, a key (`:status`)
     or a path (`[:workflow :state]`). Default `:state`.
-  - `:get-state`, `:set-state`: functions `(fn [value] state)` and
-    `(fn [value state] value)`, for anything a path can't express. They take
-    precedence over `:state-path`.
+  - `:get-state`, `:set-state`: functions `(fn [fsm value] state)` and
+    `(fn [fsm value state] value)`, for anything a path can't express, e.g.
+    storing the state as its innermost states with `state->leaves` and
+    `leaves->state`, which take the `fsm`. They take precedence over
+    `:state-path`.
 
   Options, not added to the FSM:
 
@@ -123,28 +125,180 @@
     (if (sequential? p) (vec p) [p])))
 
 (defn current-state
-  "The name of the current state in the value, read with the FSM's
-  `:get-state` or `:state-path` (default `:state`)."
+  "The current state in the value, read with the FSM's `:get-state` or
+  `:state-path` (default `:state`): the name of a state, or with substates, a
+  map from each state to its current substate, e.g.
+  `{:awaiting-approval :pending}`. See `active-states`."
   [fsm value]
   (if-let [get-state (:get-state fsm)]
-    (get-state value)
+    (get-state fsm value)
     (get-in value (state-path fsm))))
 
 (defn- set-state [fsm value state]
   (if-let [set-state (:set-state fsm)]
-    (set-state value state)
+    (set-state fsm value state)
     (assoc-in value (state-path fsm) state)))
 
+;;
+;; Substates: a state can have its own states in `:states`, and an `:initial`
+;; one (default the first). The current state is then a map from the state to
+;; its current substate, e.g. `{:awaiting-approval :pending}`, or deeper
+;; `{:awaiting-approval {:quorum :collecting}}`. A parallel state
+;; (`:type :parallel`) is in all its substates, its regions, at once: its
+;; current state is a map from each region to the region's current substate,
+;; e.g. `{:fulfillment {:payment :paid, :shipping :packing}}`. A state without
+;; substates is just its name, as without substates. Names are unique in the
+;; whole FSM.
+;;
+
+(defn- invalid-state! [reason]
+  (throw (ex-info "invalid state" {::reason reason})))
+
+(defn- state-name?
+  "`true` if the value is a state's name, and not a map of substates."
+  [fsm x]
+  (or (not (map? x)) (some? (u/state fsm x))))
+
+(defn- parse-state
+  "The active states of the current state, a set. Throws an `ex-info` with the
+  `::reason`, `::unknown-state` or `::compound-state`, if it's not valid."
+  [fsm state]
+  (letfn [(active [x parent-name]
+            ; x is the current state below the parent (nil for the top):
+            (let [parent (some->> parent-name (u/state fsm))]
+              (cond
+                (and parent (u/parallel? parent))
+                (if (and (map? x)
+                         (not (state-name? fsm x))
+                         (= (set (keys x)) (set (map :name (:states parent)))))
+                  (into #{} (mapcat (fn [[k v]] (substate k v parent-name))) x)
+                  (invalid-state! ::unknown-state))
+
+                (state-name? fsm x)
+                (let [s (u/state fsm x)]
+                  (cond
+                    (or (nil? s) (not= parent-name (u/parent fsm x))) (invalid-state! ::unknown-state)
+                    (u/compound? s) (invalid-state! ::compound-state)
+                    :else #{x}))
+
+                (= 1 (count x))
+                (let [[k v] (first x)]
+                  (substate k v parent-name))
+
+                :else (invalid-state! ::unknown-state))))
+          (substate [k v parent-name]
+            ; k is a state with substates below the parent, v its current state:
+            (let [s (u/state fsm k)]
+              (if (and s (= parent-name (u/parent fsm k)) (u/compound? s))
+                (conj (active v k) k)
+                (invalid-state! ::unknown-state))))]
+    (active state nil)))
+
+(defn- resolve-state
+  "The active states of the state, a set, or a keyword telling why it can't be
+  resolved."
+  [fsm state]
+  (try
+    (parse-state fsm state)
+    (catch #?(:clj clojure.lang.ExceptionInfo :cljs :default) e
+      (or (::reason (ex-data e)) (throw e)))))
+
+(defn- active->state
+  "The current state, from the set of active states."
+  [fsm active]
+  (letfn [(current [states]
+            (some #(when (contains? active (:name %)) (:name %)) states))
+          (state-of [state-name]
+            (let [s (u/state fsm state-name)]
+              (cond
+                (u/parallel? s) {state-name (into {} (map (comp state-of :name)) (:states s))}
+                (u/compound? s) {state-name (state-of (current (:states s)))}
+                :else state-name)))]
+    (state-of (current (:states fsm)))))
+
+(defn state->active
+  "The names of the active states of the current state: the innermost ones and
+  the states they're in, in document order (parents before their substates),
+  e.g. `[:awaiting-approval :pending]` for `{:awaiting-approval :pending}`, or
+  `nil` if the state isn't valid. See `active-states` for a value's."
+  [fsm state]
+  (let [fsm    (compile fsm)
+        result (resolve-state fsm state)]
+    (when (set? result) (u/in-order fsm result))))
+
+(defn active-states
+  "The names of the value's active states: its current state and the states
+  it's in, in document order (parents before their substates), e.g.
+  `[:awaiting-approval :pending]`, or `nil` if the current state isn't valid in
+  the FSM. The `options` are given to `compile`."
+  ([fsm value] (active-states fsm value nil))
+  ([fsm value options]
+   (let [fsm (compile fsm options)]
+     (state->active fsm (current-state fsm value)))))
+
+(defn state-names
+  "The names of all states, substates included, in document order (parents
+  before their substates)."
+  [fsm]
+  (mapv :name (u/all-states (:states (compile fsm)))))
+
+(defn leaf-names
+  "The names of the innermost states, the ones without substates, in document
+  order: the states `state->leaves` can return. E.g. to store the state as a
+  flag per state, see `:get-state` and `:set-state`."
+  [fsm]
+  (let [fsm (compile fsm)]
+    (filterv #(not (u/compound? (u/state fsm %))) (state-names fsm))))
+
+(defn in-state?
+  "`true` if the value is in the state: its current state is the state, or a
+  substate of it. The `options` are given to `compile`."
+  ([fsm value state-name] (in-state? fsm value state-name nil))
+  ([fsm value state-name options]
+   (boolean (some #{state-name} (active-states fsm value options)))))
+
+(defn state->leaves
+  "The names of the innermost active states of the current state, as a set,
+  e.g. `#{:paid :packing}` for `{:fulfillment {:payment :paid, :shipping
+  :packing}}`, or `nil` if the state isn't valid. With `leaves->state`, for
+  storing the current state another way, see `:get-state` and `:set-state`."
+  [fsm state]
+  (let [fsm    (compile fsm)
+        result (resolve-state fsm state)]
+    (when (set? result) (set (u/leaves fsm result)))))
+
+(defn leaves->state
+  "The current state from the names of its innermost active states, see
+  `state->leaves`, or `nil` if they don't make a valid state, e.g. a parallel
+  state's region is missing."
+  [fsm leaves]
+  (let [fsm    (compile fsm)
+        active (set (mapcat #(u/path fsm %) leaves))]
+    (when (and (seq leaves) (every? #(u/path fsm %) leaves))
+      (let [state (active->state fsm active)]
+        (when (= active (resolve-state fsm state))
+          state)))))
+
 (defn- context
-  "The internal view of a compiled FSM and a value: the FSM with the
-  name of the current `:state` and the `:value`."
+  "The internal view of a compiled FSM and a value: the FSM with the `:active`
+  states, the first innermost one as `:state`, and the `:value`."
   [fsm value]
-  (let [state-name (current-state fsm value)]
-    (when-not (u/state fsm state-name)
-      (throw (ex-info (str "current state [" (pr-str state-name) "] is not defined in the FSM")
+  (let [fsm    (u/with-data fsm)
+        state  (current-state fsm value)
+        result (resolve-state fsm state)]
+    (case result
+      ::unknown-state
+      (throw (ex-info (str "current state [" (pr-str state) "] is not defined in the FSM")
                       {:type  ::unknown-state
-                       :state state-name})))
-    (assoc fsm :state state-name :value value)))
+                       :state state}))
+      ::compound-state
+      (throw (ex-info (str "current state [" (pr-str state) "] has substates, but none of them is current")
+                      {:type  ::compound-state
+                       :state state}))
+      (assoc fsm
+             :active result
+             :state (first (u/leaves fsm result))
+             :value value))))
 
 ;;
 ;; Runtime checks, if the FSM was compiled with a `:validation` that has them:
@@ -176,11 +330,16 @@
 (defn transition
   "Applies the signal to the value, and returns what happened:
 
-      {:value      <the new value>
-       :signal     <the signal>
-       :from       <the name of the state before>
-       :to         <the name of the state after>
-       :transition <the transition map that was taken>}
+      {:value       <the new value>
+       :signal      <the signal>
+       :from        <the current state before>
+       :to          <the current state after>
+       :transition  <the transition map that was taken>
+       :transitions <all transitions taken>}
+
+  With substates, `:from` and `:to` are current states as in `current-state`,
+  maps of substates, and a signal can take one transition in each region of a
+  parallel state: `:transitions` has them all, `:transition` the first.
 
   E.g. to record the transition in the value's history. `apply-signal` returns
   just the `:value`. The `options` are given to `compile`.
@@ -195,19 +354,20 @@
   new value is returned."
   ([fsm value signal] (transition fsm value signal nil))
   ([fsm value signal options]
-   (let [fsm        (compile fsm options)
-         _          (check-signal! fsm signal)
-         ctx        (context fsm value)
-         transition (u/get-transition ctx signal)
-         from-state (:state ctx)
-         to-state   (-> transition :to (or from-state))
-         value'     (set-state fsm (u/apply-actions ctx signal transition) to-state)]
+   (let [fsm      (compile fsm options)
+         _        (check-signal! fsm signal)
+         ctx      (context fsm value)
+         selected (u/select-transitions! ctx signal)
+         {value' :value, active :active} (u/take-transitions ctx signal selected true)
+         to-state (active->state ctx active)
+         value'   (set-state fsm value' to-state)]
      (check-value! fsm value' to-state)
-     {:value      value'
-      :signal     signal
-      :from       from-state
-      :to         to-state
-      :transition transition})))
+     {:value       value'
+      :signal      signal
+      :from        (current-state fsm value)
+      :to          to-state
+      :transition  (:transition (first selected))
+      :transitions (mapv :transition selected)})))
 
 (defn apply-signal
   "Applies the signal to the value, and returns the new value: as updated by the
@@ -227,24 +387,24 @@
   ([fsm value signal] (apply-guards fsm value signal nil))
   ([fsm value signal options]
    (let [ctx (context (compile fsm options) value)]
-     (->> (u/get-transitions ctx signal)
-          (map (fn [transition]
-                 [transition (u/apply-guards ctx signal transition)]))))))
+     (->> (u/all-candidates ctx signal)
+          (map (fn [{:keys [leaf source transition]}]
+                 [transition (u/apply-guards (assoc ctx :state leaf) signal source transition)]))))))
 
 (defn transfers-to
-  "Returns the name of the state the signal would transfer the value to if
-  applied, or `nil` if the signal is not allowed: no transition matches it, the
+  "Returns the state the signal would transfer the value to if applied (with
+  substates, the current state as in `current-state`), or `nil` if the signal
+  is not allowed: no transition matches it, the
   guards reject them, or it doesn't match the FSM's `:signal-schema` (with the
   runtime checks of a `:validation`). The `options` are given to `compile`."
   ([fsm value signal] (transfers-to fsm value signal nil))
   ([fsm value signal options]
    (let [fsm (compile fsm options)]
      (when-not (signal-errors fsm signal)
-       (when-let [[transition] (->> (apply-guards fsm value signal)
-                                    (u/find-first (fn [[_ guard-results]]
-                                                    (every? :allow? guard-results))))]
-         ; A transition without :to stays in the current state:
-         (or (:to transition) (current-state fsm value)))))))
+       (let [ctx                (context fsm value)
+             {:keys [selected]} (u/select-transitions ctx signal)]
+         (when (seq selected)
+           (active->state ctx (:active (u/take-transitions ctx signal selected false)))))))))
 
 ;;
 ;; Queries:
@@ -252,11 +412,13 @@
 
 (defn transitions
   "The transitions of the value's current state, whether their guards allow
-  them or not. The `options` are given to `compile`."
+  them or not. With substates, the transitions of the innermost state first,
+  then its parent's, up to the top. The `options` are given to `compile`."
   ([fsm value] (transitions fsm value nil))
   ([fsm value options]
    (let [ctx (context (compile fsm options) value)]
-     (-> ctx (u/current-state) :transitions (vec)))))
+     (->> (u/all-candidates (assoc ctx :match? (constantly true)) nil)
+          (mapv :transition)))))
 
 (defn allowed-signals
   "Returns the signals of `candidates` that would be allowed for the value now,
@@ -279,21 +441,41 @@
 ;; process. These change `:states`, so the FSM is compiled again on its next use.
 ;;
 
+(defn- find-state
+  "The state with the name, also a substate, or `nil`."
+  [states state-name]
+  (some (fn [state]
+          (if (= state-name (:name state))
+            state
+            (find-state (:states state) state-name)))
+        states))
+
+(defn- replace-state
+  "The states with the state with the same `:name` replaced, also a substate,
+  keeping its position."
+  [states state]
+  (mapv (fn [s]
+          (cond
+            (= (:name s) (:name state)) state
+            (sequential? (:states s)) (update s :states replace-state state)
+            :else s))
+        states))
+
 (defn assoc-state
   "Adds the state to the FSM, or replaces the state with the same `:name`,
-  keeping its position."
+  keeping its position, also a substate. A new state is added last at the top;
+  add a substate with `update-state` on its parent."
   [fsm state]
-  (let [states (:states fsm)
-        i      (first (keep-indexed (fn [i s] (when (= (:name s) (:name state)) i)) states))]
-    (assoc fsm :states (if i
-                         (assoc (vec states) i state)
-                         (conj (vec states) state)))))
+  (if (find-state (:states fsm) (:name state))
+    (update fsm :states replace-state state)
+    (update fsm :states #(conj (vec %) state))))
 
 (defn update-state
-  "Updates the state with the name with `(apply f state args)`, keeping its
-  position. Throws if there's no such state."
+  "Updates the state with the name, also a substate, with
+  `(apply f state args)`, keeping its position. Throws if there's no such
+  state."
   [fsm state-name f & args]
-  (let [state (some #(when (= state-name (:name %)) %) (:states fsm))]
+  (let [state (find-state (:states fsm) state-name)]
     (when-not state
       (throw (ex-info (str "no state " (pr-str state-name))
                       {:type  ::unknown-state
@@ -301,10 +483,17 @@
     (assoc-state fsm (assoc (apply f state args) :name state-name))))
 
 (defn remove-states
-  "Removes the states with the names."
+  "Removes the states with the names, also substates, with their substates."
   [fsm state-names]
   (let [remove? (set state-names)]
-    (update fsm :states #(into [] (remove (comp remove? :name)) %))))
+    (letfn [(remove-from [states]
+              (into []
+                    (comp (remove (comp remove? :name))
+                          (map (fn [s]
+                                 (cond-> s
+                                   (sequential? (:states s)) (update :states remove-from)))))
+                    states))]
+      (update fsm :states remove-from))))
 
 (defn merge-states
   "Adds or replaces the states, see `assoc-state`."

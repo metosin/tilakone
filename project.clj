@@ -1,7 +1,7 @@
 (defproject metosin/tilakone.root "0.0.0"
   ;; See modules/*/project.clj for the projects used when releasing.
   ;; This project.clj is just for local development.
-  :description "Minimal finite state machine library"
+  :description "Finite state machines and statecharts as data"
   :url "https://github.com/metosin/tilakone"
   :license {:name "Eclipse Public License"
             :url "http://www.eclipse.org/legal/epl-v10.html"}
@@ -33,10 +33,28 @@
                                   [eftest "0.6.0"]
                                   [nubank/matcher-combinators "3.11.0"]]}
              ;; Checks that the .cljc sources compile with ClojureScript: lein cljs-check
-             :cljs {:dependencies [[org.clojure/clojurescript "1.12.145"]]}}
+             :cljs {:dependencies [[org.clojure/clojurescript "1.12.145"]]}
+             ;; Benchmarks with criterium: lein perf
+             :perf {:source-paths ["perf"]
+                    :dependencies [[criterium "0.4.6"]]
+                    :jvm-opts     ["-server" "-Xmx2g"]}
+             ;; Flame graphs with clj-async-profiler, into /tmp/clj-async-profiler: lein prof
+             :prof {:source-paths ["perf"]
+                    :dependencies [[com.clojure-goes-fast/clj-async-profiler "1.9.0"]]
+                    :jvm-opts     ["-Djdk.attach.allowAttachSelf"
+                                   "-XX:+UnlockDiagnosticVMOptions"
+                                   "-XX:+DebugNonSafepoints"]}
+             ;; Code blocks of README.md as tests: lein test-docs
+             :gen-doc-tests {:test-paths   ^:replace ["target/test-doc-blocks/test"]
+                             :dependencies [[com.github.lread/test-doc-blocks "1.2.22"]]}}
   :plugins [[lein-eftest "0.6.0"]]
   :eftest {:multithread? false
            :report       eftest.report.pretty/report}
   :aliases {"cljs-check" ["with-profile" "+cljs" "run" "-m" "cljs.main"
                           "-t" "node" "-d" "target/cljs/out" "-o" "target/cljs/main.js"
-                          "-c" "tilakone.cljs-check"]})
+                          "-c" "tilakone.cljs-check"]
+            "perf"       ["with-profile" "+perf" "run" "-m" "tilakone.perf"]
+            "prof"       ["with-profile" "+prof" "run" "-m" "tilakone.prof"]
+            "test-docs"  ["with-profile" "+gen-doc-tests" "do"
+                          ["run" "-m" "lread.test-doc-blocks" "gen-tests" "README.md"]
+                          ["test"]]})
