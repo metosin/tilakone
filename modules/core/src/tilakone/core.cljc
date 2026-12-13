@@ -439,7 +439,12 @@
   is not allowed: no transition matches it, the
   guards reject them, or it doesn't match the FSM's `:signal-schema` (with the
   runtime checks of a `:validation`). The `options` are those of `compile`,
-  see there how they are used at runtime."
+  see there how they are used at runtime.
+
+  It doesn't run the actions or check the new value against its new state's
+  value schema, so a signal it allows can still throw
+  `:tilakone.core/invalid-value` in `apply-signal`, e.g. when the new state
+  requires a field the value doesn't have yet."
   ([fsm value signal] (transfers-to fsm value signal nil))
   ([fsm value signal options]
    (let [fsm (prepare fsm options)]
@@ -475,7 +480,11 @@
   The candidates come from the caller, as signals can be any data, and a
   transition's `:on` can match many signals (`tilakone.core/_`, a custom
   `:match?`). The `options` are those of `compile`,
-  see there how they are used at runtime."
+  see there how they are used at runtime.
+
+  Like `transfers-to`, it doesn't check the new value against its new state's
+  value schema: `apply-signal` can still throw `:tilakone.core/invalid-value`
+  for an allowed signal."
   ([fsm value candidates] (allowed-signals fsm value candidates nil))
   ([fsm value candidates options]
    (let [fsm (prepare fsm options)]
