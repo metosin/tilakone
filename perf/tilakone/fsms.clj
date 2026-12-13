@@ -68,14 +68,14 @@
   (let [guarded-value {:state :s0, :user "ann"}]
     (cond-> [["flat" #(tk/apply-signal flat {:state :s0} :next)]
              ["flat, uncompiled" #(tk/apply-signal flat-definition {:state :s0} :next)]
-             ["flat, a new :validation in each call's options"
-              #(tk/apply-signal flat {:state :s0} :next {:validation (fn [_] nil)})]
+             ["flat, new runtime options in each call"
+              #(tk/apply-signal flat {:state :s0} :next {:guard? (fn [fsm value] (guard? fsm value))})]
              ["guarded" #(tk/apply-signal guarded guarded-value :next)]
              ["200 states, Malli validation" #(tk/apply-signal large {:state :s0} :next)]
-             ["200 states, Malli validation, uncompiled"
-              #(tk/apply-signal large-definition {:state :s0} :next large-options)]
-             ["200 states, a new Malli validation in each call's options"
-              #(tk/apply-signal large {:state :s0} :next {:guard? guard?, :validation (tkm/create)})]]
+             ["200 states, Malli validation, compiled in each call"
+              #(tk/apply-signal (tk/compile large-definition large-options) {:state :s0} :next)]
+             ["200 states, Malli validation, new runtime options in each call"
+              #(tk/apply-signal large {:state :s0} :next {:guard? (fn [fsm value] (guard? fsm value))})]]
       (resolve 'tilakone.core/allowed-signals)
       (conj ["allowed-signals, guarded"
              #((resolve 'tilakone.core/allowed-signals) guarded guarded-value [:next :back :other])])

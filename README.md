@@ -111,7 +111,7 @@ the document the process is about:
   current state. `tk/_` as `:on` matches any signal. A state can have its own
   `:states`, see [Statecharts](#statecharts).
 - The value is your own data, any map, with the current state under `:state`.
-  Use the `:state-path` option for another key or a path (`:status`,
+  Use the `:state-path` key or `tk/compile` option for another key or a path (`:status`,
   `[:workflow :state]`), or `:get-state` and `:set-state` functions
   (`(fn [fsm value] state)`, `(fn [fsm value state] value)`) to store it
   another way, e.g. as a string.
@@ -178,15 +178,17 @@ survive everything: storing the FSM in a database and reading it back,
 again. Changing its `:states` (e.g. with `tk/assoc-state`) makes it stale.
 Compile the FSM after loading it, and keep the compiled one.
 
-`apply-signal`, `apply-guards`, `transfers-to`, `allowed-signals` and the other
-functions that take a value also take the options of `tk/compile` as an
-optional last argument, e.g.
+`apply-signal`, `transition`, `apply-guards`, `transfers-to`,
+`explain-signal` and `allowed-signals` take the runtime options as an optional last argument:
+`:guard?`, `:action!`, `:match?` and `:unhandled`, e.g.
 `(tk/apply-signal fsm document :submit {:guard? guard?, :action! action!})`.
-For an FSM that has been compiled, they ignore the `:validation` option: the FSM
-keeps the validation it was compiled with, so options built anew for each call,
-e.g. `(registry/options registry)` in a request handler, don't check the whole
-FSM again on each call. To give a compiled FSM another validation, call
-`tk/compile`.
+They don't change what the FSM is compiled from, so they cost nothing, also
+when they're built anew for each call, e.g. with
+`(registry/runtime-options registry)` in a request handler. The other options,
+`:validation`, `:state-path`, `:get-state` and `:set-state`, change how the
+FSM is checked or how the state is read: give them to `tk/compile` once, or put
+the state options in the FSM. The runtime functions throw
+`:tilakone.core/compile-only-option` for them.
 
 ## Validation
 
@@ -359,7 +361,9 @@ names to entries, each with a `:fn`, and optional `:desc` and `:schema`:
   `:action-dispatch`.
 - `registry/compile` compiles the FSM with `:guard?` and `:action!` that call
   the entries, and checks that the FSM uses only guards and actions in the
-  registry. It takes the other options of `tk/compile`.
+  registry. It takes the other options of `tk/compile`. The compiled FSM has
+  the functions, so the runtime functions need no options. For a registry
+  built for each call, `registry/runtime-options` gives the runtime options.
 - `registry/validation` does the same check as a `:validation`, e.g. to check
   a definition before saving it:
 

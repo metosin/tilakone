@@ -283,19 +283,20 @@
     (testing "by default the state is under :state"
       (is (= {:state :submitted, :id 1} (tk/apply-signal fsm {:state :draft, :id 1} :submit))))
 
-    (testing ":state-path as a key"
+    (testing ":state-path as a key, in the FSM"
       (is (= {:status :submitted, :id 1}
-             (tk/apply-signal fsm {:status :draft, :id 1} :submit {:state-path :status}))))
+             (tk/apply-signal (assoc fsm :state-path :status) {:status :draft, :id 1} :submit))))
 
-    (testing ":state-path as a path"
+    (testing ":state-path as a path, given to compile"
       (is (= {:workflow {:state :submitted}, :id 1}
-             (tk/apply-signal fsm {:workflow {:state :draft}, :id 1} :submit {:state-path [:workflow :state]}))))
+             (tk/apply-signal (tk/compile fsm {:state-path [:workflow :state]})
+                              {:workflow {:state :draft}, :id 1} :submit))))
 
     (testing ":get-state and :set-state for anything else"
-      (let [options {:get-state (fn [_fsm value] (keyword (:status value)))
-                     :set-state (fn [_fsm value state] (assoc value :status (name state)))}]
-        (is (= {:status "submitted"} (tk/apply-signal fsm {:status "draft"} :submit options)))
-        (is (= :submitted (tk/transfers-to fsm {:status "draft"} :submit options)))))
+      (let [fsm (tk/compile fsm {:get-state (fn [_fsm value] (keyword (:status value)))
+                                 :set-state (fn [_fsm value state] (assoc value :status (name state)))})]
+        (is (= {:status "submitted"} (tk/apply-signal fsm {:status "draft"} :submit)))
+        (is (= :submitted (tk/transfers-to fsm {:status "draft"} :submit)))))
 
     (testing "tk/current-state reads the state the same way"
       (is (= :draft (tk/current-state (tk/compile fsm {:state-path [:workflow :state]})

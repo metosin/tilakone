@@ -2,7 +2,8 @@
   (:require [clojure.test :refer [deftest is testing]]
             [matcher-combinators.test]
             [tilakone.core :as tk :refer [_]]
-            [tilakone.util :as u])
+            [tilakone.util :as u]
+            [tilakone.validation :as v])
   #?(:clj (:import (clojure.lang ExceptionInfo))))
 
 (def count-ab
@@ -114,81 +115,102 @@
       (is (= 2 @calls))
       (is (identical? validation (u/validation result))))))
 
+;; The runtime functions that take options:
+(def runtime-fns
+  {"apply-signal"    (fn [fsm value options] (tk/apply-signal fsm value :submit options))
+   "transition"      (fn [fsm value options] (tk/transition fsm value :submit options))
+   "apply-guards"    (fn [fsm value options] (tk/apply-guards fsm value :submit options))
+   "transfers-to"    (fn [fsm value options] (tk/transfers-to fsm value :submit options))
+   "allowed-signals" (fn [fsm value options] (tk/allowed-signals fsm value [:submit] options))
+   "explain-signal"  (fn [fsm value options] (tk/explain-signal fsm value :submit options))})
+
 (deftest options-argument-test
   (let [options {:guard? guard?, :action! action!}
         value   {:state :draft, :title "x"}]
 
-    (testing "apply-signal, apply-guards and transfers-to give their options to compile"
+    (testing "apply-signal, apply-guards and transfers-to take the runtime options"
       (is (match? {:state :submitted, :submitted? true}
                   (tk/apply-signal definition value :submit options)))
       (is (match? [[{:to :submitted} [{:guard :has-title?, :allow? true}]]]
                   (tk/apply-guards definition value :submit options)))
       (is (= :submitted (tk/transfers-to definition value :submit options))))
 
-    (testing ":validation runs for an uncompiled FSM, not for one compiled with it"
-      (let [calls    (atom 0)
-            options' (assoc options :validation (fn [_] (swap! calls inc) nil))]
-        (tk/transfers-to definition value :submit options')
-        (is (= 1 @calls))
-        (let [fsm (tk/compile definition options')]
-          (is (= 2 @calls))
-          (tk/transfers-to fsm value :submit options')
-          (is (= 2 @calls)))))))
+    (testing "the runtime options are added over the FSM's"
+      (let [fsm (tk/compile definition {:guard? (constantly false), :action! action!})]
+        (is (nil? (tk/transfers-to fsm value :submit)))
+        (is (= :submitted (tk/transfers-to fsm value :submit options)))))))
+
+(deftest option-keys-test
+  (testing "the runtime options don't change what the FSM is compiled from"
+    (is (not-any? (set @#'u/source-keys) v/runtime-option-keys)))
+  (testing "every option is either a runtime or a compile-only one"
+    (is (= (set (conj v/option-keys :validation))
+           (into (set v/runtime-option-keys) v/compile-only-keys)))))
+
+(deftest compile-only-options-test
+  (let [value {:state :draft, :title "x"}
+        fsm   (tk/compile definition {:guard? guard?, :action! action!})]
+
+    (doseq [[fn-name f] runtime-fns
+            [k x]       {:validation (fn [_] nil)
+                         :state-path :status
+                         :get-state  (fn [_ value] (:state value))
+                         :set-state  (fn [_ value state] (assoc value :state state))}
+            fsm         [fsm definition]]
+      (testing (str fn-name " throws for " k ", compiled or not")
+        (is (thrown-match? ExceptionInfo
+                           {:type ::tk/compile-only-option
+                            :keys [k]}
+                           (f fsm value {k x})))))
+
+    (testing "with all the keys given"
+      (is (thrown-match? ExceptionInfo
+                         {:type ::tk/compile-only-option
+                          :keys [:validation :state-path]}
+                         (tk/apply-signal fsm value :submit {:guard? guard?, :validation (fn [_] nil), :state-path :status}))))
+
+    (testing "a nil value isn't given"
+      (doseq [[fn-name f] runtime-fns]
+        (is (= (f fsm value nil)
+               (f fsm value {:validation nil, :state-path nil, :get-state nil, :set-state nil}))
+            fn-name)))
+
+    (testing "nor is it given to compile: {:state-path nil} keeps the default"
+      (is (match? {:state :submitted}
+                  (tk/apply-signal (tk/compile fsm {:state-path nil}) value :submit))))
+
+    (testing "the state options in the FSM work without compiling it"
+      (is (match? {:status :submitted}
+                  (tk/apply-signal (assoc definition :guard? guard?, :action! action!, :state-path :status)
+                                   {:status :draft, :title "x"} :submit))))))
 
 (deftest runtime-options-dont-recompile-test
   (let [calls      (atom 0)
-        ; A new validation on each call, like (registry/options registry) or
-        ; {:validation (tkm/create)} built per call:
-        options    (fn [] {:guard?     guard?
-                           :action!    action!
-                           :validation (fn [_] (swap! calls inc) nil)})
-        validation (fn [_] nil)
+        validation (fn [_] (swap! calls inc) nil)
         fsm        (tk/compile definition {:validation validation})
+        ; New functions on each call, e.g. closures over the request:
+        options    (fn [] {:guard?  (fn [fsm value] (guard? fsm value))
+                           :action! (fn [fsm value] (action! fsm value))})
         value      {:state :draft, :title "x"}]
 
-    (testing "the runtime functions don't check or compile a compiled FSM again for another :validation"
+    (testing "the runtime functions don't check or compile a compiled FSM again"
       (reset! calls 0)
       (is (match? {:state :submitted, :submitted? true} (tk/apply-signal fsm value :submit (options))))
       (is (match? {:to :submitted} (tk/transition fsm value :submit (options))))
       (is (match? [[{:to :submitted} [{:allow? true}]]] (tk/apply-guards fsm value :submit (options))))
       (is (= :submitted (tk/transfers-to fsm value :submit (options))))
       (is (= [:submit] (tk/allowed-signals fsm value [:submit :other] (options))))
-      (is (match? [{:to :submitted}] (tk/transitions fsm value (options))))
-      (is (= [:draft] (tk/active-states fsm value (options))))
-      (is (tk/in-state? fsm value :draft (options)))
       (is (= 0 @calls)))
 
-    (testing "the FSM keeps the validation it was compiled with"
-      (let [compiled (#'tk/prepare fsm (options))]
-        (is (u/compiled? compiled))
-        (is (identical? validation (u/validation compiled)))
-        (is (identical? guard? (:guard? compiled)) "the other options are added")))
+    (testing "the FSM keeps the validation it was compiled with, and the options are added"
+      (let [prepared (#'tk/prepare fsm (options))]
+        (is (u/compiled? prepared))
+        (is (identical? validation (u/validation prepared)))
+        (is (fn? (:guard? prepared)))))
 
-    (testing "an explicit compile with another :validation checks and compiles it again"
-      (reset! calls 0)
-      (let [compiled (tk/compile fsm (options))]
-        (is (= 1 @calls))
-        (is (not (identical? validation (u/validation compiled))))))
-
-    (testing "an uncompiled FSM is checked with the given :validation on each call"
-      (reset! calls 0)
-      (tk/apply-signal definition value :submit (options))
-      (tk/transfers-to definition value :submit (options))
-      (is (= 2 @calls)))
-
-    (testing "options that change what it was compiled from compile it again, with its own validation"
-      (let [vcalls (atom 0)
-            fsm    (tk/compile definition {:validation (fn [_] (swap! vcalls inc) nil)})]
-        (reset! calls 0)
-        (is (match? {:status :submitted}
-                    (tk/apply-signal fsm {:status :draft, :title "x"} :submit
-                                     (assoc (options) :state-path :status))))
-        (is (= 0 @calls))
-        (is (= 2 @vcalls))))
-
-    (testing "a variant built from a compiled FSM keeps its validation"
+    (testing "a variant built from a compiled FSM is compiled again with its validation"
       (reset! calls 0)
       (let [variant (tk/assoc-state fsm {:name :archived})]
         (is (not (u/compiled? variant)))
         (is (match? {:state :submitted} (tk/apply-signal variant value :submit (options))))
-        (is (= 0 @calls))))))
+        (is (= 1 @calls))))))

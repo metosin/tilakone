@@ -167,7 +167,10 @@ two ways to upgrade.
 
 The same works if your code copied the state into a key or column of its
 own, e.g. `{:state-path [:status]}`. For a state stored in another form, read
-and write it with the `:get-state` and `:set-state` options.
+and write it with the `:get-state` and `:set-state` options. These options go
+to `tk/compile`, or into the FSM map (`(assoc fsm :state-path [:status])`):
+`apply-signal` and the other runtime functions take only `:guard?`,
+`:action!`, `:match?` and `:unhandled`.
 
 **Or rename the key** in each stored entity, then use the default `:state`:
 
