@@ -39,7 +39,12 @@
                                             {:name "yellow", :transitions [{:on "TIMER", :to "green"}]}]}
    "custom match?"                {:states [{:name :a, :transitions [{:on #{:x :y}}]}]
                                    :match? (fn [signal on] (contains? on signal))}
-   "state in a path"              (assoc document :state-path [:workflow :state])})
+   "state in a path"              (assoc document :state-path [:workflow :state])
+   "eventless transitions"        {:states [{:name :a, :always [{:to :b, :guards [:g], :actions [:x]} {:to :c}]}
+                                            {:name :b, :always [{:to :b, :guards [:g]}]}
+                                            {:name :c}]}
+   "final states"                 {:states [{:name :a, :done [{:to :c, :guards [:g]}], :states [{:name :b, :type :final}]}
+                                            {:name :c, :type :final}]}})
 
 (def invalid
   "FSMs whose parts don't fit together, with the error types core validation
@@ -51,6 +56,22 @@
    "unknown target state"
    {:fsm   (assoc-in document [:states 1 :transitions 0 :to] :published)
     :types #{::tk/unknown-target-state}}
+
+   "unknown target state of an eventless transition"
+   {:fsm   (assoc-in document [:states 2 :always] [{:to :published}])
+    :types #{::tk/unknown-target-state}}
+
+   "eventless transition to its own state without guards"
+   {:fsm   (assoc-in document [:states 2 :always] [{:to :approved}])
+    :types #{::tk/eventless-loop}}
+
+   "final state with transitions"
+   {:fsm   (update-in document [:states 2] assoc :type :final, :transitions [{:on :reopen, :to :draft}])
+    :types #{::tk/invalid-final-state}}
+
+   ":done on a state without substates"
+   {:fsm   (assoc-in document [:states 2 :done] [{:to :draft}])
+    :types #{::tk/done-without-substates}}
 
    "instance data in the FSM"
    {:fsm   (assoc document :state :draft, :value {:title "Report"})
@@ -76,4 +97,5 @@
   {"transition without :on" (assoc-in document [:states 2 :transitions] [{:to :draft}])
    "transitions not a vector" (assoc-in document [:states 2 :transitions] {:on :x})
    "guard? not a function"    (assoc document :guard? :not-a-function)
-   "desc not a string"        (assoc-in document [:states 0 :desc] 42)})
+   "desc not a string"        (assoc-in document [:states 0 :desc] 42)
+   "eventless guards not a vector" (assoc-in document [:states 2 :always] [{:to :draft, :guards :has-title?}])})

@@ -127,14 +127,14 @@
   (testing "the default process, with signals from other systems"
     (of/create-order! 1 :acme 120)
     (is (= [:payment-received :cancel] (of/next-steps 1)))
-    (is (thrown-match? ExceptionInfo
-                       {:type        ::tk/rejected-by-guard
-                        :transitions [{:rejected-by-guards [{:guard :paid-in-full}]}]}
-                       (of/handle-signal! 1 {:type :payment-received, :amount 100})))
-    (of/handle-signal! 1 {:type :payment-received, :amount 120})
+    (is (match? {:status :new, :paid 100} (of/handle-signal! 1 {:type :payment-received, :amount 100}))
+        "a part payment is recorded")
+    (is (match? {:status :paid, :paid 120} (of/handle-signal! 1 {:type :payment-received, :amount 20}))
+        "when the payments cover the total, the eventless transition moves the order on")
     (of/handle-signal! 1 {:type :picked})
     (is (= {:id       1, :customer :acme, :status :shipped, :total 120, :paid 120, :tracking "JJ123"
-            :history  [{:from :new, :to :paid, :signal :payment-received}
+            :history  [{:from :new, :to :new, :signal :payment-received}
+                       {:from :new, :to :paid, :signal :payment-received}
                        {:from :paid, :to :picked, :signal :picked}
                        {:from :picked, :to :shipped, :signal :shipped}]}
            (of/handle-signal! 1 {:type :shipped, :tracking "JJ123"}))))
@@ -147,37 +147,34 @@
                        {:type ::tk/invalid-signal, :errors [{:schema-errors {:tracking ["missing required key"]}}]}
                        (of/handle-signal! 7 {:type :shipped}))))
 
-  (testing "bigco's variant: large orders need approval before payment"
+  (testing "bigco's variant: paid large orders need approval before they're fulfilled"
     (of/create-order! 2 :bigco 25000)
-    (is (thrown-match? ExceptionInfo
-                       {:transitions [{:rejected-by-guards [{:guard [:approved-if-needed 10000]}]}]}
-                       (of/handle-signal! 2 {:type :payment-received, :amount 25000})))
-    (is (= :awaiting-approval (:status (of/handle-signal! 2 {:type :submit}))))
-    (is (match? {:status :new, :approved? true} (of/handle-signal! 2 {:type :approved})))
-    (is (= [{:type :payment-received, :amount 25000}]
+    (is (match? {:status :new, :paid 10000} (of/handle-signal! 2 {:type :payment-received, :amount 10000})))
+    (is (= :awaiting-approval (:status (of/handle-signal! 2 {:type :payment-received, :amount 15000}))))
+    (is (= [{:type :approved}]
            (tk/allowed-signals (of/process-for :bigco) (get @of/orders 2)
-                               [{:type :submit} {:type :payment-received, :amount 25000}])))
-    (is (= :paid (:status (of/handle-signal! 2 {:type :payment-received, :amount 25000}))))
+                               [{:type :approved} {:type :picked}])))
+    (is (match? {:status :paid, :approved? true} (of/handle-signal! 2 {:type :approved})))
     (of/create-order! 6 :bigco 500)
     (is (= :paid (:status (of/handle-signal! 6 {:type :payment-received, :amount 500})))))
 
-  (testing "the approval guards' limit in the diagram"
+  (testing "the approval guard's limit in the diagram"
     (is (str/includes? (of/diagram :bigco)
-                       "s0 --> s1 : payment-received [paid-in-full, approved-if-needed (limit 10000)] / record-payment"))
-    (is (str/includes? (of/diagram :megacorp) "submit [needs-approval (limit 50000)]")))
+                       "s0 --> s6 : [paid-in-full, needs-approval (limit 10000)]"))
+    (is (str/includes? (of/diagram :megacorp) "[paid-in-full, needs-approval (limit 50000)]")))
 
   (testing "megacorp's variant: the same flow, with a higher limit"
     (of/create-order! 4 :megacorp 25000)
     (is (= :paid (:status (of/handle-signal! 4 {:type :payment-received, :amount 25000}))))
     (of/create-order! 5 :megacorp 60000)
-    (is (= :awaiting-approval (:status (of/handle-signal! 5 {:type :submit})))))
+    (is (= :awaiting-approval (:status (of/handle-signal! 5 {:type :payment-received, :amount 60000}))))
+    (is (match? {:status :cancelled, :refunded 60000} (of/handle-signal! 5 {:type :cancel, :reason "Too late"}))))
 
   (testing "the limit is checked by the guard's schema when a variant is compiled"
     (is (thrown-match? ExceptionInfo
                        {:type   ::tk/invalid-fsm
                         :errors [{:type          ::tk/schema-error
-                                  :schema-errors {:states [{:transitions [{:guards [[nil ["should be a positive int"]]]}
-                                                                          {:guards [nil [nil ["should be a positive int"]]]}]}]}}]}
+                                  :schema-errors {:states [{:always [{:guards [nil [nil ["should be a positive int"]]]}]}]}}]}
                        (registry/compile (of/with-approval of/default-process "10000") of/registry
                                          {:validation of/validation}))))
 
@@ -214,7 +211,7 @@
             :rejected [:inspected :policy-checked :cleared]}
            (claim/why-not 1 {:type :decide}))
         "every check the decision waits for")
-    (is (= [:inspection-report :new-evidence :decide :withdraw :policy-checked :screening-passed :fraud-suspected]
+    (is (= [:inspection-report :reinspect :new-evidence :decide :withdraw :policy-checked :screening-passed :fraud-suspected]
            (claim/next-steps 1))))
 
   (testing "the decision waits for all checks, in all regions"
@@ -225,11 +222,42 @@
                        {:type   ::tk/rejected-by-guard
                         :states [:inspected :covered :screening]}
                        (claim/handle-signal! 1 {:type :decide})))
-    (claim/handle-signal! 1 {:type :screening-passed})
+    (is (= #{:inspected :covered :cleared} (:states (claim/handle-signal! 1 {:type :screening-passed})))
+        "all checks have ended, but the claim is too big for the :done transitions")
     (is (nil? (claim/why-not 1 {:type :decide})))
     (is (match? {:states #{:approved}, :payout 1200}
                 (claim/handle-signal! 1 {:type :decide})))
-    (is (= #{:closed} (:states (claim/handle-signal! 1 {:type :payment-made})))))
+    (is (not (tk/done? claim/process (get @claim/claims 1))))
+    (is (= #{:closed} (:states (claim/handle-signal! 1 {:type :payment-made}))))
+    (is (tk/done? claim/process (get @claim/claims 1))))
+
+  (testing "when the last check ends, :done decides the clear cases"
+    (claim/report-claim! 4 600)
+    (claim/handle-signal! 4 {:type :start-assessment})
+    (claim/handle-signal! 4 {:type :documents-received})
+    (claim/handle-signal! 4 {:type :inspection-report, :estimate 500})
+    (claim/handle-signal! 4 {:type :policy-checked, :covered? true})
+    (let [claim (claim/handle-signal! 4 {:type :screening-passed})]
+      (is (match? {:states #{:approved}, :payout 200} claim)
+          "a small covered claim is approved")
+      (is (= {:signal :screening-passed, :to {:open {:decision :approved}}, :transitions 2}
+             (peek (:history claim)))
+          "the :done transition is a second step of the same signal"))
+    (claim/report-claim! 5 5000)
+    (claim/handle-signal! 5 {:type :start-assessment})
+    (claim/handle-signal! 5 {:type :documents-received})
+    (claim/handle-signal! 5 {:type :inspection-report, :estimate 4000})
+    (claim/handle-signal! 5 {:type :screening-passed})
+    (is (= #{:rejected} (:states (claim/handle-signal! 5 {:type :policy-checked, :covered? false})))
+        "an uncovered claim is rejected"))
+
+  (testing ":reinspect is on the region, so it works after the inspection has ended"
+    (claim/report-claim! 6 5000)
+    (claim/handle-signal! 6 {:type :start-assessment})
+    (claim/handle-signal! 6 {:type :inspection-report, :estimate 4000})
+    (is (contains? (:states (claim/handle-signal! 6 {:type :reinspect})) :awaiting-inspection))
+    (is (= {:awaiting-inspection [:inspected]} (claim/why-not 6 {:type :reinspect}))
+        "but not before"))
 
   (testing "new evidence restarts every check"
     (claim/report-claim! 2 5000)

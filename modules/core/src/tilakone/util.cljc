@@ -85,11 +85,16 @@
                           (recur (conj path p))
                           (vec path)))])))
 
+(declare all-states)
+
 (defn- build [fsm extra]
   (let [index (state-index (:states fsm))]
     (vary-meta fsm assoc ::compiled (merge extra
-                                           {:source (select-keys fsm source-keys)
-                                            :paths  (paths index)}
+                                           {:source     (select-keys fsm source-keys)
+                                            :paths      (paths index)
+                                            ; Whether a signal can be followed by eventless steps:
+                                            :eventless? (boolean (some #(and (map? %) (or (seq (:always %)) (seq (:done %))))
+                                                                       (all-states (:states fsm))))}
                                            index))))
 
 (defn compile-fsm
@@ -129,6 +134,12 @@
   [fsm state-name]
   (-> fsm (data) :index (get state-name)))
 
+(defn eventless?
+  "`true` if the FSM has eventless transitions (`:always` or `:done`), so a
+  step can be followed by more."
+  [fsm]
+  (-> fsm (data) :eventless?))
+
 (defn current-state [fsm]
   (state fsm (-> fsm :state)))
 
@@ -148,6 +159,11 @@
   "`true` if the state is a parallel state: in all its substates at once."
   [state]
   (and (= :parallel (:type state)) (compound? state)))
+
+(defn final?
+  "`true` if the state is a final state (`:type :final`)."
+  [state]
+  (= :final (:type state)))
 
 (defn all-states
   "The states and their substates, depth first."
@@ -460,6 +476,39 @@
                                   (:transitions (state fsm source)))))
           (seq)))))
 
+(defn done?
+  "`true` if the state is done with the active states: a state with
+  substates whose active substate is a final state, or a parallel state
+  whose regions are all done."
+  [fsm active state-name]
+  (let [s (state fsm state-name)]
+    (cond
+      (parallel? s) (every? #(done? fsm active (:name %)) (:states s))
+      (compound? s) (boolean (some #(and (final? %) (contains? active (:name %))) (:states s)))
+      :else false)))
+
+(defn eventless-candidates
+  "The eventless transitions found from the innermost state `leaf`, like
+  `candidates`: the leaf's first, then its parent's, up to the top. Of each
+  state, its `:always` transitions, then if it's done (see `done?`), its
+  `:done` transitions, each in order. Their `:index` is `[:always <index>]`
+  or `[:done <index>]`."
+  [fsm leaf]
+  (let [active (active-states fsm)]
+    (->> (path fsm leaf)
+         (rseq)
+         (mapcat (fn [source]
+                   (let [s (state fsm source)]
+                     (concat
+                      (map-indexed (fn [i transition]
+                                     {:leaf leaf, :source source, :index [:always i], :transition transition})
+                                   (:always s))
+                      (when (and (seq (:done s)) (done? fsm active source))
+                        (map-indexed (fn [i transition]
+                                       {:leaf leaf, :source source, :index [:done i], :transition transition})
+                                     (:done s)))))))
+         (seq))))
+
 (defn all-candidates
   "The candidates (see `candidates`) of all innermost active states, in
   document order, each transition once."
@@ -581,13 +630,16 @@
   Returns `{:selected [...]}`, or `{:missing? true}` if no transition matches
   the signal, or `{:rejected [...]}` with the rejected candidates if the guards
   reject every one. With `all-guards?`, a rejected candidate's guards all run,
-  and `:rejected-by-guards` has every one that rejected it."
+  and `:rejected-by-guards` has every one that rejected it. `candidates-of`,
+  `(fn [fsm leaf] candidates)`, finds the candidates, default `candidates` of
+  the signal, see `select-eventless`."
   ([fsm signal] (select-transitions fsm signal false))
-  ([fsm signal all-guards?]
+  ([fsm signal all-guards?] (select-transitions fsm signal all-guards? #(candidates %1 signal %2)))
+  ([fsm signal all-guards? candidates-of]
    (let [active   (active-states fsm)
          per-leaf (for [leaf (leaves fsm active)
                         :let [ctx (assoc fsm :state leaf :active active)]]
-                    [ctx (candidates ctx signal leaf)])]
+                    [ctx (candidates-of ctx leaf)])]
      (if (every? (comp empty? second) per-leaf)
        {:missing? true}
        (let [; For each leaf, the first allowed candidate. Stops there, so the
@@ -612,6 +664,14 @@
          (if (seq selected)
            {:selected (mapv #(dissoc % :allow?) (remove-conflicts fsm selected))}
            {:rejected rejected}))))))
+
+(defn select-eventless
+  "The eventless transitions (`:always`, and `:done` of states that are done)
+  to take now, selected like the
+  transitions of a signal (see `select-transitions`), or `nil` if none is
+  allowed. The guards and actions get the `signal` that started the step."
+  [fsm signal]
+  (:selected (select-transitions fsm signal false eventless-candidates)))
 
 (defn select-transitions!
   "The `:selected` transitions of `select-transitions`. Throws if no

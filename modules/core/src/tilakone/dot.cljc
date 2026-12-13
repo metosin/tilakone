@@ -14,7 +14,8 @@
   "Returns the FSM as a Graphviz DOT string. States are nodes, labelled with
   their name, `:desc` and `:enter`, `:stay` and `:leave` guards and actions.
   Transitions are edges, labelled with their signal (`*` for
-  `tilakone.core/_`), guards and actions. Options as in
+  `tilakone.core/_`), guards and actions. A final state (`:type :final`) has a
+  double border. Options as in
   `tilakone.diagram/model`, e.g. `:value` to highlight the value's current
   state."
   ([fsm] (transform fsm nil))
@@ -47,7 +48,7 @@
        (println " " "node" (attrs {:shape "box", :style "rounded,filled", :fillcolor "#ffffff", :fontname "sans-serif"}))
        (println " " "edge" (attrs {:fontname "sans-serif", :fontsize "10"}))
        ((fn print-states [indent parent-id]
-          (doseq [{:keys [id label details current? initial parallel?]} (d/children model parent-id)]
+          (doseq [{:keys [id label details current? initial parallel? final?]} (d/children model parent-id)]
             (if (or initial parallel?)
               (do (println indent "subgraph" (cluster id) "{")
                   (println indent " " "graph" (attrs {:label     (str/join "\n" (cons label details))
@@ -57,7 +58,9 @@
                   (print-states (str indent "  ") id)
                   (println indent "}"))
               (println indent id (attrs (cond-> {:label (str/join "\n" (cons label details))}
-                                          current? (assoc :fillcolor "#ffd966")))))))
+                                          current? (assoc :fillcolor "#ffd966")
+                                          ; A double border, like UML's final state:
+                                          final? (assoc :peripheries "2")))))))
         " " nil)
        (doseq [{:keys [from to label]} transitions]
          (println " " (node from) "->" (node to)

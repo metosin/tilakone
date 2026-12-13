@@ -525,6 +525,105 @@ order
 - A transition of the parallel state itself, like `:cancel` above, leaves all
   regions. So does a transition from one region to a state in another.
 
+### Eventless transitions
+
+A state's `:always` transitions have no signal: they are taken as soon as
+their guards allow, after a signal's transitions, in the same
+`apply-signal`. E.g. a state that decides where to go by the value:
+
+```clj
+(def claim-fsm
+  (tk/compile
+    {:states  [{:name        :submitted
+                :transitions [{:on :check, :to :checking}]}
+               {:name   :checking
+                :always [{:to :approved, :guards [:small?]}
+                         {:to :manual-review}]}
+               {:name :approved}
+               {:name :manual-review}]
+     :guard?  (fn [{:keys [guard]} claim]
+                (case guard
+                  :small? (< (:amount claim) 1000)))}))
+
+(tk/apply-signal claim-fsm {:state :submitted, :amount 200} :check)
+;; => {:state :approved, :amount 200}
+
+(tk/apply-signal claim-fsm {:state :submitted, :amount 5000} :check)
+;; => {:state :manual-review, :amount 5000}
+```
+
+- After each step, the `:always` transitions of the active states are
+  selected as a signal's would be: from the innermost state up, the first
+  one whose guards allow it, one per region. This repeats until none is
+  allowed, and more than 100 steps throw `:tilakone.core/eventless-loop`.
+- Their guards and actions get the signal that started it, and see the value
+  as the earlier actions left it.
+- The new state is written to the value, and checked against its value
+  schema, only at the end: `:checking` above is never stored.
+  `tk/transition` returns each step under `:steps`.
+- `tk/transfers-to` follows them, but doesn't run actions, so their guards see
+  the value as it is before the signal. `tk/explain-signal` runs everything.
+- A new value's state isn't checked: the `:always` transitions run after a
+  signal.
+
+[order_fulfillment.clj](examples/example/order_fulfillment.clj) records part
+payments, and an `:always` transition moves the order on when they cover the
+total. In a customer's variant, a big order goes to approval instead.
+
+### Final states
+
+A state with `:type :final` is where its parent is done. A state with
+substates is done when its active substate is final, and a parallel state
+when all its regions are done. Then its `:done` transitions are taken, like
+`:always` transitions:
+
+```clj
+(def shipment-fsm
+  (tk/compile
+    {:states [{:name        :new
+               :transitions [{:on :place, :to :fulfillment}]}
+              {:name   :fulfillment
+               :type   :parallel
+               :done   [{:to :completed}]
+               :states [{:name   :payment
+                         :states [{:name :unpaid, :transitions [{:on :pay, :to :paid}]}
+                                  {:name :paid, :type :final}]}
+                        {:name   :shipping
+                         :states [{:name :packing, :transitions [{:on :ship, :to :shipped}]}
+                                  {:name :shipped, :type :final}]}]}
+              {:name :completed, :type :final}]}))
+
+(def placed (tk/apply-signal shipment-fsm {:state :new} :place))
+
+(tk/apply-signal shipment-fsm placed :pay)
+;; => {:state {:fulfillment {:payment :paid, :shipping :packing}}}
+
+(def completed
+  (as-> placed order
+    (tk/apply-signal shipment-fsm order :pay)
+    (tk/apply-signal shipment-fsm order :ship)))
+
+completed
+;; => {:state :completed}
+
+(tk/done? shipment-fsm completed)
+;; => true
+```
+
+- A final state has no substates or transitions. `tk/done?` is true for a
+  value in a top-level final state, and a signal to it throws
+  `:tilakone.core/missing-transition`, as there's no transition to take.
+- The `:done` transitions run after the final state's `:enter` actions, in
+  the same `apply-signal`, and their guards and actions get the signal.
+- Being done is worked out from the current state, not stored: if the
+  guards reject every `:done` transition, they're checked again after the
+  next signal, while the state is still done.
+
+In [insurance_claim.clj](examples/example/insurance_claim.clj), each check
+of the assessment ends in a final state, and `:done` transitions decide the
+clear cases: a small covered claim is approved, an uncovered one rejected.
+The others wait for a handler's decision.
+
 ### Storing the state
 
 `tk/state->leaves` and `tk/leaves->state` turn the current state into its
@@ -608,8 +707,9 @@ The same works for any shape, e.g. a boolean column per state.
 [insurance_claim.clj](examples/example/insurance_claim.clj) is a bigger
 statechart: an insurance claim whose assessment runs the inspection, coverage
 and fraud checks in parallel regions, with a fraud investigation that has its
-own substates. One signal moves several regions, the decision's guards check
-the other regions, new evidence restarts every check, `:withdraw` works from
+own substates. One signal moves several regions, the checks end in final
+states and the clear cases are decided when the last one ends, the
+decision's guards check the other regions, new evidence restarts every check, `:withdraw` works from
 any open state, and a claim stores its innermost states as a set.
 
 Value schemas, diagrams, queries and variants all work with substates: a
@@ -619,10 +719,12 @@ find substates by name. `tk/explain` also checks the chart's structure: an
 `:initial` that isn't a substate (`:tilakone.core/unknown-initial-state`), a
 parallel state without regions (`:tilakone.core/parallel-without-substates`)
 or a region without substates (`:tilakone.core/region-without-substates`),
-an `:initial` on a parallel state, and an unknown `:type`.
+an `:initial` on a parallel state, an unknown `:type`, `:always` and
+`:done` transitions without `:to`, an `:always` transition to its own state
+without guards, a final state with substates or transitions, and `:done` on
+a state without substates.
 
-Not supported: history states, final states, eventless (`always`) and delayed
-(`after`) transitions, and invoked services. Delays and services need a
+Not supported: history states, delayed (`after`) transitions, and invoked services. Delays and services need a
 clock or a running process, which tilakone leaves to you: e.g. a scheduled
 job that sends a `:timeout` signal.
 
@@ -730,8 +832,8 @@ If you need the full statechart toolkit, look at these:
   runs delayed transitions, and a re-frame integration.
 
 In both, the chart's guards and actions are functions inside the chart.
-Tilakone has fewer features: substates and parallel states, but no history
-or final states, delays or invocations. What differs is where things live:
+Tilakone has fewer features: substates, parallel states, final states and
+eventless transitions, but no history states, delays or invocations. What differs is where things live:
 
 - The guards and actions are data, which your `:guard?` and `:action!`
   functions interpret. So the whole chart is plain data that can be stored

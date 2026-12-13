@@ -52,9 +52,13 @@
   - each state: `{:id \"s0\", :name <the state name>, :label \"draft\",
     :details [\"...\"], :current? true/false}`, and for a substate the
     `:parent` id, for a state with substates the `:initial` substate's id,
-    and for a parallel state `:parallel? true`, its substates being its regions.
+    for a parallel state `:parallel? true`, its substates being its regions,
+    and for a final state (`:type :final`) `:final? true`.
     Substates come after their parent, depth first.
-  - each transition: `{:from \"s0\", :to \"s1\", :label \"submit [guard] / action\"}`
+  - each transition: `{:from \"s0\", :to \"s1\", :label \"submit [guard] / action\"}`.
+    An eventless transition (`:always`) has no signal, so its label has only
+    its guards and actions, and can be empty; a `:done` transition's label
+    starts with `done`.
 
   Ids are generated, as state names can be any values. Options:
 
@@ -89,13 +93,21 @@
                                                   (contains? current (:name state)))}
                             (some? parent) (assoc :parent (ids parent))
                             (u/parallel? state) (assoc :parallel? true)
+                            (u/final? state) (assoc :final? true)
                             (and (u/compound? state) (not (u/parallel? state))) (assoc :initial (ids (u/initial-substate state))))))
       :transitions (vec (for [[_ state]  states
-                              transition (:transitions state)
+                              [kind transition] (concat (map vector (repeat :signal) (:transitions state))
+                                                        (map vector (repeat :always) (:always state))
+                                                        (map vector (repeat :done) (:done state)))
                               :let [to (get transition :to (:name state))]]
                           {:from  (ids (:name state))
                            :to    (or (ids to) (str "unknown:" ((:label options) to)))
-                           :label (transition-label transition options)}))})))
+                           :label (case kind
+                                    :signal (transition-label transition options)
+                                    :always (guards-and-actions-label transition options)
+                                    :done (->> ["done" (guards-and-actions-label transition options)]
+                                               (remove str/blank?)
+                                               (str/join " ")))}))})))
 
 (defn children
   "The states of the model whose parent is the state with the id, or the

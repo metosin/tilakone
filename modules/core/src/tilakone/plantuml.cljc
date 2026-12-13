@@ -12,7 +12,8 @@
   "Returns the FSM as a PlantUML state diagram (`@startuml` ... `@enduml`).
   States are labelled with their name, and described with their `:desc` and
   `:enter`, `:stay` and `:leave` guards and actions. Transitions are labelled
-  with their signal (`*` for `tilakone.core/_`), guards and actions. Options as
+  with their signal (`*` for `tilakone.core/_`), guards and actions. A final
+  state (`:type :final`) has a transition to `[*]`. Options as
   in `tilakone.diagram/model`, e.g. `:value` to highlight the value's current
   state."
   ([fsm] (transform fsm nil))
@@ -20,7 +21,7 @@
    (let [{:keys [transitions] :as model} (d/model fsm options)]
      (with-out-str
        (println "@startuml")
-       (letfn [(print-state [indent {:keys [id label details current? initial parallel?]}]
+       (letfn [(print-state [indent {:keys [id label details current? initial parallel? final?]}]
                  (println (str indent "state \"" (text label) "\" as " id (when current? " #FFD966")
                                ; A state with substates is a composite state:
                                (when (or initial parallel?) " {")))
@@ -36,9 +37,11 @@
                    (println (str indent "}")))
                  ; After a composite state's block, not in it:
                  (doseq [detail details]
-                   (println (str indent id " : " (text detail)))))]
+                   (println (str indent id " : " (text detail))))
+                 (when final?
+                   (println (str indent id " --> [*]"))))]
          (doseq [state (d/children model nil)]
            (print-state "" state)))
        (doseq [{:keys [from to label]} transitions]
-         (println (str from " --> " to " : " (text label))))
+         (println (str from " --> " to (when-not (str/blank? label) (str " : " (text label))))))
        (println "@enduml")))))
