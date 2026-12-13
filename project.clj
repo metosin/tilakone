@@ -29,6 +29,8 @@
                                   [metosin/malli "0.20.4"]
                                   ; Lets Malli evaluate functions in stored schemas, e.g. {:dispatch first}:
                                   [org.babashka/sci "0.15.60"]
+                                  ; examples/example/re_frame_contacts.cljc, run on the JVM in its test:
+                                  [re-frame "1.4.3"]
                                   ; Test:
                                   [eftest "0.6.0"]
                                   [nubank/matcher-combinators "3.11.0"]

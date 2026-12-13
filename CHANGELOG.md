@@ -121,6 +121,12 @@ migrate definitions and entities stored in a database.
   tests. ([#30](https://github.com/metosin/tilakone/issues/30))
 - The bundle `metosin/tilakone` (`modules/all`, before `modules/uber`) includes the Malli module too.
 - `tilakone.util` is internal: no compatibility promise.
+- `:unhandled :ignore`, an option of `tk/compile`: a signal that has no allowed transition leaves the value as it
+  is, instead of throwing `:tilakone.core/missing-transition` or `:tilakone.core/rejected-by-guard`. `apply-signal`
+  returns the value unchanged and `tk/transition` returns `nil`. E.g. in a UI, where double clicks and late responses
+  are expected. The default is `:throw`.
+- New example `examples/example/re_frame_contacts.cljc`: a contact list in a re-frame app, with a form per contact
+  in app-db, all run by one FSM. Its test runs it on the JVM.
 - Maintenance: CI on GitHub Actions (tests on Java 11–25, ClojureScript compile check, clj-kondo), tests use
   matcher-combinators, LICENSE file added.
 

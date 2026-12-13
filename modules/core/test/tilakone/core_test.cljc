@@ -87,6 +87,36 @@
                           :signal \x}
                          (tk/apply-signal fsm value \x))))))
 
+(deftest unhandled-test
+  (let [fsm {:states  [{:name        :a
+                        :transitions [{:on :go, :to :b, :guards [:allowed?]}]}
+                       {:name :b}]
+             :guard?  (fn [_ value] (:allowed? value))
+             :action! (fn [_ value] value)}]
+    (testing "by default, a signal without an allowed transition throws"
+      (is (thrown-match? ExceptionInfo {:type ::tk/missing-transition}
+                         (tk/apply-signal fsm {:state :a} :stop)))
+      (is (thrown-match? ExceptionInfo {:type ::tk/rejected-by-guard}
+                         (tk/apply-signal fsm {:state :a} :go)))
+      (is (thrown-match? ExceptionInfo {:type ::tk/missing-transition}
+                         (tk/apply-signal fsm {:state :a} :stop {:unhandled :throw}))))
+
+    (testing "with :unhandled :ignore, the value stays as it is"
+      (let [fsm (tk/compile fsm {:unhandled :ignore})]
+        (is (= {:state :a} (tk/apply-signal fsm {:state :a} :stop)))
+        (is (= {:state :a} (tk/apply-signal fsm {:state :a} :go)))
+        (is (nil? (tk/transition fsm {:state :a} :go)))
+        (is (= {:state :b, :allowed? true} (tk/apply-signal fsm {:state :a, :allowed? true} :go)))
+        (is (= {:from :a, :to :b} (select-keys (tk/transition fsm {:state :a, :allowed? true} :go) [:from :to])))))
+
+    (testing "an unknown current state still throws"
+      (is (thrown-match? ExceptionInfo {:type ::tk/unknown-state}
+                         (tk/apply-signal fsm {:state :x} :go {:unhandled :ignore}))))
+
+    (testing "explain checks the option"
+      (is (match? [{:type ::tk/invalid-unhandled, :unhandled :skip}]
+                  (tk/explain fsm {:unhandled :skip}))))))
+
 (deftest apply-guards-test
   (let [with-allow (fn [allow]
                      {:states states
