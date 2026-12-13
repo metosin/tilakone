@@ -78,6 +78,11 @@
                                   {:state      (:name state)
                                    :state-type (:type state)})
 
+                           (and (= :parallel (:type state)) (empty? substates))
+                           (error :tilakone.core/parallel-without-substates
+                                  (fmt "parallel state [%s] has no substates" (pr-str (:name state)))
+                                  {:state (:name state)})
+
                            (and (= :parallel (:type state)) (contains? state :initial))
                            (error :tilakone.core/initial-in-parallel-state
                                   (fmt "parallel state [%s] has :initial, but it's in all its substates"

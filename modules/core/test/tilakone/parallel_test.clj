@@ -168,6 +168,11 @@
   (testing "a parallel state has no :initial"
     (is (match? [{:type ::tk/initial-in-parallel-state, :state :p}]
                 (tk/explain {:states [{:name :p, :type :parallel, :initial :b, :states [{:name :b, :states [{:name :b1}]}]}]}))))
+  (testing "a parallel state has substates"
+    (is (match? [{:type ::tk/parallel-without-substates, :state :p}]
+                (tk/explain {:states [{:name :p, :type :parallel}]})))
+    (is (match? [{:type ::tk/parallel-without-substates, :state :p}]
+                (tk/explain {:states [{:name :p, :type :parallel, :states []}]}))))
   (testing "unknown :type"
     (is (match? [{:type ::tk/unknown-state-type, :state :p, :state-type :concurrent}]
                 (tk/explain {:states [{:name :p, :type :concurrent}]})))))
