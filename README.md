@@ -140,6 +140,14 @@ More examples are in [examples/](examples/example):
   signals from other systems (payment, warehouse, carrier).
 - [insurance_claim.clj](examples/example/insurance_claim.clj): an insurance
   claim as a statechart, see [Statecharts](#statecharts).
+- [split_order.clj](examples/example/split_order.clj): an order split into
+  suborders, one per contractor, so their number varies: each suborder is a
+  value with a machine of its own, not a region. The order's actions ask for
+  suborders to be created or cancelled, a small coordinator applies them in
+  the same transaction and tells the order each suborder's new status, a
+  projection of its state, and the order takes that signal in every state,
+  final ones included. Its generative test sends random allowed signals and
+  checks the invariants after each.
 - [re_frame_contacts.cljc](examples/example/re_frame_contacts.cljc): a
   contact list in a [re-frame](https://github.com/day8/re-frame) app, where
   each contact is edited in a form of its own, so many forms are in app-db
@@ -811,6 +819,7 @@ a state without substates.
 Not supported: history states, delayed (`after`) transitions, and invoked services. Delays and services need a
 clock or a running process, which tilakone leaves to you: e.g. a scheduled
 job that sends a `:timeout` signal, see [Timers and late signals](#timers-and-late-signals).
+For child machines, see [split_order.clj](examples/example/split_order.clj).
 
 ## Diagrams
 
