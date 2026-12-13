@@ -14,9 +14,19 @@
   are labelled with their name, and described with their `:desc` and `:enter`,
   `:stay` and `:leave` guards and actions. Transitions are labelled with their
   signal (`*` for `tilakone.core/_`), guards and actions. A final state
-  (`:type :final`) has a transition to `[*]`. Options as in
-  `tilakone.diagram/model`, e.g. `:value` to highlight the value's current
-  state."
+  (`:type :final`) has a transition to `[*]`.
+
+  Options, as in `tilakone.diagram/model`:
+
+  - `:initial`: the state the values start in, drawn as a transition
+    from `[*]`.
+  - `:value`: the current value, whose current state is highlighted.
+  - `:guards?`, `:actions?`: show guards and actions, default `true`.
+    `:guards? :eventless` shows only the guards of `:always` and `:done`
+    transitions.
+  - `:desc?`: show the states' `:desc`, default `true`.
+  - `:label`: a function that returns the text for a state name, signal, guard
+    or action, default `tilakone.diagram/label`."
   ([machine] (transform machine nil))
   ([machine options]
    (let [{:keys [states transitions] :as model} (d/model machine options)]
@@ -48,6 +58,8 @@
                      (println (str indent id " : " (text detail))))))]
          (doseq [state (d/children model nil)]
            (print-state "  " state)))
+       (when-let [initial (:initial model)]
+         (println (str "  [*] --> " initial)))
        (doseq [{:keys [from to label]} transitions]
          (println (str "  " from " --> " to (when-not (str/blank? label) (str " : " (text label))))))
        (when-let [current (seq (filter :current? states))]

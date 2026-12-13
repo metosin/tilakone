@@ -206,5 +206,5 @@
 (deftest diagram-test
   (let [lines (set (str/split-lines (mermaid/transform claim-machine {:actions? false})))]
     (testing "an eventless edge is labelled with its guards, or not at all"
-      (is (contains? lines "  s1 --> s2 : [[#58;small?]]"))
+      (is (contains? lines "  s1 --> s2 : [small?]"))
       (is (contains? lines "  s1 --> s3")))))
