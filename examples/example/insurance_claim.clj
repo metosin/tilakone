@@ -14,7 +14,8 @@
   - New evidence restarts every check: a transition of the assessment to
     itself enters each region's first state again.
   - The decision waits for all three checks: its guards look at the other
-    regions' states (`:active`).
+    regions' states (`:active`), a guard per check. `tk/explain-signal` runs
+    them all, so `why-not` tells every check that is still missing.
   - A claim keeps its innermost states as a set under `:states`, e.g.
     `#{:inspected :covered :cleared}`, like an array column in a database.
     `tk/leaves->state` and `tk/state->leaves` turn it into the current state
@@ -57,9 +58,9 @@
                                    :transitions [{:on :new-evidence, :to :assessment, :actions [:record-evidence]}
                                                  {:on      :decide
                                                   :to      :approved
-                                                  :guards  [:checks-done :covered]
+                                                  :guards  [:inspected :policy-checked :cleared :covered]
                                                   :actions [:calculate-payout]}
-                                                 {:on :decide, :to :rejected, :guards [:checks-done]}]
+                                                 {:on :decide, :to :rejected, :guards [:inspected :policy-checked :cleared]}]
                                    :states      [{:name   :inspection
                                                   :states [{:name        :awaiting-inspection
                                                             :transitions [{:on :inspection-report, :to :inspected, :actions [:record-estimate]}]}
@@ -112,11 +113,11 @@
   regions."
   [{:keys [guard signal active]} _claim]
   (case guard
-    :policy-covers (:covered? signal)
-    :checks-done   (and (contains? active :inspected)
-                        (contains? active :cleared)
-                        (or (contains? active :covered) (contains? active :not-covered)))
-    :covered       (contains? active :covered)))
+    :policy-covers  (:covered? signal)
+    :inspected      (contains? active :inspected)
+    :policy-checked (or (contains? active :covered) (contains? active :not-covered))
+    :cleared        (contains? active :cleared)
+    :covered        (contains? active :covered)))
 
 (defn action! [{:keys [action signal]} claim]
   (case action
@@ -174,6 +175,18 @@
   [id]
   (vec (distinct (map :on (tk/transitions process (get @claims id))))))
 
+(defn why-not
+  "`nil` if the signal would be applied to the claim, or why not. When guards
+  reject it, the guards that reject each transition, by its target state,
+  e.g. every check a decision still waits for. Else the error, e.g. an invalid
+  signal."
+  [id signal]
+  (let [error (tk/explain-signal process (get @claims id) signal)]
+    (if (= ::tk/rejected-by-guard (:type error))
+      (into {} (for [{:keys [transition rejected-by-guards]} (:transitions error)]
+                 [(:to transition) (mapv :guard rejected-by-guards)]))
+      error)))
+
 (defn diagram
   "The process as a Mermaid diagram. With a claim id, the claim's states are
   marked."
@@ -206,6 +219,12 @@
   ;=> {... :states #{:awaiting-inspection :checking-policy :screening}
   ;    :history [... {:signal :documents-received, :to {...}, :transitions 2}]}
 
+  ;; What a decision still waits for: every guard that rejects it, not just
+  ;; the first:
+  (why-not 1 {:type :decide})
+  ;=> {:approved [:inspected :policy-checked :cleared :covered]
+  ;    :rejected [:inspected :policy-checked :cleared]}
+
   (claims-in :awaiting-inspection)
   ;=> (1)
 
@@ -213,6 +232,8 @@
   (handle-signal! 1 {:type :policy-checked, :covered? true})
 
   ;; Not all checks are done:
+  (why-not 1 {:type :decide})
+  ;=> {:approved [:cleared], :rejected [:cleared]}
   (handle-signal! 1 {:type :decide})
   ;=> throws: transition from state [[:inspected :covered :screening]] with signal
   ;   [{:type :decide}] forbidden by guard(s)
@@ -252,6 +273,8 @@
   ;; An inspection report needs an estimate:
   (report-claim! 3 800)
   (handle-signal! 3 {:type :start-assessment})
+  (why-not 3 {:type :inspection-report})
+  ;=> {:type :tilakone.core/invalid-signal, ...}
   (handle-signal! 3 {:type :inspection-report})
   ;=> throws: invalid signal
 
