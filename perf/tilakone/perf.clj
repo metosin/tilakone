@@ -1,10 +1,9 @@
 (ns tilakone.perf
-  "Benchmarks of apply-signal: lein perf"
+  "Benchmarks: lein perf"
   (:require [criterium.core :as cc]
-            [tilakone.core :as tk]
             [tilakone.fsms :as fsms]))
 
 (defn -main [& _]
-  (doseq [[case-name fsm value signal] (fsms/cases)]
+  (doseq [[case-name f] (fsms/cases)]
     (println "\n###" case-name)
-    (cc/quick-bench (tk/apply-signal fsm value signal))))
+    (cc/quick-bench (f))))

@@ -1,12 +1,45 @@
 (ns tilakone.fsms
   "FSMs for the benchmarks and the profiler."
-  (:require [tilakone.core :as tk]))
+  (:require [tilakone.core :as tk]
+            [tilakone.malli :as tkm]))
+
+(defn ring
+  "n states in a ring, each with a transition on :next to the next one, with
+  the guards."
+  [n guards]
+  {:states (vec (for [i (range n)]
+                  {:name        (keyword (str "s" i))
+                   :transitions [(cond-> {:on :next, :to (keyword (str "s" (mod (inc i) n)))}
+                                   (seq guards) (assoc :guards guards))]}))})
+
+(def flat-definition
+  "50 states in a ring, uncompiled."
+  (ring 50 nil))
 
 (def flat
   "50 states in a ring."
-  (tk/compile {:states (vec (for [i (range 50)]
-                              {:name        (keyword (str "s" i))
-                               :transitions [{:on :next, :to (keyword (str "s" (mod (inc i) 50)))}]}))}))
+  (tk/compile flat-definition))
+
+(defn guard? [{:keys [guard]} value]
+  (case guard
+    :open? (not (:closed? value))
+    :has-user? (some? (:user value))))
+
+(def guarded
+  "50 states in a ring, with two guards on each transition."
+  (tk/compile (ring 50 [:open? :has-user?]) {:guard? guard?}))
+
+(def large-options
+  "Options for `large`: checked with Malli."
+  {:guard? guard?, :validation (tkm/create)})
+
+(def large-definition
+  "200 states in a ring, with guards, uncompiled."
+  (ring 200 [:open?]))
+
+(def large
+  "200 states in a ring, with guards, compiled with Malli validation."
+  (tk/compile large-definition large-options))
 
 (def nested
   "A state with substates, moving between them."
@@ -29,9 +62,23 @@
                                             {:name :b2, :transitions [{:on :next, :to :b1}]}]}]}]}))
 
 (defn cases
-  "[name fsm value signal] for each benchmark that the FSM features allow."
+  "[name f] for each benchmark that the FSM features allow, f a function of no
+  arguments that runs it once."
   []
-  (cond-> [["flat" flat {:state :s0} :next]]
-    (resolve 'tilakone.core/active-states)
-    (into [["nested" nested {:state {:inside :a}} :next]
-           ["parallel" parallel {:state {:p {:ra :a1, :rb :b1}}} :next]])))
+  (let [guarded-value {:state :s0, :user "ann"}]
+    (cond-> [["flat" #(tk/apply-signal flat {:state :s0} :next)]
+             ["flat, uncompiled" #(tk/apply-signal flat-definition {:state :s0} :next)]
+             ["flat, a new :validation in each call's options"
+              #(tk/apply-signal flat {:state :s0} :next {:validation (fn [_] nil)})]
+             ["guarded" #(tk/apply-signal guarded guarded-value :next)]
+             ["200 states, Malli validation" #(tk/apply-signal large {:state :s0} :next)]
+             ["200 states, Malli validation, uncompiled"
+              #(tk/apply-signal large-definition {:state :s0} :next large-options)]
+             ["200 states, a new Malli validation in each call's options"
+              #(tk/apply-signal large {:state :s0} :next {:guard? guard?, :validation (tkm/create)})]]
+      (resolve 'tilakone.core/allowed-signals)
+      (conj ["allowed-signals, guarded"
+             #((resolve 'tilakone.core/allowed-signals) guarded guarded-value [:next :back :other])])
+      (resolve 'tilakone.core/active-states)
+      (into [["nested" #(tk/apply-signal nested {:state {:inside :a}} :next)]
+             ["parallel" #(tk/apply-signal parallel {:state {:p {:ra :a1, :rb :b1}}} :next)]]))))

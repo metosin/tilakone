@@ -105,6 +105,12 @@
   [fsm]
   (-> fsm meta ::compiled :validation))
 
+(defn compiled-before?
+  "`true` if the FSM has been compiled, even if its compiled data is stale,
+  e.g. a variant built from a compiled FSM."
+  [fsm]
+  (contains? (meta fsm) ::compiled))
+
 (defn checks
   "The runtime checks of a compiled FSM, see `tilakone.validation/Checks`."
   [fsm]

@@ -104,8 +104,17 @@
   option, the one it was compiled with is used again, so e.g. a variant built
   from a compiled FSM keeps its checks.
 
-  `explain`, `validate`, `apply-signal`, `apply-guards` and `transfers-to` take
-  the same options as an optional last argument."
+  `explain` and `validate` take the same options as an optional last argument.
+
+  The functions that apply signals and the queries on a value (`transition`,
+  `apply-signal`, `apply-guards`, `transfers-to`, `transitions`,
+  `allowed-signals`, `active-states`, `in-state?`) take them too, except that
+  for an FSM that has been compiled, their `:validation` is ignored: the FSM
+  keeps the one it was compiled with, also if the options change what it was
+  compiled from and it's compiled again. So options built anew for each call,
+  e.g. `(tilakone.registry/options registry)`, don't check the whole FSM again
+  on each call. Call `compile` to give a compiled FSM another validation. An
+  uncompiled FSM is checked with the given `:validation` on each call."
   ([fsm] (compile fsm nil))
   ([fsm options]
    (let [fsm        (v/with-options fsm options)
@@ -120,6 +129,21 @@
                                      :message "the :validation's validator rejected the FSM, but its explainer found no errors"}])))
            (u/compile-fsm fsm {:validation validation
                                :checks     (some-> validation (v/-checks fsm))}))))))
+
+(defn- prepare
+  "The FSM for the runtime functions: compiled, with the options added. Unlike
+  `compile`, ignores the `:validation` of the options for an FSM that has been
+  compiled, as the options may be built anew for each call, e.g. with
+  `tilakone.registry/options`, and a new `:validation` would check and compile
+  the whole FSM again on each call. It's still compiled again, with the
+  validation it was compiled with, if the options change what it was compiled
+  from, e.g. `:state-path`."
+  [fsm options]
+  (let [with-options (v/with-options fsm options)]
+    (cond
+      (u/compiled? with-options) with-options
+      (u/compiled-before? fsm) (compile fsm (dissoc options :validation))
+      :else (compile fsm options))))
 
 ;;
 ;; Reading and writing the current state in the value:
@@ -235,10 +259,11 @@
   "The names of the value's active states: its current state and the states
   it's in, in document order (parents before their substates), e.g.
   `[:awaiting-approval :pending]`, or `nil` if the current state isn't valid in
-  the FSM. The `options` are given to `compile`."
+  the FSM. The `options` are those of `compile`,
+  see there how they are used at runtime."
   ([fsm value] (active-states fsm value nil))
   ([fsm value options]
-   (let [fsm (compile fsm options)]
+   (let [fsm (prepare fsm options)]
      (state->active fsm (current-state fsm value)))))
 
 (defn state-names
@@ -257,7 +282,8 @@
 
 (defn in-state?
   "`true` if the value is in the state: its current state is the state, or a
-  substate of it. The `options` are given to `compile`."
+  substate of it. The `options` are those of `compile`,
+  see there how they are used at runtime."
   ([fsm value state-name] (in-state? fsm value state-name nil))
   ([fsm value state-name options]
    (boolean (some #{state-name} (active-states fsm value options)))))
@@ -347,7 +373,8 @@
   parallel state: `:transitions` has them all, `:transition` the first.
 
   E.g. to record the transition in the value's history. `apply-signal` returns
-  just the `:value`. The `options` are given to `compile`.
+  just the `:value`. The `options` are those of `compile`,
+  see there how they are used at runtime.
 
   Throws if no transition matches the signal (`:tilakone.core/missing-transition`),
   or if the guards reject every matching transition
@@ -360,7 +387,7 @@
   new value is returned."
   ([fsm value signal] (transition fsm value signal nil))
   ([fsm value signal options]
-   (let [fsm      (compile fsm options)
+   (let [fsm      (prepare fsm options)
          _        (check-signal! fsm signal)
          ctx      (context fsm value)
          selected (if (= :ignore (:unhandled fsm))
@@ -382,8 +409,8 @@
   "Applies the signal to the value, and returns the new value: as updated by the
   actions, with the new state. See `transition` for what it throws. With the
   `:unhandled :ignore` option (see `compile`), a signal that has no allowed
-  transition returns the value unchanged. The `options` are given to
-  `compile`."
+  transition returns the value unchanged. The `options` are those of
+  `compile`, see there how they are used at runtime."
   ([fsm value signal] (apply-signal fsm value signal nil))
   ([fsm value signal options]
    (if-let [result (transition fsm value signal options)]
@@ -396,11 +423,11 @@
   `guard-results` is a seq of results reported by guards, each result is a map
   with `:allow?` (boolean indicating guard verdict), `:guard` (the guard data),
   and `:result` (the return value of guard). The guards run eagerly, and an
-  exception thrown by a guard propagates. The `options` are given to
-  `compile`."
+  exception thrown by a guard propagates. The `options` are those of
+  `compile`, see there how they are used at runtime."
   ([fsm value signal] (apply-guards fsm value signal nil))
   ([fsm value signal options]
-   (let [ctx (context (compile fsm options) value)]
+   (let [ctx (context (prepare fsm options) value)]
      (->> (u/all-candidates ctx signal)
           (map (fn [{:keys [leaf source transition]}]
                  [transition (u/apply-guards (assoc ctx :state leaf) signal source transition)]))
@@ -411,10 +438,11 @@
   substates, the current state as in `current-state`), or `nil` if the signal
   is not allowed: no transition matches it, the
   guards reject them, or it doesn't match the FSM's `:signal-schema` (with the
-  runtime checks of a `:validation`). The `options` are given to `compile`."
+  runtime checks of a `:validation`). The `options` are those of `compile`,
+  see there how they are used at runtime."
   ([fsm value signal] (transfers-to fsm value signal nil))
   ([fsm value signal options]
-   (let [fsm (compile fsm options)]
+   (let [fsm (prepare fsm options)]
      (when-not (signal-errors fsm signal)
        (let [ctx                (context fsm value)
              {:keys [selected]} (u/select-transitions ctx signal)]
@@ -428,10 +456,11 @@
 (defn transitions
   "The transitions of the value's current state, whether their guards allow
   them or not. With substates, the transitions of the innermost state first,
-  then its parent's, up to the top. The `options` are given to `compile`."
+  then its parent's, up to the top. The `options` are those of `compile`,
+  see there how they are used at runtime."
   ([fsm value] (transitions fsm value nil))
   ([fsm value options]
-   (let [ctx (context (compile fsm options) value)]
+   (let [ctx (context (prepare fsm options) value)]
      (->> (u/all-candidates (assoc ctx :match? (constantly true)) nil)
           (mapv :transition)))))
 
@@ -445,10 +474,11 @@
 
   The candidates come from the caller, as signals can be any data, and a
   transition's `:on` can match many signals (`tilakone.core/_`, a custom
-  `:match?`). The `options` are given to `compile`."
+  `:match?`). The `options` are those of `compile`,
+  see there how they are used at runtime."
   ([fsm value candidates] (allowed-signals fsm value candidates nil))
   ([fsm value candidates options]
-   (let [fsm (compile fsm options)]
+   (let [fsm (prepare fsm options)]
      (filterv #(some? (transfers-to fsm value %)) candidates))))
 
 ;;

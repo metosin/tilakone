@@ -134,3 +134,61 @@
           (is (= 2 @calls))
           (tk/transfers-to fsm value :submit options')
           (is (= 2 @calls)))))))
+
+(deftest runtime-options-dont-recompile-test
+  (let [calls      (atom 0)
+        ; A new validation on each call, like (registry/options registry) or
+        ; {:validation (tkm/create)} built per call:
+        options    (fn [] {:guard?     guard?
+                           :action!    action!
+                           :validation (fn [_] (swap! calls inc) nil)})
+        validation (fn [_] nil)
+        fsm        (tk/compile definition {:validation validation})
+        value      {:state :draft, :title "x"}]
+
+    (testing "the runtime functions don't check or compile a compiled FSM again for another :validation"
+      (reset! calls 0)
+      (is (match? {:state :submitted, :submitted? true} (tk/apply-signal fsm value :submit (options))))
+      (is (match? {:to :submitted} (tk/transition fsm value :submit (options))))
+      (is (match? [[{:to :submitted} [{:allow? true}]]] (tk/apply-guards fsm value :submit (options))))
+      (is (= :submitted (tk/transfers-to fsm value :submit (options))))
+      (is (= [:submit] (tk/allowed-signals fsm value [:submit :other] (options))))
+      (is (match? [{:to :submitted}] (tk/transitions fsm value (options))))
+      (is (= [:draft] (tk/active-states fsm value (options))))
+      (is (tk/in-state? fsm value :draft (options)))
+      (is (= 0 @calls)))
+
+    (testing "the FSM keeps the validation it was compiled with"
+      (let [compiled (#'tk/prepare fsm (options))]
+        (is (u/compiled? compiled))
+        (is (identical? validation (u/validation compiled)))
+        (is (identical? guard? (:guard? compiled)) "the other options are added")))
+
+    (testing "an explicit compile with another :validation checks and compiles it again"
+      (reset! calls 0)
+      (let [compiled (tk/compile fsm (options))]
+        (is (= 1 @calls))
+        (is (not (identical? validation (u/validation compiled))))))
+
+    (testing "an uncompiled FSM is checked with the given :validation on each call"
+      (reset! calls 0)
+      (tk/apply-signal definition value :submit (options))
+      (tk/transfers-to definition value :submit (options))
+      (is (= 2 @calls)))
+
+    (testing "options that change what it was compiled from compile it again, with its own validation"
+      (let [vcalls (atom 0)
+            fsm    (tk/compile definition {:validation (fn [_] (swap! vcalls inc) nil)})]
+        (reset! calls 0)
+        (is (match? {:status :submitted}
+                    (tk/apply-signal fsm {:status :draft, :title "x"} :submit
+                                     (assoc (options) :state-path :status))))
+        (is (= 0 @calls))
+        (is (= 2 @vcalls))))
+
+    (testing "a variant built from a compiled FSM keeps its validation"
+      (reset! calls 0)
+      (let [variant (tk/assoc-state fsm {:name :archived})]
+        (is (not (u/compiled? variant)))
+        (is (match? {:state :submitted} (tk/apply-signal variant value :submit (options))))
+        (is (= 0 @calls))))))
