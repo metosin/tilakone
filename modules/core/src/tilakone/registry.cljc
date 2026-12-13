@@ -10,18 +10,19 @@
                                       (contains? (:roles (:user signal)) role))}}
          :actions {:notify   {:fn (fn [_ value] ...)}}})
 
-  `compile` checks that every guard and action of the FSM is in the registry,
-  and compiles the FSM with `:guard?` and `:action!` functions that call the
-  entries' `:fn`s. Like `tilakone.core/guard?`, a `:fn` gets the FSM, with the
-  whole guard (or action) under `:guard` (`:action`), and the value.
+  `compile` checks that every guard and action of the state machine is in the
+  registry, and compiles the machine with `:guard?` and `:action!` functions
+  that call the entries' `:fn`s. Like `tilakone.core/guard?`, a `:fn` gets the
+  machine, with the whole guard (or action) under `:guard` (`:action`), and the
+  value.
 
-  The registry doesn't care how guards and actions look in the FSM: keywords
+  The registry doesn't care how guards and actions look in the machine: keywords
   (`:has-title?`), tuples (`[:has-role :reviewer]`) or maps
   (`{:type :has-role, :role :reviewer}`). It only needs their name, from the
   `:dispatch` function, default `default-dispatch`. Use `:guard-dispatch` and
   `:action-dispatch` if guards and actions differ. The entries' `:schema`s
   describe the whole guard or action; `tilakone.malli/registry-schemas` builds
-  the FSM's `:guard-schema` and `:action-schema` from them."
+  the machine's `:guard-schema` and `:action-schema` from them."
   (:refer-clojure :exclude [compile])
   (:require [tilakone.core :as tk]
             [tilakone.util :as u]
@@ -46,41 +47,41 @@
 (defn- entry [registry kind x]
   (get-in registry [kind ((dispatch registry kind) x)]))
 
-(defn- unknown! [type kind x fsm]
+(defn- unknown! [type kind x machine]
   (throw (ex-info (str "no " (name kind) " " (pr-str x) " in the registry")
                   {:type  type
-                   :state (:state fsm)
+                   :state (:state machine)
                    kind   x})))
 
 (defn guard?
   "A `:guard?` function that calls the guard's entry."
   [registry]
-  (fn [fsm value]
-    (let [guard (:guard fsm)]
+  (fn [machine value]
+    (let [guard (:guard machine)]
       (if-let [f (:fn (entry registry :guards guard))]
-        (f fsm value)
-        (unknown! ::unknown-guard :guard guard fsm)))))
+        (f machine value)
+        (unknown! ::unknown-guard :guard guard machine)))))
 
 (defn action!
   "An `:action!` function that calls the action's entry."
   [registry]
-  (fn [fsm value]
-    (let [action (:action fsm)]
+  (fn [machine value]
+    (let [action (:action machine)]
       (if-let [f (:fn (entry registry :actions action))]
-        (f fsm value)
-        (unknown! ::unknown-action :action action fsm)))))
+        (f machine value)
+        (unknown! ::unknown-action :action action machine)))))
 
 (defn- items
-  "The items of x if it's sequential, so that an FSM with the wrong shape
+  "The items of x if it's sequential, so that a machine with the wrong shape
   doesn't throw here: its shape is the schema's job."
   [x]
   (when (sequential? x) x))
 
 (defn- uses
-  "Every guard or action of the FSM, substates included, with where it is in
+  "Every guard or action of the machine, substates included, with where it is in
   its state."
-  [fsm k]
-  (for [state (u/all-states (items (:states fsm)))
+  [machine k]
+  (for [state (u/all-states (items (:states machine)))
         :when (map? state)
         [where x] (concat (for [[i t] (map-indexed vector (items (:transitions state)))
                                 :when (map? t)
@@ -94,14 +95,14 @@
     {:state (:name state), :at where, :value x}))
 
 (defn explain
-  "The guards and actions of the FSM that aren't in the registry
+  "The guards and actions of the machine that aren't in the registry
   (`:tilakone.registry/unknown-guard`, `:tilakone.registry/unknown-action`),
   or whose entry has no `:fn` (`:tilakone.registry/missing-fn`), as errors, or
   `nil`."
-  [fsm registry]
+  [machine registry]
   (seq
    (for [[kind k type] [[:guards :guards ::unknown-guard] [:actions :actions ::unknown-action]]
-         {:keys [state at value]} (uses fsm k)
+         {:keys [state at value]} (uses machine k)
          :let [e (entry registry kind value)]
          :when (not (:fn e))]
      {:type    (if e ::missing-fn type)
@@ -112,12 +113,12 @@
 
 (defn validation
   "A validation for the `:validation` option of `tilakone.core/compile`,
-  `explain` and `validate` that checks that the FSM uses only guards and
+  `explain` and `validate` that checks that the machine uses only guards and
   actions in the registry (see `explain`). With another validation, e.g. from
   `tilakone.malli/create`, its errors are reported first, and its runtime
   checks are used:
 
-      (tk/explain fsm {:validation (registry/validation registry (tkm/create))})
+      (tk/explain machine {:validation (registry/validation registry (tkm/create))})
 
   Use it to check a definition before saving it, the same way `compile` will."
   ([registry] (validation registry nil))
@@ -126,14 +127,14 @@
      v/Validation
      (-validator [_]
        (let [valid? (if inner (v/-validator inner) (constantly true))]
-         (fn [fsm] (and (valid? fsm) (nil? (explain fsm registry))))))
+         (fn [machine] (and (valid? machine) (nil? (explain machine registry))))))
      (-explainer [_]
        (let [inner-errors (if inner (v/-explainer inner) (constantly nil))]
-         (fn [fsm] (or (seq (inner-errors fsm)) (explain fsm registry)))))
+         (fn [machine] (or (seq (inner-errors machine)) (explain machine registry)))))
 
      v/Checks
-     (-checks [_ fsm]
-       (when inner (v/-checks inner fsm))))))
+     (-checks [_ machine]
+       (when inner (v/-checks inner machine))))))
 
 (defn options
   "The options of `tilakone.core/compile` for the registry: `:guard?` and
@@ -149,7 +150,7 @@
 (defn runtime-options
   "The runtime options of `tilakone.core/apply-signal` and the other runtime
   functions for the registry: `:guard?` and `:action!`, added to `options`.
-  E.g. for a registry built for each request. An FSM compiled with `compile`
+  E.g. for a registry built for each request. A machine compiled with `compile`
   already has them, and needs no options."
   ([registry] (runtime-options registry nil))
   ([registry options]
@@ -158,10 +159,10 @@
           :action! (action! registry))))
 
 (defn compile
-  "Compiles the FSM with the registry, see `options` and
-  `tilakone.core/compile`. Throws `:tilakone.core/invalid-fsm` with the
-  `:errors` if the FSM uses guards or actions that aren't in the registry.
+  "Compiles the machine with the registry, see `options` and
+  `tilakone.core/compile`. Throws `:tilakone.core/invalid-machine` with the
+  `:errors` if the machine uses guards or actions that aren't in the registry.
   Takes the other options of `tilakone.core/compile`, e.g. `:validation`."
-  ([fsm registry] (compile fsm registry nil))
-  ([fsm registry options]
-   (tk/compile fsm (tilakone.registry/options registry options))))
+  ([machine registry] (compile machine registry nil))
+  ([machine registry options]
+   (tk/compile machine (tilakone.registry/options registry options))))

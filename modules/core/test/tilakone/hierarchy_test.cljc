@@ -14,7 +14,7 @@
           :stay  {:actions [[:stay state-name]]}}
          more))
 
-(def fsm
+(def machine
   (tk/compile
    {:states  [(state :draft
                      :transitions [{:on :submit, :to :awaiting-approval, :actions [:submit]}])
@@ -38,7 +38,7 @@
     :action! (fn [{:keys [action]} value] (update value :log (fnil conj []) action))}))
 
 (defn- apply-signals [value & signals]
-  (reduce #(tk/apply-signal fsm %1 %2) value signals))
+  (reduce #(tk/apply-signal machine %1 %2) value signals))
 
 (deftest enter-a-state-with-substates-test
   (testing "entering a state with substates enters its first substate"
@@ -96,33 +96,33 @@
            (apply-signals {:state {:awaiting-approval :approved}} :restart)))))
 
 (deftest initial-test
-  (let [fsm {:states [{:name        :off
-                       :transitions [{:on :toggle, :to :on}]}
-                      {:name        :on
-                       :initial     :bright
-                       :transitions [{:on :toggle, :to :off}]
-                       :states      [{:name :dim, :transitions [{:on :up, :to :bright}]}
-                                     {:name :bright, :transitions [{:on :down, :to :dim}]}]}]}]
+  (let [machine {:states [{:name        :off
+                           :transitions [{:on :toggle, :to :on}]}
+                          {:name        :on
+                           :initial     :bright
+                           :transitions [{:on :toggle, :to :off}]
+                           :states      [{:name :dim, :transitions [{:on :up, :to :bright}]}
+                                         {:name :bright, :transitions [{:on :down, :to :dim}]}]}]}]
     (testing ":initial is the substate entered"
-      (is (= {:state {:on :bright}} (tk/apply-signal fsm {:state :off} :toggle))))))
+      (is (= {:state {:on :bright}} (tk/apply-signal machine {:state :off} :toggle))))))
 
 (deftest deeper-test
-  (let [fsm {:states [{:name        :a
-                       :transitions [{:on :x, :to :c}]
-                       :states      [{:name   :b
-                                      :states [{:name :c, :transitions [{:on :y, :to :e}]}
-                                               {:name :d}]}
-                                     {:name :e}]}
-                      {:name :f, :transitions [{:on :x, :to :a}]}]}]
+  (let [machine {:states [{:name        :a
+                           :transitions [{:on :x, :to :c}]
+                           :states      [{:name   :b
+                                          :states [{:name :c, :transitions [{:on :y, :to :e}]}
+                                                   {:name :d}]}
+                                         {:name :e}]}
+                          {:name :f, :transitions [{:on :x, :to :a}]}]}]
     (testing "a transition to a state with substates enters down to a state without them"
-      (is (= {:state {:a {:b :c}}} (tk/apply-signal fsm {:state :f} :x))))
+      (is (= {:state {:a {:b :c}}} (tk/apply-signal machine {:state :f} :x))))
     (testing "a transition to a state deeper inside"
-      (is (= {:state {:a :e}} (tk/apply-signal fsm {:state {:a {:b :c}}} :y)))
-      (is (= {:state {:a {:b :c}}} (tk/apply-signal fsm {:state {:a :e}} :x))))
+      (is (= {:state {:a :e}} (tk/apply-signal machine {:state {:a {:b :c}}} :y)))
+      (is (= {:state {:a {:b :c}}} (tk/apply-signal machine {:state {:a :e}} :x))))
     (testing "active-states"
-      (is (= [:a :b :c] (tk/active-states fsm {:state {:a {:b :c}}})))
-      (is (= [:f] (tk/active-states fsm {:state :f})))
-      (is (nil? (tk/active-states fsm {:state {:a :c}}))))))
+      (is (= [:a :b :c] (tk/active-states machine {:state {:a {:b :c}}})))
+      (is (= [:f] (tk/active-states machine {:state :f})))
+      (is (nil? (tk/active-states machine {:state {:a :c}}))))))
 
 (deftest current-state-test
   (testing "a state with substates isn't a current state on its own"
@@ -141,61 +141,61 @@
 (deftest queries-test
   (let [value {:state {:awaiting-approval :pending}}]
     (testing "in-state?"
-      (is (tk/in-state? fsm value :pending))
-      (is (tk/in-state? fsm value :awaiting-approval))
-      (is (not (tk/in-state? fsm value :approved)))
-      (is (not (tk/in-state? fsm {:state :nonexistent} :pending))))
+      (is (tk/in-state? machine value :pending))
+      (is (tk/in-state? machine value :awaiting-approval))
+      (is (not (tk/in-state? machine value :approved)))
+      (is (not (tk/in-state? machine {:state :nonexistent} :pending))))
 
     (testing "transfers-to returns the new current state"
-      (is (= {:awaiting-approval :approved} (tk/transfers-to fsm value :approve)))
-      (is (= :cancelled (tk/transfers-to fsm value :cancel)))
-      (is (= {:awaiting-approval :pending} (tk/transfers-to fsm value :comment)))
-      (is (nil? (tk/transfers-to fsm value :ship))))
+      (is (= {:awaiting-approval :approved} (tk/transfers-to machine value :approve)))
+      (is (= :cancelled (tk/transfers-to machine value :cancel)))
+      (is (= {:awaiting-approval :pending} (tk/transfers-to machine value :comment)))
+      (is (nil? (tk/transfers-to machine value :ship))))
 
     (testing "transitions of the substate first, then of its parents"
       (is (= [:approve :reject :cancel :cancel :comment :restart]
-             (map :on (tk/transitions fsm value)))))
+             (map :on (tk/transitions machine value)))))
 
     (testing "apply-guards reports the substate's and the parent's matching transitions"
       (is (match? [[{:on :cancel, :to :rejected} [{:allow? false, :guard :never}]]
                    [{:on :cancel, :to :cancelled} nil]]
-                  (tk/apply-guards fsm value :cancel))))
+                  (tk/apply-guards machine value :cancel))))
 
     (testing "allowed-signals"
-      (is (= [:approve :cancel] (tk/allowed-signals fsm value [:approve :ship :cancel]))))
+      (is (= [:approve :cancel] (tk/allowed-signals machine value [:approve :ship :cancel]))))
 
     (testing "transition reports the states before and after"
       (is (match? {:from {:awaiting-approval :pending}
                    :to   :cancelled}
-                  (tk/transition fsm value :cancel))))))
+                  (tk/transition machine value :cancel))))))
 
 (deftest callbacks-test
-  (let [seen (atom [])
-        fsm  (assoc fsm :action! (fn [{:keys [state source to-state]} value]
-                                   (swap! seen conj [state source to-state])
-                                   value))]
-    (tk/apply-signal fsm {:state {:awaiting-approval :approved}} :cancel)
+  (let [seen    (atom [])
+        machine (assoc machine :action! (fn [{:keys [state source to-state]} value]
+                                          (swap! seen conj [state source to-state])
+                                          value))]
+    (tk/apply-signal machine {:state {:awaiting-approval :approved}} :cancel)
     (testing "callbacks get the innermost current and target states, and the state whose transition it is"
       (is (every? #{[:approved :awaiting-approval :cancelled]} @seen)))))
 
 (deftest leaves-test
   (testing "state->leaves and leaves->state convert between the current state and its innermost states"
-    (is (= #{:pending} (tk/state->leaves fsm {:awaiting-approval :pending})))
-    (is (= #{:draft} (tk/state->leaves fsm :draft)))
-    (is (= {:awaiting-approval :pending} (tk/leaves->state fsm #{:pending})))
-    (is (= :draft (tk/leaves->state fsm #{:draft}))))
+    (is (= #{:pending} (tk/state->leaves machine {:awaiting-approval :pending})))
+    (is (= #{:draft} (tk/state->leaves machine :draft)))
+    (is (= {:awaiting-approval :pending} (tk/leaves->state machine #{:pending})))
+    (is (= :draft (tk/leaves->state machine #{:draft}))))
 
   (testing "storing the innermost states with :get-state and :set-state"
-    (let [fsm (tk/compile fsm {:get-state (fn [fsm value] (tk/leaves->state fsm (:leaves value)))
-                               :set-state (fn [fsm value state] (assoc value :leaves (tk/state->leaves fsm state)))})]
+    (let [machine (tk/compile machine {:get-state (fn [machine value] (tk/leaves->state machine (:leaves value)))
+                                       :set-state (fn [machine value state] (assoc value :leaves (tk/state->leaves machine state)))})]
       (is (= #{:approved}
-             (:leaves (tk/apply-signal fsm {:leaves #{:pending}} :approve)))))))
+             (:leaves (tk/apply-signal machine {:leaves #{:pending}} :approve)))))))
 
 (deftest validation-test
   (testing "valid"
-    (is (nil? (tk/explain fsm))))
+    (is (nil? (tk/explain machine))))
 
-  (testing "names are unique in the whole FSM"
+  (testing "names are unique in the whole machine"
     (is (match? [{:type ::tk/duplicate-state, :state :a}]
                 (tk/explain {:states [{:name :a}
                                       {:name :b, :states [{:name :a}]}]}))))

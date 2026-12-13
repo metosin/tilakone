@@ -1,15 +1,15 @@
 # Upgrading from 0.0.4
 
 1.0.0-alpha1 is a new API: almost every function changed. This guide covers
-the code changes first, then the data you may have stored with 0.0.4: FSM
-definitions, and the current state of your entities. The
+the code changes first, then the data you may have stored with 0.0.4: state
+machine definitions, and the current state of your entities. The
 [CHANGELOG](../CHANGELOG.md) lists every change, and
 [README-0.0.4.md](../README-0.0.4.md) documents the old API.
 
 ## Code
 
-In 0.0.4 the FSM, the "process", held everything: the states, the functions,
-the current state and your data. Now the FSM is only the definition, and the
+In 0.0.4 the machine, the "process", held everything: the states, the functions,
+the current state and your data. Now the machine is only the definition, and the
 current state lives in your own data, the value:
 
 ```clj
@@ -42,25 +42,25 @@ it, compile it and pass the entity as the value:
 
 ```clj
 (def entity
-  {:fsm   {:states [{:name :start, :transitions [{:on :go, :to :done}]}
+  {:machine   {:states [{:name :start, :transitions [{:on :go, :to :done}]}
                     {:name :done}]}
    :state :start})
 
-(tk/apply-signal (tk/compile (:fsm entity)) entity :go)
-;; => {:fsm   {:states [{:name :start, :transitions [{:on :go, :to :done}]}
+(tk/apply-signal (tk/compile (:machine entity)) entity :go)
+;; => {:machine   {:states [{:name :start, :transitions [{:on :go, :to :done}]}
 ;;                      {:name :done}]}
 ;;     :state :done}
 ```
 
 The actions get the whole entity, the definition included. `tk/compile`
-validates the definition, so with many signals, keep the compiled FSM around,
-e.g. cached by the definition's id, rather than compiling it for every
+validates the definition, so with many signals, keep the compiled machine
+around, e.g. cached by the definition's id, rather than compiling it for every
 signal.
 
 | 0.0.4 | 1.0.0-alpha1 |
 |---|---|
 | `:tilakone.core/states`, `::tk/name`, `::tk/transitions`, ... | Plain keys: `:states`, `:name`, `:desc`, `:transitions`, `:on`, `:to`, `:guards`, `:actions`, `:enter`, `:leave`, `:stay`, `:match?`, `:guard?`, `:action!`. The any-signal marker `_` is still `:tilakone.core/_`. |
-| `(tk/apply-signal process signal)` returns the process | `(tk/apply-signal fsm value signal)` returns the value, updated by the actions and with the new state |
+| `(tk/apply-signal process signal)` returns the process | `(tk/apply-signal machine value signal)` returns the value, updated by the actions and with the new state |
 | The current state in the process, `::tk/state` | The current state in the value, `:state` by default; see the `:state-path`, `:get-state` and `:set-state` options |
 | `::tk/guard?`: `(fn [{::tk/keys [process signal guard]}] ...)` | `:guard?`: `(fn [{:keys [signal guard]} value] ...)` |
 | `::tk/action!` returns the context, with the updated `::tk/process` | `:action!`: `(fn [{:keys [signal action]} value] ...)` returns the new value |
@@ -68,9 +68,9 @@ signal.
 | `tk/apply-guards` returns `[transition guard-errors]`, only the rejecting guards | `tk/apply-guards` returns `[transition guard-results]`, every guard with `:allow?`, `:guard` and `:result` |
 | Errors: `{::tk/type ::tk/error, ::tk/error ::tk/missing-transition, ...}` | Errors: `{:type ::tk/missing-transition, :state ..., :signal ...}`, and `::tk/rejected-by-guard` |
 | A guard that throws an `ex-info` (in ClojureScript, any error) rejects the transition | An exception thrown by a guard propagates to the caller |
-| The FSM is used as it is | Compile a definition once with `tk/compile`, and check it with `tk/explain` |
+| The machine is used as it is | Compile a definition once with `tk/compile`, and check it with `tk/explain` |
 
-The guards and actions run as before for an FSM without substates: a
+The guards and actions run as before for a machine without substates: a
 transition to another state runs the `:leave` guards and actions of the
 current state, then the transition's own, then the `:enter` ones of the next
 state. A transition that stays in the state runs the transition's own, then
@@ -85,7 +85,7 @@ data. What changes are the keys around them.
 
 ### Definitions
 
-A definition stored as EDN, e.g. to edit FSMs without a deploy, has the
+A definition stored as EDN, e.g. to edit machines without a deploy, has the
 `:tilakone.core/*` keys. Rename them to plain keys:
 
 ```clj
@@ -156,21 +156,21 @@ two ways to upgrade.
 `:state-path`:
 
 ```clj
-(def legacy-fsm
+(def legacy-machine
   (tk/compile {:states [{:name :start, :transitions [{:on :go, :to :done}]}
                         {:name :done}]}
               {:state-path [:tilakone.core/state]}))
 
-(tk/apply-signal legacy-fsm {:tilakone.core/state :start, :count 0} :go)
+(tk/apply-signal legacy-machine {:tilakone.core/state :start, :count 0} :go)
 ;; => {:tilakone.core/state :done, :count 0}
 ```
 
 The same works if your code copied the state into a key or column of its
 own, e.g. `{:state-path [:status]}`. For a state stored in another form, read
 and write it with the `:get-state` and `:set-state` options. These options go
-to `tk/compile`, or into the FSM map (`(assoc fsm :state-path [:status])`):
-`apply-signal` and the other runtime functions take only `:guard?`,
-`:action!`, `:match?` and `:unhandled`.
+to `tk/compile`, or into the machine map
+(`(assoc machine :state-path [:status])`): `apply-signal` and the other runtime
+functions take only `:guard?`, `:action!`, `:match?` and `:unhandled`.
 
 **Or rename the key** in each stored entity, then use the default `:state`:
 
@@ -187,6 +187,6 @@ actions see them as your data.
 
 ### Later changes to the definition
 
-The current state is still just the state's name while the FSM has no
+The current state is still just the state's name while the machine has no
 substates. A state that gets substates later changes the shape of the stored
 state, see [Storing the state](../README.md#storing-the-state).

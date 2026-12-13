@@ -13,7 +13,7 @@
                   {:on \b, :to :start, :actions [:inc-val]}
                   {:on _, :to :start}]}])
 
-; The FSM with the function to execute actions, not serializable:
+; The machine with the function to execute actions, not serializable:
 
 (def count-ab-process
   {:states  count-ab

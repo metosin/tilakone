@@ -11,69 +11,69 @@
   (:import (clojure.lang ExceptionInfo)))
 
 (def shape-invalid-in-invalid
-  "FSMs in f/invalid that don't match the schema already."
+  "State machines in f/invalid that don't match the schema already."
   #{"states not a vector" "state without name"})
 
 (deftest create-test
   (let [validation (tkm/create)]
-    (testing "valid FSMs"
-      (doseq [[desc fsm] f/valid]
+    (testing "valid machines"
+      (doseq [[desc machine] f/valid]
         (testing desc
-          (is (nil? ((v/-explainer validation) fsm)))
-          (is ((v/-validator validation) fsm))
-          (is (nil? (tk/explain fsm {:validation validation}))))))
+          (is (nil? ((v/-explainer validation) machine)))
+          (is ((v/-validator validation) machine))
+          (is (nil? (tk/explain machine {:validation validation}))))))
 
-    (testing "FSMs whose parts don't fit together match the schema; tk/explain then reports the core errors"
-      (doseq [[desc {:keys [fsm types]}] f/invalid
+    (testing "State machines whose parts don't fit together match the schema; tk/explain then reports the core errors"
+      (doseq [[desc {:keys [machine types]}] f/invalid
               :when (not (shape-invalid-in-invalid desc))]
         (testing desc
-          (is (nil? ((v/-explainer validation) fsm)))
-          (is (= types (set (map :type (tk/explain fsm {:validation validation}))))))))
+          (is (nil? ((v/-explainer validation) machine)))
+          (is (= types (set (map :type (tk/explain machine {:validation validation}))))))))
 
-    (testing "FSMs with the wrong shape: only the schema error is reported"
-      (doseq [[desc fsm] (merge f/invalid-shape
-                                (-> f/invalid
-                                    (select-keys shape-invalid-in-invalid)
-                                    (update-vals :fsm)))]
+    (testing "State machines with the wrong shape: only the schema error is reported"
+      (doseq [[desc machine] (merge f/invalid-shape
+                                    (-> f/invalid
+                                        (select-keys shape-invalid-in-invalid)
+                                        (update-vals :machine)))]
         (testing desc
-          (is (not ((v/-validator validation) fsm)))
+          (is (not ((v/-validator validation) machine)))
           (is (match? [{:type          :tilakone.core/schema-error
-                        :message       "FSM does not match schema"
+                        :message       "state machine does not match schema"
                         :schema-errors some?}]
-                      (tk/explain fsm {:validation validation}))))))))
+                      (tk/explain machine {:validation validation}))))))))
 
 (def described
-  "The document FSM describing its own guards, actions and signals."
+  "The document machine describing its own guards, actions and signals."
   (assoc f/document
          :guard-schema [:enum :has-title?]
          :action-schema [:enum :mark-submitted :notify]))
 
-(deftest schemas-in-the-fsm-test
-  (testing "the document matches its own schemas; they are data, so the FSM can be stored"
+(deftest schemas-in-the-machine-test
+  (testing "the document matches its own schemas; they are data, so the machine can be stored"
     (is (tk/validate described {:validation (tkm/create)}))
     ;; the functions can't be stored, the rest can:
     (let [stored (dissoc described :guard? :action!)]
       (is (= stored (edn/read-string (pr-str stored))))
       (is (tk/validate stored {:validation (tkm/create)}))))
 
-  (testing "guards and actions are checked against the FSM's own schemas"
-    (doseq [[desc fsm path] [["unknown guard" (assoc-in described [:states 0 :transitions 0 :guards] [:has-tilte?])
-                              [:states 0 :transitions 0 :guards 0]]
-                             ["unknown action" (assoc-in described [:states 1 :enter :actions] [:notfy])
-                              [:states 1 :enter :actions 0]]]]
+  (testing "guards and actions are checked against the machine's own schemas"
+    (doseq [[desc machine path] [["unknown guard" (assoc-in described [:states 0 :transitions 0 :guards] [:has-tilte?])
+                                  [:states 0 :transitions 0 :guards 0]]
+                                 ["unknown action" (assoc-in described [:states 1 :enter :actions] [:notfy])
+                                  [:states 1 :enter :actions 0]]]]
       (testing desc
-        (is (tk/validate (dissoc fsm :guard-schema :action-schema) {:validation (tkm/create)})
-            "without the FSM's schemas, any guards and actions are fine")
+        (is (tk/validate (dissoc machine :guard-schema :action-schema) {:validation (tkm/create)})
+            "without the machine's schemas, any guards and actions are fine")
         (is (match? [{:type          :tilakone.core/schema-error
                       :schema-errors #(some? (get-in % path))}]
-                    (tk/explain fsm {:validation (tkm/create)}))))))
+                    (tk/explain machine {:validation (tkm/create)}))))))
 
-  (testing "create's options are defaults for an FSM without its own schemas"
+  (testing "create's options are defaults for a machine without its own schemas"
     (let [validation (tkm/create {:guard-schema [:enum :has-title?]})]
       (is (not (tk/validate (assoc-in f/document [:states 0 :transitions 0 :guards] [:has-tilte?])
                             {:validation validation})))
       (is (tk/validate (assoc described :guard-schema :any) {:validation validation})
-          "the FSM's own schema takes precedence")))
+          "the machine's own schema takes precedence")))
 
   (testing "the stored schemas must be valid Malli schemas"
     (is (match? [{:type :tilakone.core/invalid-schema, :at [:guard-schema]}
@@ -88,14 +88,14 @@
     (is (tk/compile (dissoc described :guard? :action!)
                     {:guard? f/guard?, :action! f/action!, :validation (tkm/create)}))
     (is (thrown-match? ExceptionInfo
-                       {:type   :tilakone.core/invalid-fsm
+                       {:type   :tilakone.core/invalid-machine
                         :errors [{:type :tilakone.core/schema-error}]}
                        (tk/compile (assoc-in described [:states 0 :transitions 0 :guards] [:has-tilte?])
                                    {:validation (tkm/create)})))
     (is (thrown-match? ExceptionInfo
-                       {:type   :tilakone.core/invalid-fsm
+                       {:type   :tilakone.core/invalid-machine
                         :errors [{:type :tilakone.core/duplicate-state}]}
-                       (tk/compile (get-in f/invalid ["duplicate state" :fsm])
+                       (tk/compile (get-in f/invalid ["duplicate state" :machine])
                                    {:validation (tkm/create)})))))
 
 (def order
@@ -116,18 +116,18 @@
 
 (deftest value-schema-test
   (let [schema (tkm/value-schema order)]
-    (testing "a :multi on the current state, each state's schema merged on top of the FSM's"
+    (testing "a :multi on the current state, each state's schema merged on top of the machine's"
       (is (m/validate schema {:state :new, :items ["a"]}))
       (is (not (m/validate schema {:state :paid, :items ["a"]})) ":paid requires :paid-by")
       (is (m/validate schema {:state :paid, :items ["a"], :paid-by "ann"}))
       (is (not (m/validate schema {:state :new})) "the base requires :items")
       (is (not (m/validate schema {:state :unknown, :items []})))))
 
-  (testing "the FSM's :state-path is used"
+  (testing "the machine's :state-path is used"
     (is (m/validate (tkm/value-schema (assoc order :state-path :status :value-schema [:map [:items [:vector :string]]]))
                     {:status :new, :items []})))
 
-  (testing "no value schema, if neither the FSM nor its states have one"
+  (testing "no value schema, if neither the machine nor its states have one"
     (is (nil? (tkm/value-schema f/document))))
 
   (testing "the base can come from the options"
@@ -135,10 +135,10 @@
                          {:state :new})))))
 
 (deftest runtime-checks-test
-  (let [fsm (tk/compile order {:validation (tkm/create)})]
+  (let [machine (tk/compile order {:validation (tkm/create)})]
     (testing "a valid signal and a valid new value"
       (is (= {:state :paid, :items ["a"], :paid-by "ann"}
-             (tk/apply-signal fsm {:state :new, :items ["a"]} {:type :pay, :by "ann"}))))
+             (tk/apply-signal machine {:state :new, :items ["a"]} {:type :pay, :by "ann"}))))
 
     (testing "a signal that doesn't match the :signal-schema throws, and isn't allowed"
       (is (thrown-match? ExceptionInfo
@@ -146,10 +146,10 @@
                           :signal {:type :pay}
                           :errors [{:type          ::tk/schema-error
                                     :schema-errors {:by ["missing required key"]}}]}
-                         (tk/apply-signal fsm {:state :new, :items ["a"]} {:type :pay})))
-      (is (nil? (tk/transfers-to fsm {:state :new, :items ["a"]} {:type :pay})))
+                         (tk/apply-signal machine {:state :new, :items ["a"]} {:type :pay})))
+      (is (nil? (tk/transfers-to machine {:state :new, :items ["a"]} {:type :pay})))
       (is (= [{:type :pay, :by "ann"}]
-             (tk/allowed-signals fsm {:state :new, :items ["a"]} [{:type :pay} {:type :pay, :by "ann"} {:type :ship, :by "ann"}]))))
+             (tk/allowed-signals machine {:state :new, :items ["a"]} [{:type :pay} {:type :pay, :by "ann"} {:type :ship, :by "ann"}]))))
 
     (testing "a new value that doesn't match its new state's schema throws"
       (is (thrown-match? ExceptionInfo
@@ -157,9 +157,9 @@
                           :state  :paid
                           :errors [{:type          ::tk/schema-error
                                     :schema-errors {:paid-by ["missing required key"]}}]}
-                         (tk/apply-signal fsm {:state :paid, :items ["a"], :paid-by "ann"} {:type :pay, :by "bob"}))))
+                         (tk/apply-signal machine {:state :paid, :items ["a"], :paid-by "ann"} {:type :pay, :by "bob"}))))
 
-    (testing "options for the compiled FSM are used by the checks"
+    (testing "options for the compiled machine are used by the checks"
       (is (thrown-match? ExceptionInfo
                          {:type ::tk/invalid-signal}
                          (tk/apply-signal (tk/compile (tk/compile order) {:validation (tkm/create)})
@@ -171,14 +171,14 @@
                                           {:validation (tkm/create)}))
           "a :validation given to apply-signal throws")
       (is (= {:status :paid, :items ["a"], :paid-by "ann"}
-             (tk/apply-signal (assoc fsm
+             (tk/apply-signal (assoc machine
                                      :value-schema [:map [:items [:vector :string]]]
                                      :state-path :status)
                               {:status :new, :items ["a"]} {:type :pay, :by "ann"}))
           "another :state-path and :value-schema")
       (is (thrown-match? ExceptionInfo
                          {:type ::tk/invalid-signal}
-                         (tk/apply-signal (assoc fsm :signal-schema [:map [:type [:enum :pay]] [:by :int]])
+                         (tk/apply-signal (assoc machine :signal-schema [:map [:type [:enum :pay]] [:by :int]])
                                           {:state :new, :items ["a"]} {:type :pay, :by "ann"}))
           "a changed :signal-schema"))
 
@@ -199,7 +199,7 @@
 
 (deftest registry-schemas-test
   (let [schemas (tkm/registry-schemas registry)
-        fsm     {:states [{:name        :draft
+        machine {:states [{:name        :draft
                            :transitions [{:on :submit, :to :in-review, :guards [:ready?]}]}
                           {:name        :in-review
                            :enter       {:actions [{:type :notify, :to :reviewer}]}
@@ -215,16 +215,16 @@
       (is (not (m/validate (:guard-schema (tkm/registry-schemas registry {:closed? true})) [:no-such-guard]))))
 
     (testing "with registry/compile, the shapes are checked by the schemas and the names by the registry"
-      (is (registry/compile fsm registry {:validation (tkm/create schemas)}))
+      (is (registry/compile machine registry {:validation (tkm/create schemas)}))
       (is (thrown-match? ExceptionInfo
-                         {:type   ::tk/invalid-fsm
+                         {:type   ::tk/invalid-machine
                           :errors [{:type ::tk/schema-error}]}
-                         (registry/compile (assoc-in fsm [:states 1 :enter :actions 0 :to] "reviewer")
+                         (registry/compile (assoc-in machine [:states 1 :enter :actions 0 :to] "reviewer")
                                            registry {:validation (tkm/create schemas)})))
       (is (thrown-match? ExceptionInfo
-                         {:type   ::tk/invalid-fsm
+                         {:type   ::tk/invalid-machine
                           :errors [{:type ::registry/unknown-guard, :at [:transitions 0 :guards 0]}]}
-                         (registry/compile (assoc-in fsm [:states 1 :transitions 0 :guards 0] [:has-roel :reviewer])
+                         (registry/compile (assoc-in machine [:states 1 :transitions 0 :guards 0] [:has-roel :reviewer])
                                            registry {:validation (tkm/create schemas)}))))))
 
 (def nested
@@ -239,7 +239,7 @@
                                    :value-schema [:map [:approved-by :string]]}]}]})
 
 (deftest substates-test
-  (testing "the FSM schema checks substates"
+  (testing "the machine schema checks substates"
     (is (nil? (tk/explain nested {:validation (tkm/create)})))
     (is (match? [{:type :tilakone.core/schema-error}]
                 (tk/explain (assoc-in nested [:states 1 :states 0 :transitions 0 :guards] [:not-allowed])
@@ -264,10 +264,10 @@
           "a state with substates isn't a current state on its own")))
 
   (testing "at runtime"
-    (let [fsm (tk/compile nested {:validation (tkm/create)})]
+    (let [machine (tk/compile nested {:validation (tkm/create)})]
       (is (thrown-match? ExceptionInfo
                          {:type :tilakone.core/invalid-value, :state {:approval :pending}}
-                         (tk/apply-signal fsm {:state :draft, :items []} :submit))))))
+                         (tk/apply-signal machine {:state :draft, :items []} :submit))))))
 
 (def with-regions
   {:states [{:name        :new
@@ -282,7 +282,7 @@
                                 {:name :shipped, :value-schema [:map [:tracking :string]]}]}]}]})
 
 (deftest parallel-test
-  (testing "the FSM schema accepts parallel states"
+  (testing "the machine schema accepts parallel states"
     (is (nil? (tk/explain with-regions {:validation (tkm/create)})))
     (is (match? [{:type :tilakone.core/schema-error}]
                 (tk/explain (assoc-in with-regions [:states 1 :type] :concurrent) {:validation (tkm/create)}))))
@@ -299,12 +299,12 @@
     (is (= [:new :paid :shipped] (map first (drop 2 (tkm/value-schema order))))))
 
   (testing "a parallel state's schema grows with its states, not with their combinations"
-    (let [region (fn [r] {:name   r
-                          :states (vec (for [i (range 5)]
-                                         {:name         (keyword (str (name r) i))
-                                          :value-schema [:map [(keyword (str (name r) i)) :int]]}))})
-          fsm    {:states [{:name :p, :type :parallel, :states (mapv region [:a :b :c])}]}
-          schema (tkm/value-schema fsm)]
+    (let [region  (fn [r] {:name   r
+                           :states (vec (for [i (range 5)]
+                                          {:name         (keyword (str (name r) i))
+                                           :value-schema [:map [(keyword (str (name r) i)) :int]]}))})
+          machine {:states [{:name :p, :type :parallel, :states (mapv region [:a :b :c])}]}
+          schema  (tkm/value-schema machine)]
       (is (= 15 (count (filter #(and (keyword? %) (re-matches #"[abc]\d" (name %))) (flatten schema))))
           "each state once, in its region's :multi")
       (is (m/validate schema {:state {:p {:a :a1, :b :b2, :c :c3}}, :a1 1, :b2 2, :c3 3}))

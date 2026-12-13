@@ -1,17 +1,17 @@
 (ns tilakone.malli
-  "Malli schemas for tilakone FSMs. `create` returns a validation for the
-  `:validation` option of `tilakone.core/compile`, `explain` and `validate`,
+  "Malli schemas for tilakone state machines. `create` returns a validation for
+  the `:validation` option of `tilakone.core/compile`, `explain` and `validate`,
   like `reitit.coercion.malli/create`.
 
-  An FSM definition can describe its own data with Malli schemas, stored as data
-  with the rest of the definition:
+  A machine definition can describe its own data with Malli schemas, stored as
+  data with the rest of the definition:
 
   - `:guard-schema`, `:action-schema`: a guard and an action, checked with the
-    shape of the FSM
+    shape of the machine
   - `:signal-schema`: a signal, checked at runtime
-  - `:value-schema`: the value, e.g. the entity the FSM controls, checked at
+  - `:value-schema`: the value, e.g. the entity the machine controls, checked at
     runtime. Each state can have its own `:value-schema`, merged on top of the
-    FSM's: what a value in that state must have."
+    machine's: what a value in that state must have."
   (:require [malli.core :as m]
             [malli.error :as me]
             [malli.util :as mu]
@@ -23,15 +23,16 @@
 (def ^:private schema-keys
   [:guard-schema :action-schema :signal-schema :value-schema])
 
-(defn fsm-schema
-  "Returns the Malli schema of an FSM. Options, each a Malli schema, default
+(defn machine-schema
+  "Returns the Malli schema of a machine. Options, each a Malli schema, default
   `:any`:
 
   - `:guard-schema`  a guard (an item of `:guards`)
   - `:action-schema` an action (an item of `:actions`)
 
-  `create` builds it from the FSM's own `:guard-schema` and `:action-schema`."
-  ([] (fsm-schema {}))
+  `create` builds it from the machine's own `:guard-schema` and
+  `:action-schema`."
+  ([] (machine-schema {}))
   ([{:keys [guard-schema action-schema]}]
    (let [guard              (or guard-schema :any)
          action             (or action-schema :any)
@@ -78,18 +79,18 @@
       [:guard? {:optional true} fn?]
       [:action! {:optional true} fn?]])))
 
-(def FSM
-  "The FSM schema with any guards and actions."
-  (fsm-schema))
+(def Machine
+  "The machine schema with any guards and actions."
+  (machine-schema))
 
 (defn- schemas
-  "The FSM's own schemas, or the `create` options' as defaults."
-  [fsm defaults]
+  "The machine's own schemas, or the `create` options' as defaults."
+  [machine defaults]
   (merge (select-keys defaults schema-keys)
-         (select-keys fsm schema-keys)))
+         (select-keys machine schema-keys)))
 
 (defn- combine
-  "The state's value schema on top of the FSM's base."
+  "The state's value schema on top of the machine's base."
   [base state-schema]
   (cond
     (nil? state-schema) base
@@ -98,34 +99,35 @@
     :else [:and base state-schema]))
 
 (defn- state-schema
-  "The schema of a value in the state: the `inherited` schema (of the FSM and
-  the state's ancestors) with the state's own `:value-schema` merged on top,
+  "The schema of a value in the state: the `inherited` schema (of the machine
+  and the state's ancestors) with the state's own `:value-schema` merged on top,
   and for a state with substates, a `:multi` on its current substate; for a
   parallel state, one for each region."
-  [fsm state-name inherited]
-  (let [state  (u/state fsm state-name)
+  [machine state-name inherited]
+  (let [state  (u/state machine state-name)
         merged (combine inherited (some-> (:value-schema state) (m/schema)))]
     (cond
       (u/parallel? state)
       (into (if merged [:and merged] [:and])
             (for [region (:states state)]
-              (state-schema fsm (:name region) nil)))
+              (state-schema machine (:name region) nil)))
 
       (u/compound? state)
       (into [:multi {:dispatch (fn [value]
-                                 (some #(when (= state-name (u/parent fsm %)) %)
-                                       (tk/active-states fsm value)))}]
+                                 (some #(when (= state-name (u/parent machine %)) %)
+                                       (tk/active-states machine value)))}]
             (for [substate (:states state)]
-              [(:name substate) (state-schema fsm (:name substate) merged)]))
+              [(:name substate) (state-schema machine (:name substate) merged)]))
 
       :else
       (or merged :any))))
 
 (defn value-schema
-  "Returns the Malli schema of the FSM's values, or `nil` if neither the FSM nor
-  its states have a `:value-schema`: a `:multi` on the value's current state
-  (read with `tilakone.core/current-state`), where each state's schema is the
-  FSM's `:value-schema` with the state's own `:value-schema` merged on top.
+  "Returns the Malli schema of the machine's values, or `nil` if neither the
+  machine nor its states have a `:value-schema`: a `:multi` on the value's
+  current state (read with `tilakone.core/current-state`), where each state's
+  schema is the machine's `:value-schema` with the state's own `:value-schema`
+  merged on top.
 
       (value-schema {:value-schema [:map [:title :string]]
                      :states       [{:name :draft}
@@ -136,35 +138,36 @@
 
   With substates, a state's schema is a `:multi` on its current substate, with
   the schemas merged from the top: a value in `{:awaiting-approval :pending}`
-  matches the FSM's, the `:awaiting-approval` state's and the `:pending`
+  matches the machine's, the `:awaiting-approval` state's and the `:pending`
   state's schemas. A parallel state's schema is an `:and` of its regions'
   schemas, so the schema grows with the number of states, not with their
   combinations.
 
-  Options: `:value-schema`, the base schema if the FSM has none, e.g. from code."
-  ([fsm] (value-schema fsm nil))
-  ([fsm options]
-   (let [base (some-> (or (:value-schema fsm) (:value-schema options)) (m/schema))
-         ; Indexes the states, without checking the FSM:
-         fsm  (u/compile-fsm fsm)]
-     (when (or base (some :value-schema (u/all-states (:states fsm))))
-       (into [:multi {:dispatch (fn [value] (first (tk/active-states fsm value)))}]
-             (for [state (:states fsm)]
-               [(:name state) (state-schema fsm (:name state) base)]))))))
+  Options: `:value-schema`, the base schema if the machine has none, e.g. from
+  code."
+  ([machine] (value-schema machine nil))
+  ([machine options]
+   (let [base (some-> (or (:value-schema machine) (:value-schema options)) (m/schema))
+         ; Indexes the states, without checking the machine:
+         machine (u/compile-machine machine)]
+     (when (or base (some :value-schema (u/all-states (:states machine))))
+       (into [:multi {:dispatch (fn [value] (first (tk/active-states machine value)))}]
+             (for [state (:states machine)]
+               [(:name state) (state-schema machine (:name state) base)]))))))
 
 (defn registry-schemas
   "The `:guard-schema` and `:action-schema` of a `tilakone.registry` registry:
   a `:multi` on the registry's dispatch, with each entry's `:schema`, or
   `:any` for an entry without one. For the options of `create`:
 
-      (registry/compile fsm registry {:validation (tkm/create (tkm/registry-schemas registry))})
+      (registry/compile machine registry {:validation (tkm/create (tkm/registry-schemas registry))})
 
   The schemas check the shape of known guards and actions only, and accept
   any other name: `tilakone.registry/validation` reports unknown names, with
   where they are. Options:
 
   - `:closed?`: reject names that aren't in the registry, e.g. to check an
-    FSM without the registry's validation. Default `false`."
+    machine without the registry's validation. Default `false`."
   ([registry] (registry-schemas registry nil))
   ([registry {:keys [closed?]}]
    (into {}
@@ -183,11 +186,11 @@
    :explain       explain})
 
 (defn- invalid-schemas
-  "The schemas stored in the FSM must be valid Malli schemas."
-  [fsm]
+  "The schemas stored in the machine must be valid Malli schemas."
+  [machine]
   (seq
-   (for [[where schema] (concat (for [k schema-keys :when (contains? fsm k)] [[k] (get fsm k)])
-                                (for [state (u/all-states (:states fsm)) :when (map? state) :when (contains? state :value-schema)]
+   (for [[where schema] (concat (for [k schema-keys :when (contains? machine k)] [[k] (get machine k)])
+                                (for [state (u/all-states (:states machine)) :when (map? state) :when (contains? state :value-schema)]
                                   [[:states (:name state) :value-schema] (:value-schema state)]))
          :let [error (try (m/schema schema) nil
                           (catch #?(:clj Exception :cljs :default) e (ex-message e)))]
@@ -200,39 +203,39 @@
   "Returns a validation for the `:validation` option of `tilakone.core/compile`,
   `explain` and `validate`:
 
-  - Checking the FSM: the schemas it stores must be valid Malli schemas
-    (`:tilakone.core/invalid-schema`), and its shape must match `fsm-schema`
+  - Checking the machine: the schemas it stores must be valid Malli schemas
+    (`:tilakone.core/invalid-schema`), and its shape must match `machine-schema`
     with its own `:guard-schema` and `:action-schema`
     (`:tilakone.core/schema-error`, with the humanized `:schema-errors` and the
     malli `:explain`). Malli's fast validator is used, and the explainer only
-    when the FSM is invalid.
-  - At runtime, in a compiled FSM: signals must match the FSM's
+    when the machine is invalid.
+  - At runtime, in a compiled machine: signals must match the machine's
     `:signal-schema`, and the new value of `apply-signal` its new state's value
     schema (see `value-schema`).
 
-  Options: defaults for the FSM's `:guard-schema`, `:action-schema`,
-  `:signal-schema` and `:value-schema`, e.g. from code. The FSM's own schemas
-  take precedence."
+  Options: defaults for the machine's `:guard-schema`, `:action-schema`,
+  `:signal-schema` and `:value-schema`, e.g. from code. The machine's own
+  schemas take precedence."
   ([] (create {}))
   ([options]
-   (let [explainer (memoize (fn [s] (m/explainer (fsm-schema s))))
-         validator (memoize (fn [s] (m/validator (fsm-schema s))))]
+   (let [explainer (memoize (fn [s] (m/explainer (machine-schema s))))
+         validator (memoize (fn [s] (m/validator (machine-schema s))))]
      (reify
        v/Validation
        (-validator [_]
-         (fn [fsm]
-           (and (not (invalid-schemas fsm))
-                ((validator (schemas fsm options)) fsm))))
+         (fn [machine]
+           (and (not (invalid-schemas machine))
+                ((validator (schemas machine options)) machine))))
        (-explainer [_]
-         (fn [fsm]
-           (or (invalid-schemas fsm)
-               (when-let [explain ((explainer (schemas fsm options)) fsm)]
-                 [(schema-error "FSM does not match schema" explain)]))))
+         (fn [machine]
+           (or (invalid-schemas machine)
+               (when-let [explain ((explainer (schemas machine options)) machine)]
+                 [(schema-error "state machine does not match schema" explain)]))))
 
        v/Checks
-       (-checks [_ fsm]
-         (let [{:keys [signal-schema]} (schemas fsm options)
-               value                   (value-schema fsm options)]
+       (-checks [_ machine]
+         (let [{:keys [signal-schema]} (schemas machine options)
+               value                   (value-schema machine options)]
            {:signal (when signal-schema
                       (let [explainer (m/explainer signal-schema)]
                         (fn [signal]

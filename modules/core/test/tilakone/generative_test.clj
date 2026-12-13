@@ -1,6 +1,6 @@
 (ns tilakone.generative-test
   "Property-based tests: random statecharts, with substates, parallel states,
-  eventless transitions and final states, driven by random signals. Checks that the FSM stays in a valid state,
+  eventless transitions and final states, driven by random signals. Checks that the machine stays in a valid state,
   that the :enter, :leave and :stay actions match how the active states change,
   in order, and that the queries agree with what applying the signal does.
 
@@ -134,7 +134,7 @@
 (defn- all-states [states]
   (mapcat #(cons % (all-states (:states %))) states))
 
-(def fsm-gen
+(def machine-gen
   (gen/bind (gen/vector (shape-gen 3) 1 4)
             (fn [shapes]
               (let [states (first (number shapes 0))
@@ -151,10 +151,10 @@
 ;;
 
 (defn- initial-value
-  "The value in the FSM's initial state, as the reference model enters it."
-  [fsm]
-  (let [c (r/chart fsm)]
-    {:state (tk/leaves->state fsm (set (remove #(r/compound? c %) (r/initial-active c))))
+  "The value in the machine's initial state, as the reference model enters it."
+  [machine]
+  (let [c (r/chart machine)]
+    {:state (tk/leaves->state machine (set (remove #(r/compound? c %) (r/initial-active c))))
      :log   []}))
 
 (defn- structure-errors
@@ -214,19 +214,19 @@
 (defn- fail! [message data]
   (throw (ex-info message data)))
 
-(defn- check-state! [fsm c value]
-  (let [state  (tk/current-state fsm value)
-        active (tk/active-states fsm value)]
+(defn- check-state! [machine c value]
+  (let [state  (tk/current-state machine value)
+        active (tk/active-states machine value)]
     (when-not active
       (fail! "not a valid state" {:state state}))
     (when-let [errors (seq (structure-errors c (set active)))]
       (fail! "active states don't fit the definition" {:state state, :errors errors}))
-    (when-not (= active (tk/state->active fsm state))
+    (when-not (= active (tk/state->active machine state))
       (fail! "state->active disagrees with active-states" {:state state}))
-    (let [leaves (tk/state->leaves fsm state)]
-      (when-not (= state (tk/leaves->state fsm leaves))
+    (let [leaves (tk/state->leaves machine state)]
+      (when-not (= state (tk/leaves->state machine leaves))
         (fail! "leaves->state doesn't round-trip" {:state state, :leaves leaves})))
-    (when-not (= (tk/done? fsm value) (r/final? c (first active)))
+    (when-not (= (tk/done? machine value) (r/final? c (first active)))
       (fail! "done? disagrees with the top-level state being final" {:state state}))))
 
 (declare step-ok!)
@@ -245,62 +245,62 @@
 (defn- step!
   "Applies the signal to the value, checks what happened, and returns the new
   value."
-  [fsm c value signal]
-  (let [before    (set (tk/active-states fsm value))
+  [machine c value signal]
+  (let [before    (set (tk/active-states machine value))
         reference (r/step c before signal)]
     (if (= :loop (:outcome reference))
-      (do (doseq [[query f] {:transition      #(tk/transition fsm value signal)
-                             :transfers-to    #(tk/transfers-to fsm value signal)
-                             :allowed-signals #(tk/allowed-signals fsm value [signal])
-                             :explain-signal  #(tk/explain-signal fsm value signal)}]
+      (do (doseq [[query f] {:transition      #(tk/transition machine value signal)
+                             :transfers-to    #(tk/transfers-to machine value signal)
+                             :allowed-signals #(tk/allowed-signals machine value [signal])
+                             :explain-signal  #(tk/explain-signal machine value signal)}]
             (when-not (eventless-loop? f)
               (fail! "the reference model loops, but tilakone doesn't throw :tilakone.core/eventless-loop"
-                     {:state (tk/current-state fsm value), :signal signal, :query query})))
+                     {:state (tk/current-state machine value), :signal signal, :query query})))
           ; Later signals would mostly loop too, and a loop is slow to find:
           (reduced value))
-      (step-ok! fsm c value signal before reference))))
+      (step-ok! machine c value signal before reference))))
 
 (defn- step-ok!
   "`step!` for a signal the reference model doesn't loop on."
-  [fsm c value signal before reference]
-  (let [expected  (tk/transfers-to fsm value signal)
+  [machine c value signal before reference]
+  (let [expected  (tk/transfers-to machine value signal)
         outcome   (try
-                    (tk/transition fsm value signal)
+                    (tk/transition machine value signal)
                     (catch ExceptionInfo e
                       (if (#{::tk/missing-transition ::tk/rejected-by-guard} (:type (ex-data e)))
                         e
                         (throw e))))
-        allowed?  (seq (tk/allowed-signals fsm value [signal]))
-        explained (tk/explain-signal fsm value signal)]
+        allowed?  (seq (tk/allowed-signals machine value [signal]))
+        explained (tk/explain-signal machine value signal)]
     (if (instance? ExceptionInfo outcome)
       (do (when-not (= (:type (ex-data outcome)) (:type explained))
             (fail! "explain-signal disagrees with transition about why the signal was not allowed"
                    {:signal signal, :error (:type (ex-data outcome)), :explain-signal explained}))
           (when (some? expected)
             (fail! "transfers-to returned a state, but the signal was not allowed"
-                   {:state (tk/current-state fsm value), :signal signal, :transfers-to expected}))
+                   {:state (tk/current-state machine value), :signal signal, :transfers-to expected}))
           (when allowed?
             (fail! "allowed-signals allowed a signal that was not allowed" {:signal signal}))
           (let [type (:type (ex-data outcome))]
             (when-not (= (:outcome reference) ({::tk/missing-transition :missing, ::tk/rejected-by-guard :rejected} type))
               (fail! "the reference model disagrees: the signal was not allowed"
-                     {:state (tk/current-state fsm value), :signal signal, :error type, :reference reference})))
+                     {:state (tk/current-state machine value), :signal signal, :error type, :reference reference})))
           value)
       (let [{value' :value, to :to, steps :steps} outcome
             one-step? (= 1 (count steps))]
-        (check-state! fsm c value')
-        (when-not (= to (tk/current-state fsm value'))
-          (fail! ":to is not the new state" {:to to, :state (tk/current-state fsm value')}))
+        (check-state! machine c value')
+        (when-not (= to (tk/current-state machine value'))
+          (fail! ":to is not the new state" {:to to, :state (tk/current-state machine value')}))
         (when-not (= expected to)
           (fail! "transfers-to disagrees with transition"
-                 {:state (tk/current-state fsm value), :signal signal, :transfers-to expected, :to to}))
+                 {:state (tk/current-state machine value), :signal signal, :transfers-to expected, :to to}))
         (when-not allowed?
           (fail! "allowed-signals rejected an allowed signal" {:signal signal}))
         (when (some? explained)
           (fail! "explain-signal explained an allowed signal" {:signal signal, :explain-signal explained}))
         (let [log      (filter #(#{:enter :leave :stay} (first %)) (:log value'))
               replayed (replay c before log one-step?)
-              after    (set (tk/active-states fsm value'))]
+              after    (set (tk/active-states machine value'))]
           (when-not (= replayed after)
             (fail! ":enter and :leave actions don't match the change in active states"
                    {:before before, :after after, :replayed replayed, :log (:log value')}))
@@ -309,7 +309,7 @@
           ; Last, as the checks above tell more about what went wrong:
           (when-not (= {:outcome :ok, :active after, :log (:log value'), :steps (count steps)} reference)
             (fail! "the reference model disagrees"
-                   {:state     (tk/current-state fsm value)
+                   {:state     (tk/current-state machine value)
                     :signal    signal
                     :active    after
                     :log       (:log value')
@@ -320,20 +320,20 @@
 ;; Properties:
 ;;
 
-(defspec random-signals-keep-the-fsm-consistent 300
-  (prop/for-all [fsm     fsm-gen
+(defspec random-signals-keep-the-machine-consistent 300
+  (prop/for-all [machine machine-gen
                  signals (gen/vector signal-gen 0 30)]
-    (let [c     (r/chart fsm)
-          value (initial-value fsm)]
-      (check-state! fsm c value)
-      (reduce #(step! fsm c %1 %2) value signals)
+    (let [c     (r/chart machine)
+          value (initial-value machine)]
+      (check-state! machine c value)
+      (reduce #(step! machine c %1 %2) value signals)
       true)))
 
 (defspec leaves->state-accepts-only-valid-states 300
-  (prop/for-all [[fsm leaves] (gen/let [fsm    fsm-gen
-                                        leaves (gen/set (gen/elements (tk/leaf-names fsm)))]
-                                [fsm leaves])]
-    (if-let [state (tk/leaves->state fsm leaves)]
-      (and (= leaves (tk/state->leaves fsm state))
-           (empty? (structure-errors (r/chart fsm) (set (tk/state->active fsm state)))))
+  (prop/for-all [[machine leaves] (gen/let [machine machine-gen
+                                            leaves  (gen/set (gen/elements (tk/leaf-names machine)))]
+                                    [machine leaves])]
+    (if-let [state (tk/leaves->state machine leaves)]
+      (and (= leaves (tk/state->leaves machine state))
+           (empty? (structure-errors (r/chart machine) (set (tk/state->active machine state)))))
       true)))

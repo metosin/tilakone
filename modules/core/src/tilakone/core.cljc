@@ -8,16 +8,16 @@
   ::_)
 
 ;;
-;; The FSM is the definition: `:states`, the functions and options. The
-;; value is your own data, e.g. an entity from a database, and holds the
+;; The state machine is the definition: `:states`, the functions and options.
+;; The value is your own data, e.g. an entity from a database, and holds the
 ;; current state, by default under `:state`:
 ;;
-;;   (tk/apply-signal fsm {:state :draft, :title "Report"} :submit)
+;;   (tk/apply-signal machine {:state :draft, :title "Report"} :submit)
 ;;   ;=> {:state :submitted, :title "Report"}
 ;;
 
 (defn explain
-  "Checks the FSM, and returns a seq of errors, or `nil` if it's valid. Each
+  "Checks the machine, and returns a seq of errors, or `nil` if it's valid. Each
   error is a map with `:type`, `:message` and data about where the error is.
   Checks that the parts fit together:
 
@@ -30,8 +30,8 @@
   - a final state (`:type :final`) has no substates or transitions
     (`:tilakone.core/invalid-final-state`), and only a state with substates
     has `:done` transitions (`:tilakone.core/done-without-substates`)
-  - the FSM has no `:state` or `:value`: the current state is in your own
-    data now (`:tilakone.core/instance-in-fsm`)
+  - the machine has no `:state` or `:value`: the current state is in your own
+    data now (`:tilakone.core/instance-in-machine`)
 
   Only the data is checked, so a definition without the `:guard?` and `:action!`
   functions (e.g. loaded from a database, before attaching them) can be checked.
@@ -43,43 +43,43 @@
   `tilakone.malli/create` or `tilakone.schema/create` to also check the shape of
   the data and your own data, its errors are returned first, without the checks
   above."
-  ([fsm] (explain fsm nil))
-  ([fsm options]
-   (v/explain fsm options)))
+  ([machine] (explain machine nil))
+  ([machine options]
+   (v/explain machine options)))
 
 (defn validate
-  "Returns `true` if the FSM is valid, see `explain`. Takes the options of
+  "Returns `true` if the machine is valid, see `explain`. Takes the options of
   `compile`. Uses the fast validator of the `:validation` option, not its
   explainer."
-  ([fsm] (validate fsm nil))
-  ([fsm options]
-   (v/valid? fsm options)))
+  ([machine] (validate machine nil))
+  ([machine options]
+   (v/valid? machine options)))
 
 (defn compile
-  "Compiles the FSM for repeated use and returns it. The result is the same
-  map, so it prints, compares and stores like the uncompiled FSM. The
+  "Compiles the machine for repeated use and returns it. The result is the same
+  map, so it prints, compares and stores like the uncompiled machine. The
   compiled data (e.g. an index of the states by name) is attached to it
   internally (currently as metadata); don't rely on how.
 
-  All functions accept both compiled and uncompiled FSMs, and compile an
-  uncompiled FSM on each call. Compile once if you apply many signals or run
-  many queries on the same FSM, e.g. when loading it.
+  All functions accept both compiled and uncompiled machines, and compile an
+  uncompiled machine on each call. Compile once if you apply many signals or run
+  many queries on the same machine, e.g. when loading it.
 
-  Compiling checks the FSM (see `explain`) and throws an `ex-info` with
-  `:type` `:tilakone.core/invalid-fsm` and the `:errors` if it's invalid. As
-  uncompiled FSMs are compiled on each call, they are also checked on each
+  Compiling checks the machine (see `explain`) and throws an `ex-info` with
+  `:type` `:tilakone.core/invalid-machine` and the `:errors` if it's invalid. As
+  uncompiled machines are compiled on each call, they are also checked on each
   call.
 
-  Options, added to the FSM:
+  Options, added to the machine:
 
   - `:guard?`, `:action!`, `:match?`: the functions. Useful when the definition
     is data, e.g. from a database.
   - `:state-path`: where the current state is in your value, a key (`:status`)
     or a path (`[:workflow :state]`). Default `:state`.
-  - `:get-state`, `:set-state`: functions `(fn [fsm value] state)` and
-    `(fn [fsm value state] value)`, for anything a path can't express, e.g.
+  - `:get-state`, `:set-state`: functions `(fn [machine value] state)` and
+    `(fn [machine value state] value)`, for anything a path can't express, e.g.
     storing the state as its innermost states with `state->leaves` and
-    `leaves->state`, which take the `fsm`. They take precedence over
+    `leaves->state`, which take the `machine`. They take precedence over
     `:state-path`.
   - `:unhandled`: what to do with a signal that has no allowed transition: no
     transition matches it, or the guards reject them. `:throw` (the default)
@@ -87,96 +87,97 @@
     `apply-signal` returns it unchanged and `transition` returns `nil`. E.g. in
     a UI, where a double click or a late response is not an error.
 
-  Options, not added to the FSM:
+  Options, not added to the machine:
 
-  - `:validation`: checks the FSM, and the signals and values at runtime, e.g.
-    `(tilakone.malli/create {:schema ...})` or `(tilakone.schema/create ...)`,
-    or any `tilakone.validation/Validation`. Its errors are reported first,
-    without the checks of `explain`. Its fast validator is used, and its
-    explainer only if the FSM is invalid. A plain function of the FSM
-    that returns a seq of errors (maps with `:type` and `:message`) or `nil`
-    works too.
+  - `:validation`: checks the machine, and the signals and values at runtime,
+    e.g. `(tilakone.malli/create {:schema ...})` or
+    `(tilakone.schema/create ...)`, or any `tilakone.validation/Validation`. Its
+    errors are reported first, without the checks of `explain`. Its fast
+    validator is used, and its explainer only if the machine is invalid. A
+    plain function of the machine that returns a seq of errors (maps with
+    `:type` and `:message`) or `nil` works too.
 
-    With `tilakone.malli/create` or `tilakone.schema/create`, the compiled FSM
-    also checks at runtime that signals match the FSM's `:signal-schema`, and
-    that the new value of `apply-signal` matches its new state's value schema
-    (`:value-schema`), see `transition`.
+    With `tilakone.malli/create` or `tilakone.schema/create`, the compiled
+    machine also checks at runtime that signals match the machine's
+    `:signal-schema`, and that the new value of `apply-signal` matches its new
+    state's value schema (`:value-schema`), see `transition`.
 
-  The options are added first, so `:validation` sees them. An FSM that is
+  The options are added first, so `:validation` sees them. A machine that is
   already compiled is returned as is, with the options added, unless they
   change what it was compiled from: its `:states`, schemas, or how the state is
   read and written (`:state-path`, `:get-state`, `:set-state`), or give another
   `:validation`. Then it's checked and compiled again. Without a `:validation`
   option, the one it was compiled with is used again, so e.g. a variant built
-  from a compiled FSM keeps its checks.
+  from a compiled machine keeps its checks.
 
   An option with a `nil` value isn't given. `explain` and `validate` take the
   same options as an optional last argument.
 
   The functions that apply signals (`transition`, `apply-signal`,
   `apply-guards`, `transfers-to`, `explain-signal`, `allowed-signals`) take
-  only the runtime options, which don't change what the FSM is compiled from:
-  `:guard?`, `:action!`, `:match?` and `:unhandled`. They never compile a
-  compiled FSM again, so options built for each call, e.g.
+  only the runtime options, which don't change what the machine is compiled
+  from: `:guard?`, `:action!`, `:match?` and `:unhandled`. They never compile a
+  compiled machine again, so options built for each call, e.g.
   `(tilakone.registry/runtime-options registry)`, cost nothing. They throw
   `:tilakone.core/compile-only-option` for `:validation`, `:state-path`,
-  `:get-state` and `:set-state`: compile the FSM with them once, or put the
-  state options in the FSM."
-  ([fsm] (compile fsm nil))
-  ([fsm options]
-   (let [fsm        (v/with-options fsm options)
-         previous   (u/validation fsm)
+  `:get-state` and `:set-state`: compile the machine with them once, or put the
+  state options in the machine."
+  ([machine] (compile machine nil))
+  ([machine options]
+   (let [machine    (v/with-options machine options)
+         previous   (u/validation machine)
          validation (or (:validation options) previous)
          options    (assoc options :validation validation)]
-     (if (and (u/compiled? fsm) (identical? validation previous))
-       fsm
-       (do (when-not (validate fsm options)
-             (v/throw-invalid! (or (explain fsm options)
-                                   [{:type    ::invalid-fsm
-                                     :message "the :validation's validator rejected the FSM, but its explainer found no errors"}])))
-           (u/compile-fsm fsm {:validation validation
-                               :checks     (some-> validation (v/-checks fsm))}))))))
+     (if (and (u/compiled? machine) (identical? validation previous))
+       machine
+       (do (when-not (validate machine options)
+             (v/throw-invalid! (or (explain machine options)
+                                   [{:type    ::invalid-machine
+                                     :message "the :validation's validator rejected the state machine, but its explainer found no errors"}])))
+           (u/compile-machine machine {:validation validation
+                                       :checks     (some-> validation (v/-checks machine))}))))))
 
 (defn- check-runtime-options! [options]
   (when-let [ks (seq (filterv #(some? (get options %)) v/compile-only-keys))]
     (throw (ex-info (str "the options " (pr-str (vec ks)) " are only for tilakone.core/compile:"
-                         " compile the FSM with them once, or put :state-path, :get-state and"
-                         " :set-state in the FSM")
+                         " compile the state machine with them once, or put :state-path, :get-state and"
+                         " :set-state in the state machine")
                     {:type ::compile-only-option
                      :keys (vec ks)}))))
 
 (defn- prepare
-  "The FSM for the runtime functions: compiled, with the runtime options added.
-  The runtime options don't change what the FSM is compiled from, so a compiled
-  FSM isn't compiled again. Throws `:tilakone.core/compile-only-option` for the
-  options that would, see `compile`."
-  [fsm options]
+  "The machine for the runtime functions: compiled, with the runtime options
+  added. The runtime options don't change what the machine is compiled from, so
+  a compiled machine isn't compiled again. Throws
+  `:tilakone.core/compile-only-option` for the options that would, see
+  `compile`."
+  [machine options]
   (when options (check-runtime-options! options))
-  (let [fsm (v/with-options fsm options)]
-    (if (u/compiled? fsm) fsm (compile fsm))))
+  (let [machine (v/with-options machine options)]
+    (if (u/compiled? machine) machine (compile machine))))
 
 ;;
 ;; Reading and writing the current state in the value:
 ;;
 
-(defn- state-path [fsm]
-  (let [p (:state-path fsm :state)]
+(defn- state-path [machine]
+  (let [p (:state-path machine :state)]
     (if (sequential? p) (vec p) [p])))
 
 (defn current-state
-  "The current state in the value, read with the FSM's `:get-state` or
+  "The current state in the value, read with the machine's `:get-state` or
   `:state-path` (default `:state`): the name of a state, or with substates, a
   map from each state to its current substate, e.g.
   `{:awaiting-approval :pending}`. See `active-states`."
-  [fsm value]
-  (if-let [get-state (:get-state fsm)]
-    (get-state fsm value)
-    (get-in value (state-path fsm))))
+  [machine value]
+  (if-let [get-state (:get-state machine)]
+    (get-state machine value)
+    (get-in value (state-path machine))))
 
-(defn- set-state [fsm value state]
-  (if-let [set-state (:set-state fsm)]
-    (set-state fsm value state)
-    (assoc-in value (state-path fsm) state)))
+(defn- set-state [machine value state]
+  (if-let [set-state (:set-state machine)]
+    (set-state machine value state)
+    (assoc-in value (state-path machine) state)))
 
 ;;
 ;; Substates: a state can have its own states in `:states`, and an `:initial`
@@ -187,7 +188,7 @@
 ;; current state is a map from each region to the region's current substate,
 ;; e.g. `{:fulfillment {:payment :paid, :shipping :packing}}`. A state without
 ;; substates is just its name, as without substates. Names are unique in the
-;; whole FSM.
+;; whole machine.
 ;;
 
 (defn- invalid-state! [reason]
@@ -195,28 +196,28 @@
 
 (defn- state-name?
   "`true` if the value is a state's name, and not a map of substates."
-  [fsm x]
-  (or (not (map? x)) (some? (u/state fsm x))))
+  [machine x]
+  (or (not (map? x)) (some? (u/state machine x))))
 
 (defn- parse-state
   "The active states of the current state, a set. Throws an `ex-info` with the
   `::reason`, `::unknown-state` or `::compound-state`, if it's not valid."
-  [fsm state]
+  [machine state]
   (letfn [(active [x parent-name]
             ; x is the current state below the parent (nil for the top):
-            (let [parent (some->> parent-name (u/state fsm))]
+            (let [parent (some->> parent-name (u/state machine))]
               (cond
                 (and parent (u/parallel? parent))
                 (if (and (map? x)
-                         (not (state-name? fsm x))
+                         (not (state-name? machine x))
                          (= (set (keys x)) (set (map :name (:states parent)))))
                   (into #{} (mapcat (fn [[k v]] (substate k v parent-name))) x)
                   (invalid-state! ::unknown-state))
 
-                (state-name? fsm x)
-                (let [s (u/state fsm x)]
+                (state-name? machine x)
+                (let [s (u/state machine x)]
                   (cond
-                    (or (nil? s) (not= parent-name (u/parent fsm x))) (invalid-state! ::unknown-state)
+                    (or (nil? s) (not= parent-name (u/parent machine x))) (invalid-state! ::unknown-state)
                     (u/compound? s) (invalid-state! ::compound-state)
                     :else #{x}))
 
@@ -227,8 +228,8 @@
                 :else (invalid-state! ::unknown-state))))
           (substate [k v parent-name]
             ; k is a state with substates below the parent, v its current state:
-            (let [s (u/state fsm k)]
-              (if (and s (= parent-name (u/parent fsm k)) (u/compound? s))
+            (let [s (u/state machine k)]
+              (if (and s (= parent-name (u/parent machine k)) (u/compound? s))
                 (conj (active v k) k)
                 (invalid-state! ::unknown-state))))]
     (active state nil)))
@@ -236,63 +237,63 @@
 (defn- resolve-state
   "The active states of the state, a set, or a keyword telling why it can't be
   resolved."
-  [fsm state]
+  [machine state]
   (try
-    (parse-state fsm state)
+    (parse-state machine state)
     (catch #?(:clj clojure.lang.ExceptionInfo :cljs :default) e
       (or (::reason (ex-data e)) (throw e)))))
 
 (defn- active->state
   "The current state, from the set of active states."
-  [fsm active]
+  [machine active]
   (letfn [(current [states]
             (some #(when (contains? active (:name %)) (:name %)) states))
           (state-of [state-name]
-            (let [s (u/state fsm state-name)]
+            (let [s (u/state machine state-name)]
               (cond
                 (u/parallel? s) {state-name (into {} (map (comp state-of :name)) (:states s))}
                 (u/compound? s) {state-name (state-of (current (:states s)))}
                 :else state-name)))]
-    (state-of (current (:states fsm)))))
+    (state-of (current (:states machine)))))
 
 (defn state->active
   "The names of the active states of the current state: the innermost ones and
   the states they're in, in document order (parents before their substates),
   e.g. `[:awaiting-approval :pending]` for `{:awaiting-approval :pending}`, or
   `nil` if the state isn't valid. See `active-states` for a value's."
-  [fsm state]
-  (let [fsm    (compile fsm)
-        result (resolve-state fsm state)]
-    (when (set? result) (u/in-order fsm result))))
+  [machine state]
+  (let [machine (compile machine)
+        result  (resolve-state machine state)]
+    (when (set? result) (u/in-order machine result))))
 
 (defn active-states
   "The names of the value's active states: its current state and the states
   it's in, in document order (parents before their substates), e.g.
   `[:awaiting-approval :pending]`, or `nil` if the current state isn't valid in
-  the FSM."
-  [fsm value]
-  (let [fsm (compile fsm)]
-    (state->active fsm (current-state fsm value))))
+  the machine."
+  [machine value]
+  (let [machine (compile machine)]
+    (state->active machine (current-state machine value))))
 
 (defn state-names
   "The names of all states, substates included, in document order (parents
   before their substates)."
-  [fsm]
-  (mapv :name (u/all-states (:states (compile fsm)))))
+  [machine]
+  (mapv :name (u/all-states (:states (compile machine)))))
 
 (defn leaf-names
   "The names of the innermost states, the ones without substates, in document
   order: the states `state->leaves` can return. E.g. to store the state as a
   flag per state, see `:get-state` and `:set-state`."
-  [fsm]
-  (let [fsm (compile fsm)]
-    (filterv #(not (u/compound? (u/state fsm %))) (state-names fsm))))
+  [machine]
+  (let [machine (compile machine)]
+    (filterv #(not (u/compound? (u/state machine %))) (state-names machine))))
 
 (defn in-state?
   "`true` if the value is in the state: its current state is the state, or a
   substate of it."
-  [fsm value state-name]
-  (boolean (some #{state-name} (active-states fsm value))))
+  [machine value state-name]
+  (boolean (some #{state-name} (active-states machine value))))
 
 (defn done?
   "`true` if the value is done: its current state is a top-level final state
@@ -300,71 +301,72 @@
   value throws `:tilakone.core/missing-transition`, or with `:unhandled
   :ignore`, leaves it as it is. The `options` are those of `compile`, see
   there how they are used at runtime."
-  ([fsm value] (done? fsm value nil))
-  ([fsm value options]
-   (let [fsm (prepare fsm options)]
-     (u/final? (u/state fsm (first (active-states fsm value)))))))
+  ([machine value] (done? machine value nil))
+  ([machine value options]
+   (let [machine (prepare machine options)]
+     (u/final? (u/state machine (first (active-states machine value)))))))
 
 (defn state->leaves
   "The names of the innermost active states of the current state, as a set,
   e.g. `#{:paid :packing}` for `{:fulfillment {:payment :paid, :shipping
   :packing}}`, or `nil` if the state isn't valid. With `leaves->state`, for
   storing the current state another way, see `:get-state` and `:set-state`."
-  [fsm state]
-  (let [fsm    (compile fsm)
-        result (resolve-state fsm state)]
-    (when (set? result) (set (u/leaves fsm result)))))
+  [machine state]
+  (let [machine (compile machine)
+        result  (resolve-state machine state)]
+    (when (set? result) (set (u/leaves machine result)))))
 
 (defn leaves->state
   "The current state from the names of its innermost active states, see
   `state->leaves`, or `nil` if they don't make a valid state, e.g. a parallel
   state's region is missing."
-  [fsm leaves]
-  (let [fsm    (compile fsm)
-        active (set (mapcat #(u/path fsm %) leaves))]
-    (when (and (seq leaves) (every? #(u/path fsm %) leaves))
-      (let [state (active->state fsm active)]
-        (when (= active (resolve-state fsm state))
+  [machine leaves]
+  (let [machine (compile machine)
+        active  (set (mapcat #(u/path machine %) leaves))]
+    (when (and (seq leaves) (every? #(u/path machine %) leaves))
+      (let [state (active->state machine active)]
+        (when (= active (resolve-state machine state))
           state)))))
 
 (defn- context
-  "The internal view of a compiled FSM and a value: the FSM with the `:active`
-  states, the first innermost one as `:state`, and the `:value`."
-  [fsm value]
-  (let [fsm    (u/with-data fsm)
-        state  (current-state fsm value)
-        result (resolve-state fsm state)]
+  "The internal view of a compiled machine and a value: the machine with the
+  `:active` states, the first innermost one as `:state`, and the `:value`."
+  [machine value]
+  (let [machine (u/with-data machine)
+        state   (current-state machine value)
+        result  (resolve-state machine state)]
     (case result
       ::unknown-state
-      (throw (ex-info (str "current state [" (pr-str state) "] is not defined in the FSM")
+      (throw (ex-info (str "current state [" (pr-str state) "] is not defined in the state machine")
                       {:type  ::unknown-state
                        :state state}))
       ::compound-state
       (throw (ex-info (str "current state [" (pr-str state) "] has substates, but none of them is current")
                       {:type  ::compound-state
                        :state state}))
-      (assoc fsm
+      (assoc machine
              :active result
-             :state (first (u/leaves fsm result))
+             :state (first (u/leaves machine result))
              :value value))))
 
 ;;
-;; Runtime checks, if the FSM was compiled with a `:validation` that has them:
+;; Runtime checks, if the machine was compiled with a `:validation` that has
+;; them:
 ;;
 
-(defn- signal-errors [fsm signal]
-  (when-let [check (:signal (u/checks fsm))]
+(defn- signal-errors [machine signal]
+  (when-let [check (:signal (u/checks machine))]
     (seq (check signal))))
 
-(defn- signal-error [fsm signal]
-  (when-let [errors (signal-errors fsm signal)]
+(defn- signal-error [machine signal]
+  (when-let [errors (signal-errors machine signal)]
     {:message (str "invalid signal: " (pr-str signal))
      :data    {:type   ::invalid-signal
                :signal signal
                :errors (vec errors)}}))
 
-(defn- value-error [fsm value state-name]
-  (when-let [check (:value (u/checks fsm))]
+(defn- value-error [machine value state-name]
+  (when-let [check (:value (u/checks machine))]
     (when-let [errors (seq (check value))]
       {:message (str "invalid value in state " (pr-str state-name))
        :data    {:type   ::invalid-value
@@ -423,16 +425,16 @@
   value, else only finds out where the transitions lead (`:value` is not
   set); `:all-guards?` runs every guard of a rejected transition;
   `:dry-run?` gives `:dry-run? true` to the guards and actions."
-  [fsm value signal {:keys [actions? all-guards? dry-run?] :or {actions? true}}]
-  (or (when-let [error (signal-error fsm signal)]
+  [machine value signal {:keys [actions? all-guards? dry-run?] :or {actions? true}}]
+  (or (when-let [error (signal-error machine signal)]
         {:error error})
-      (let [ctx       (cond-> (context fsm value) dry-run? (assoc :dry-run? true))
+      (let [ctx       (cond-> (context machine value) dry-run? (assoc :dry-run? true))
             selection (u/select-transitions ctx signal all-guards?)
             selected  (:selected selection)]
         (if-not (seq selected)
           {:error (u/selection-error ctx signal selection)}
           (let [{value' :value, active :active} (u/take-transitions ctx signal selected actions?)
-                from          (current-state fsm value)
+                from          (current-state machine value)
                 first-step    {:kind        :signal
                                :from        from
                                :to          (active->state ctx active)
@@ -442,8 +444,8 @@
                   (settle ctx signal active value' actions?)
                   {:value value', :steps []})
                 to-state      (if (seq more) (:to (peek more)) (:to first-step))
-                value'        (when actions? (set-state fsm value' to-state))]
-            (if-let [error (when actions? (value-error fsm value' to-state))]
+                value'        (when actions? (set-state machine value' to-state))]
+            (if-let [error (when actions? (value-error machine value' to-state))]
               {:error error}
               {:result {:value       value'
                         :signal      signal
@@ -500,17 +502,17 @@
   (`:tilakone.core/rejected-by-guard`). With the `:unhandled :ignore` option
   (see `compile`), returns `nil` for those instead. Always throws if the value's current state isn't
   defined (`:tilakone.core/unknown-state`). With the runtime checks of a
-  `:validation` (see `compile`), also if the signal doesn't match the FSM's
+  `:validation` (see `compile`), also if the signal doesn't match the machine's
   `:signal-schema` (`:tilakone.core/invalid-signal`), or the new value doesn't
   match its new state's value schema (`:tilakone.core/invalid-value`): then no
   new value is returned."
-  ([fsm value signal] (transition fsm value signal nil))
-  ([fsm value signal options]
-   (let [fsm                    (prepare fsm options)
-         {:keys [result error]} (step fsm value signal nil)]
+  ([machine value signal] (transition machine value signal nil))
+  ([machine value signal options]
+   (let [machine                (prepare machine options)
+         {:keys [result error]} (step machine value signal nil)]
      (cond
        result result
-       (and (= :ignore (:unhandled fsm)) (unhandled? error)) nil
+       (and (= :ignore (:unhandled machine)) (unhandled? error)) nil
        :else (throw (ex-info (:message error) (:data error)))))))
 
 (defn apply-signal
@@ -519,9 +521,9 @@
   `:unhandled :ignore` option (see `compile`), a signal that has no allowed
   transition returns the value unchanged. The `options` are the
   runtime options, see `compile`."
-  ([fsm value signal] (apply-signal fsm value signal nil))
-  ([fsm value signal options]
-   (if-let [result (transition fsm value signal options)]
+  ([machine value signal] (apply-signal machine value signal nil))
+  ([machine value signal options]
+   (if-let [result (transition machine value signal options)]
      (:value result)
      value)))
 
@@ -533,9 +535,9 @@
   and `:result` (the return value of guard). The guards run eagerly, and an
   exception thrown by a guard propagates. The `options` are the
   runtime options, see `compile`."
-  ([fsm value signal] (apply-guards fsm value signal nil))
-  ([fsm value signal options]
-   (let [ctx (context (prepare fsm options) value)]
+  ([machine value signal] (apply-guards machine value signal nil))
+  ([machine value signal options]
+   (let [ctx (context (prepare machine options) value)]
      (->> (u/all-candidates ctx signal)
           (map (fn [{:keys [leaf source transition]}]
                  [transition (u/apply-guards (assoc ctx :state leaf) signal source transition)]))
@@ -545,8 +547,8 @@
   "Returns the state the signal would transfer the value to if applied (with
   substates, the current state as in `current-state`), or `nil` if the signal
   is not allowed: no transition matches it, the
-  guards reject them, or it doesn't match the FSM's `:signal-schema` (with the
-  runtime checks of a `:validation`). The `options` are the
+  guards reject them, or it doesn't match the machine's `:signal-schema` (with
+  the runtime checks of a `:validation`). The `options` are the
   runtime options, see `compile`.
 
   It doesn't run the actions or check the new value against its new state's
@@ -558,15 +560,15 @@
   requires a field the value doesn't have yet. It's meant for what to offer,
   e.g. before a user has filled in the signal's data. For whether a complete
   signal would be applied, and why not, see `explain-signal`."
-  ([fsm value signal] (transfers-to fsm value signal nil))
-  ([fsm value signal options]
-   (:to (:result (step (prepare fsm options) value signal {:actions? false})))))
+  ([machine value signal] (transfers-to machine value signal nil))
+  ([machine value signal options]
+   (:to (:result (step (prepare machine options) value signal {:actions? false})))))
 
 (defn explain-signal
   "Returns `nil` if the signal would be applied to the value, or why not: the
   ex-data `transition` would throw, a map with `:type`:
 
-  - `:tilakone.core/invalid-signal`: the signal doesn't match the FSM's
+  - `:tilakone.core/invalid-signal`: the signal doesn't match the machine's
     `:signal-schema`, with the `:errors`
   - `:tilakone.core/missing-transition`: no transition matches the signal
   - `:tilakone.core/rejected-by-guard`: the guards reject every matching
@@ -579,7 +581,7 @@
   Unlike `transfers-to`, it applies the signal, eventless transitions
   (`:always`) included: it runs the actions and checks the new value (with the runtime checks of a `:validation`), and returns
   `nil` exactly when `transition` would return a new value. The new value is
-  thrown away. The guards and actions get `:dry-run? true` in the FSM, so
+  thrown away. The guards and actions get `:dry-run? true` in the machine, so
   an action with side effects can skip them, and the signal must be the one
   you'd send, with its data: an action that copies a field from an incomplete
   signal can make the value invalid.
@@ -590,9 +592,9 @@
   Exceptions from guards and actions propagate, and so do
   `:tilakone.core/unknown-state` and the like for a value whose state isn't
   defined. The `options` are the runtime options, see `compile`."
-  ([fsm value signal] (explain-signal fsm value signal nil))
-  ([fsm value signal options]
-   (:data (:error (step (prepare fsm options) value signal {:all-guards? true, :dry-run? true})))))
+  ([machine value signal] (explain-signal machine value signal nil))
+  ([machine value signal options]
+   (:data (:error (step (prepare machine options) value signal {:all-guards? true, :dry-run? true})))))
 
 ;;
 ;; Queries:
@@ -602,8 +604,8 @@
   "The transitions of the value's current state, whether their guards allow
   them or not. With substates, the transitions of the innermost state first,
   then its parent's, up to the top."
-  [fsm value]
-  (let [ctx (context (compile fsm) value)]
+  [machine value]
+  (let [ctx (context (compile machine) value)]
     (->> (u/all-candidates (assoc ctx :match? (constantly true)) nil)
          (mapv :transition))))
 
@@ -612,7 +614,7 @@
   see `transfers-to`. E.g. to decide which actions to offer a user, given the
   signals the user could send:
 
-      (allowed-signals fsm document [{:type :approve, :by user}
+      (allowed-signals machine document [{:type :approve, :by user}
                                      {:type :reject, :by user}])
 
   The candidates come from the caller, as signals can be any data, and a
@@ -624,14 +626,15 @@
   value schema: `apply-signal` can still throw `:tilakone.core/invalid-value`
   for an allowed signal. To check the complete signal before sending it, see
   `explain-signal`."
-  ([fsm value candidates] (allowed-signals fsm value candidates nil))
-  ([fsm value candidates options]
-   (let [fsm (prepare fsm options)]
-     (filterv #(some? (transfers-to fsm value %)) candidates))))
+  ([machine value candidates] (allowed-signals machine value candidates nil))
+  ([machine value candidates options]
+   (let [machine (prepare machine options)]
+     (filterv #(some? (transfers-to machine value %)) candidates))))
 
 ;;
 ;; Building variants of a definition, e.g. a customer's version of a default
-;; process. These change `:states`, so the FSM is compiled again on its next use.
+;; process. These change `:states`, so the machine is compiled again on its
+;; next use.
 ;;
 
 (defn- find-state
@@ -655,29 +658,29 @@
         states))
 
 (defn assoc-state
-  "Adds the state to the FSM, or replaces the state with the same `:name`,
+  "Adds the state to the machine, or replaces the state with the same `:name`,
   keeping its position, also a substate. A new state is added last at the top;
   add a substate with `update-state` on its parent."
-  [fsm state]
-  (if (find-state (:states fsm) (:name state))
-    (update fsm :states replace-state state)
-    (update fsm :states #(conj (vec %) state))))
+  [machine state]
+  (if (find-state (:states machine) (:name state))
+    (update machine :states replace-state state)
+    (update machine :states #(conj (vec %) state))))
 
 (defn update-state
   "Updates the state with the name, also a substate, with
   `(apply f state args)`, keeping its position. Throws if there's no such
   state."
-  [fsm state-name f & args]
-  (let [state (find-state (:states fsm) state-name)]
+  [machine state-name f & args]
+  (let [state (find-state (:states machine) state-name)]
     (when-not state
       (throw (ex-info (str "no state " (pr-str state-name))
                       {:type  ::unknown-state
                        :state state-name})))
-    (assoc-state fsm (assoc (apply f state args) :name state-name))))
+    (assoc-state machine (assoc (apply f state args) :name state-name))))
 
 (defn remove-states
   "Removes the states with the names, also substates, with their substates."
-  [fsm state-names]
+  [machine state-names]
   (let [remove? (set state-names)]
     (letfn [(remove-from [states]
               (into []
@@ -686,20 +689,20 @@
                                  (cond-> s
                                    (sequential? (:states s)) (update :states remove-from)))))
                     states))]
-      (update fsm :states remove-from))))
+      (update machine :states remove-from))))
 
 (defn merge-states
   "Adds or replaces the states, see `assoc-state`."
-  [fsm states]
-  (reduce assoc-state fsm states))
+  [machine states]
+  (reduce assoc-state machine states))
 
 (comment
 
   ;
-  ; The FSM looks like this:
+  ; The machine looks like this:
   ;
 
-  (def FSM
+  (def Machine
     {:states     [{:name        Any ;                   State name (can be string, keyword, symbol, any clojure value)
                    :desc        Str ;                   Optional state description
                    :transitions [{:name    Any ;        Transition name
@@ -728,10 +731,10 @@
                    :done        [{:to Any, :guards [Guard], :actions [Action]}]}]
      :state-path Any ;                                  Where the current state is in the value, default :state
      :match?     (fn [signal on] ... true/false) ;      Signal matching predicate
-     ; The guard? and action! get the FSM, with the :signal, the :state (name
-     ; of the current state), the :transition being taken and its target state
-     ; as :to-state, and the :guard or :action data, and the value as the
+     ; The guard? and action! get the machine, with the :signal, the :state
+     ; (name of the current state), the :transition being taken and its target
+     ; state as :to-state, and the :guard or :action data, and the value as the
      ; second argument:
-     :guard?     (fn [{:keys [signal state transition to-state guard] :as fsm} value] ... true/false)
-     :action!    (fn [{:keys [signal state transition to-state action] :as fsm} value] ... value)}) ; returns the new value
+     :guard?     (fn [{:keys [signal state transition to-state guard] :as machine} value] ... true/false)
+     :action!    (fn [{:keys [signal state transition to-state action] :as machine} value] ... value)}) ; returns the new value
   )

@@ -1,6 +1,6 @@
 (ns tilakone.dot
-  "FSMs as Graphviz DOT diagrams, like `malli.dot`. Render the result with
-  Graphviz, e.g. `dot -Tsvg`."
+  "State machines as Graphviz DOT diagrams, like `malli.dot`. Render the result
+  with Graphviz, e.g. `dot -Tsvg`."
   (:require [clojure.string :as str]
             [tilakone.diagram :as d]))
 
@@ -11,16 +11,16 @@
   (str "[" (str/join ", " (for [[k v] m] (str (name k) "=" (quoted v)))) "]"))
 
 (defn transform
-  "Returns the FSM as a Graphviz DOT string. States are nodes, labelled with
+  "Returns the machine as a Graphviz DOT string. States are nodes, labelled with
   their name, `:desc` and `:enter`, `:stay` and `:leave` guards and actions.
   Transitions are edges, labelled with their signal (`*` for
   `tilakone.core/_`), guards and actions. A final state (`:type :final`) has a
   double border. Options as in
   `tilakone.diagram/model`, e.g. `:value` to highlight the value's current
   state."
-  ([fsm] (transform fsm nil))
-  ([fsm options]
-   (let [{:keys [states transitions] :as model} (d/model fsm options)
+  ([machine] (transform machine nil))
+  ([machine options]
+   (let [{:keys [states transitions] :as model} (d/model machine options)
          by-id    (into {} (map (juxt :id identity)) states)
          ; Edges can't end at a cluster, so an edge to or from a state with
          ; substates goes to its initial innermost state, clipped at the

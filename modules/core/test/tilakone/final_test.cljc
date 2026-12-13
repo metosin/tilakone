@@ -21,7 +21,7 @@
 (defn- action! [{:keys [action]} value]
   (update value :log (fnil conj []) action))
 
-(def order-fsm
+(def order-machine
   (tk/compile
    {:states  [(state :new :transitions [{:on :place, :to :fulfillment}])
               (state :fulfillment
@@ -42,10 +42,10 @@
 (deftest parallel-state-done-test
   (testing "one region done isn't enough"
     (is (= {:fulfillment {:payment :paid, :shipping :packing}}
-           (:state (tk/apply-signal order-fsm placed :pay)))))
+           (:state (tk/apply-signal order-machine placed :pay)))))
 
   (testing "when every region is done, the :done transition is taken, after the final state's :enter actions"
-    (let [paid (dissoc (tk/apply-signal order-fsm placed :pay) :log)]
+    (let [paid (dissoc (tk/apply-signal order-machine placed :pay) :log)]
       (is (match? {:value {:state :completed
                            :log   [[:leave :packing] [:enter :shipped]
                                    [:leave :shipped] [:leave :shipping] [:leave :paid] [:leave :payment] [:leave :fulfillment]
@@ -54,57 +54,57 @@
                    :to    :completed
                    :steps [{:kind :signal, :to {:fulfillment {:payment :paid, :shipping :shipped}}}
                            {:kind :eventless, :to :completed, :transitions [{:to :completed}]}]}
-                  (tk/transition order-fsm paid :ship)))))
+                  (tk/transition order-machine paid :ship)))))
 
   (testing "transfers-to reports the state after the :done transition"
-    (is (= :completed (tk/transfers-to order-fsm {:state {:fulfillment {:payment :paid, :shipping :packing}}} :ship)))))
+    (is (= :completed (tk/transfers-to order-machine {:state {:fulfillment {:payment :paid, :shipping :packing}}} :ship)))))
 
 (deftest done?-test
   (testing "a value in a top-level final state is done"
-    (is (not (tk/done? order-fsm placed)))
-    (is (not (tk/done? order-fsm {:state {:fulfillment {:payment :paid, :shipping :shipped}}})))
-    (is (tk/done? order-fsm {:state :completed})))
+    (is (not (tk/done? order-machine placed)))
+    (is (not (tk/done? order-machine {:state {:fulfillment {:payment :paid, :shipping :shipped}}})))
+    (is (tk/done? order-machine {:state :completed})))
 
   (testing "a done value has no transitions"
     (is (thrown-match? ExceptionInfo
                        {:type ::tk/missing-transition}
-                       (tk/apply-signal order-fsm {:state :completed} :place)))
+                       (tk/apply-signal order-machine {:state :completed} :place)))
     (is (= {:state :completed}
-           (tk/apply-signal order-fsm {:state :completed} :place {:unhandled :ignore}))))
+           (tk/apply-signal order-machine {:state :completed} :place {:unhandled :ignore}))))
 
   (testing "an invalid state isn't done"
-    (is (not (tk/done? order-fsm {:state :nope})))))
+    (is (not (tk/done? order-machine {:state :nope})))))
 
 (deftest compound-state-done-test
-  (let [fsm (tk/compile
-             {:states  [(state :review
-                               :done [{:to :approved, :guards [[:flag? :ok]]}
-                                      {:to :rejected}]
-                               :states [(state :pending :transitions [{:on :finish, :to :finished}])
-                                        (state :finished :type :final)])
-                        (state :approved :type :final)
-                        (state :rejected :type :final)]
-              :guard?  guard?
-              :action! action!})]
+  (let [machine (tk/compile
+                 {:states  [(state :review
+                                   :done [{:to :approved, :guards [[:flag? :ok]]}
+                                          {:to :rejected}]
+                                   :states [(state :pending :transitions [{:on :finish, :to :finished}])
+                                            (state :finished :type :final)])
+                            (state :approved :type :final)
+                            (state :rejected :type :final)]
+                  :guard?  guard?
+                  :action! action!})]
     (testing "a state is done when its active substate is final; :done is selected like :always"
-      (is (= :approved (:state (tk/apply-signal fsm {:state {:review :pending}, :ok true} :finish))))
-      (is (= :rejected (:state (tk/apply-signal fsm {:state {:review :pending}} :finish)))))))
+      (is (= :approved (:state (tk/apply-signal machine {:state {:review :pending}, :ok true} :finish))))
+      (is (= :rejected (:state (tk/apply-signal machine {:state {:review :pending}} :finish)))))))
 
 (deftest guard-rejected-done-fires-later-test
-  (let [fsm (tk/compile
-             {:states  [(state :review
-                               :transitions [{:on :approve, :actions [[:approve]]}]
-                               :done [{:to :approved, :guards [[:flag? :approved]]}]
-                               :states [(state :pending :transitions [{:on :finish, :to :finished}])
-                                        (state :finished :type :final)])
-                        (state :approved :type :final)]
-              :guard?  guard?
-              :action! (fn [{:keys [action]} value]
-                         (cond-> (action! {:action action} value)
-                           (= [:approve] action) (assoc :approved true)))})
-        finished (tk/apply-signal fsm {:state {:review :pending}} :finish)]
+  (let [machine (tk/compile
+                 {:states  [(state :review
+                                   :transitions [{:on :approve, :actions [[:approve]]}]
+                                   :done [{:to :approved, :guards [[:flag? :approved]]}]
+                                   :states [(state :pending :transitions [{:on :finish, :to :finished}])
+                                            (state :finished :type :final)])
+                            (state :approved :type :final)]
+                  :guard?  guard?
+                  :action! (fn [{:keys [action]} value]
+                             (cond-> (action! {:action action} value)
+                               (= [:approve] action) (assoc :approved true)))})
+        finished (tk/apply-signal machine {:state {:review :pending}} :finish)]
     (is (= {:review :finished} (:state finished)) "its guards reject it, so the state stays")
-    (is (= :approved (:state (tk/apply-signal fsm finished :approve)))
+    (is (= :approved (:state (tk/apply-signal machine finished :approve)))
         "after a later signal, the state is still done and the guards allow it")))
 
 (deftest validation-test
@@ -124,13 +124,13 @@
 
 (deftest diagram-test
   (testing "Mermaid and PlantUML: a final state has a transition to [*], in its parent"
-    (let [mermaid (mermaid/transform order-fsm {:actions? false})]
+    (let [mermaid (mermaid/transform order-machine {:actions? false})]
       (is (str/includes? mermaid "      state \"paid\" as s4\n      s4 --> [*]"))
       (is (str/includes? mermaid "  state \"completed\" as s8\n  s8 --> [*]"))
       (is (str/includes? mermaid "  s1 --> s8 : done\n")))
-    (let [plantuml (plantuml/transform order-fsm {:actions? false})]
+    (let [plantuml (plantuml/transform order-machine {:actions? false})]
       (is (str/includes? plantuml "    s4 --> [*]"))
       (is (str/includes? plantuml "s1 --> s8 : done\n"))))
 
   (testing "dot: a final state has a double border"
-    (is (str/includes? (dot/transform order-fsm {:actions? false}) "s8 [label=\"completed\", peripheries=\"2\"]"))))
+    (is (str/includes? (dot/transform order-machine {:actions? false}) "s8 [label=\"completed\", peripheries=\"2\"]"))))

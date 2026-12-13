@@ -1,6 +1,6 @@
 (ns example.document-workflow
-  "A realistic workflow, where both the FSM definitions and the entities they
-  control live in a database:
+  "A realistic workflow, where both the machine definitions and the entities
+  they control live in a database:
 
   - Each customer has its own document approval process, stored as EDN. The
     definition describes its own data with Malli schemas: which guards, actions
@@ -9,8 +9,8 @@
   - Signals carry data: who did it, and a comment.
   - Each document stores its current state, and the customer and version of the
     definition it follows, under `:workflow`, and a history of its transitions.
-  - The compiled FSM checks the signals and the documents: a document is never
-    saved in a state it doesn't fit.
+  - The compiled machine checks the signals and the documents: a document
+    is never saved in a state it doesn't fit.
 
   The database is simulated with atoms."
   (:require [clojure.edn :as edn]
@@ -136,11 +136,11 @@
 
 ;;
 ;; Loading a definition: attach the code, check it, and compile it. Stored
-;; versions never change, so the compiled FSM can be cached forever per
+;; versions never change, so the compiled machine can be cached forever per
 ;; customer and version.
 ;;
 
-(def fsm-for
+(def machine-for
   (memoize
    (fn [customer version]
      (tk/compile (edn/read-string (get @definitions [customer version]))
@@ -155,10 +155,10 @@
 ;; data, e.g. to the person editing the process.
 ;;
 
-(defn save-definition! [customer version fsm-edn]
-  (if-let [errors (tk/explain (edn/read-string fsm-edn) {:validation validation})]
+(defn save-definition! [customer version machine-edn]
+  (if-let [errors (tk/explain (edn/read-string machine-edn) {:validation validation})]
     {:errors (map #(select-keys % [:type :message :schema-errors]) errors)}
-    (do (swap! definitions assoc [customer version] fsm-edn)
+    (do (swap! definitions assoc [customer version] machine-edn)
         {:saved [customer version]})))
 
 ;;
@@ -175,18 +175,18 @@
                      (filter (comp #{customer} first))
                      (map second)
                      (apply max))
-        fsm     (fsm-for customer version)
+        machine (machine-for customer version)
         doc     (assoc fields
                        :id id
                        :workflow {:customer customer, :version version, :state :draft})]
-    (when-let [explain (m/explain (tkm/value-schema fsm {:value-schema Document}) doc)]
+    (when-let [explain (m/explain (tkm/value-schema machine {:value-schema Document}) doc)]
       (throw (ex-info "invalid document" {:type ::invalid-document, :errors (me/humanize explain)})))
     (swap! documents assoc id doc)
     doc))
 
-(defn fsm-of [doc]
+(defn machine-of [doc]
   (let [{:keys [customer version]} (:workflow doc)]
-    (fsm-for customer version)))
+    (machine-for customer version)))
 
 (defn handle-signal!
   "Applies the signal to the document, records the transition in its history,
@@ -194,7 +194,7 @@
   fit its new state; then nothing is saved."
   [id signal]
   (let [doc                              (get @documents id)
-        {:keys [value from to]} (tk/transition (fsm-of doc) doc signal)
+        {:keys [value from to]} (tk/transition (machine-of doc) doc signal)
         doc'                             (update value :history (fnil conj [])
                                                  {:from from, :to to, :signal (signal-type signal), :by (:id (:by signal))})]
     (swap! documents assoc id doc')
@@ -207,7 +207,7 @@
   which buttons to show."
   [id user]
   (let [doc (get @documents id)]
-    (->> (tk/allowed-signals (fsm-of doc) doc (for [t signal-types] {:type t, :by user}))
+    (->> (tk/allowed-signals (machine-of doc) doc (for [t signal-types] {:type t, :by user}))
          (mapv signal-type))))
 
 (defn why-not
@@ -216,13 +216,13 @@
   actions and checks the new value, so the signal must be complete."
   [id signal]
   (let [doc (get @documents id)]
-    (tk/explain-signal (fsm-of doc) doc signal)))
+    (tk/explain-signal (machine-of doc) doc signal)))
 
 (defn diagram
   "The document's process as a Mermaid diagram, its current state marked."
   [id]
   (let [doc (get @documents id)]
-    (mermaid/transform (fsm-of doc)
+    (mermaid/transform (machine-of doc)
                        {:value  doc
                         :label  (fn [x]
                                   (cond
@@ -317,7 +317,7 @@
                                 (assoc-in [:states 1 :transitions 0 :guards 0] [:has-rol :reviewer])
                                 (pr-str)))
   ;=> {:errors ({:type          :tilakone.core/schema-error
-  ;              :message       "FSM does not match schema"
+  ;              :message       "state machine does not match schema"
   ;              :schema-errors {:states [nil {:transitions [{:guards [["invalid dispatch value"]]}]}]}})}
 
   ;; The fixed version is stored. New documents follow it, and the existing ones

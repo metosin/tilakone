@@ -12,7 +12,7 @@
                   {:on \b, :to :start, :actions [:inc-val]}
                   {:on _, :to :start}]}])
 
-; The FSM has the states and a function to execute actions:
+; The machine has the states and a function to execute actions:
 
 (def count-ab
   (tk/compile {:states  count-ab-states
@@ -24,7 +24,7 @@
 
 (def start {:state :start, :count 0})
 
-; Lets apply same inputs to our FSM:
+; Lets apply same inputs to our machine:
 
 (->> ["abaaabc" "aaacb" "bbbcab"]
      (map (partial reduce #(tk/apply-signal count-ab %1 %2) start))

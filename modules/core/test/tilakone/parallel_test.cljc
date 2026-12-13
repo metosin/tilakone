@@ -13,7 +13,7 @@
           :leave {:actions [[:leave state-name]]}}
          more))
 
-(def fsm
+(def machine
   (tk/compile
    {:states  [(state :new
                      :transitions [{:on :start, :to :fulfillment}
@@ -43,7 +43,7 @@
     :action! (fn [{:keys [action]} value] (update value :log (fnil conj []) action))}))
 
 (defn- apply-signals [value & signals]
-  (reduce #(tk/apply-signal fsm %1 %2) value signals))
+  (reduce #(tk/apply-signal machine %1 %2) value signals))
 
 (def started {:state {:fulfillment {:payment :unpaid, :shipping :packing}}})
 
@@ -109,61 +109,61 @@
 
 (deftest queries-test
   (testing "active-states in document order"
-    (is (= [:fulfillment :payment :unpaid :shipping :packing] (tk/active-states fsm started))))
+    (is (= [:fulfillment :payment :unpaid :shipping :packing] (tk/active-states machine started))))
 
   (testing "in-state?"
-    (is (tk/in-state? fsm started :unpaid))
-    (is (tk/in-state? fsm started :shipping))
-    (is (not (tk/in-state? fsm started :paid))))
+    (is (tk/in-state? machine started :unpaid))
+    (is (tk/in-state? machine started :shipping))
+    (is (not (tk/in-state? machine started :paid))))
 
   (testing "transfers-to"
-    (is (= {:fulfillment {:payment :paid, :shipping :packing}} (tk/transfers-to fsm started :pay)))
-    (is (= :cancelled (tk/transfers-to fsm started :cancel)))
-    (is (nil? (tk/transfers-to fsm started :ship))))
+    (is (= {:fulfillment {:payment :paid, :shipping :packing}} (tk/transfers-to machine started :pay)))
+    (is (= :cancelled (tk/transfers-to machine started :cancel)))
+    (is (nil? (tk/transfers-to machine started :ship))))
 
   (testing "allowed-signals"
-    (is (= [:pay :tick :cancel] (tk/allowed-signals fsm started [:pay :ship :tick :cancel :rush]))))
+    (is (= [:pay :tick :cancel] (tk/allowed-signals machine started [:pay :ship :tick :cancel :rush]))))
 
   (testing "transitions of every region, each once"
     (is (= [:pay :tick :cancel :ship :tick]
-           (map :on (tk/transitions fsm started)))))
+           (map :on (tk/transitions machine started)))))
 
   (testing "transition reports every transition taken"
     (is (match? {:to          {:fulfillment {:payment :unpaid, :shipping :packing}}
                  :transitions [{:actions [:tick-payment]} {:actions [:tick-shipping]}]}
-                (tk/transition fsm started :tick)))))
+                (tk/transition machine started :tick)))))
 
 (deftest leaves-test
-  (is (= #{:unpaid :packing} (tk/state->leaves fsm (:state started))))
-  (is (= (:state started) (tk/leaves->state fsm #{:unpaid :packing})))
+  (is (= #{:unpaid :packing} (tk/state->leaves machine (:state started))))
+  (is (= (:state started) (tk/leaves->state machine #{:unpaid :packing})))
   (testing "not a valid state"
-    (is (nil? (tk/leaves->state fsm #{:unpaid})))
-    (is (nil? (tk/leaves->state fsm #{:unpaid :paid :packing})))))
+    (is (nil? (tk/leaves->state machine #{:unpaid})))
+    (is (nil? (tk/leaves->state machine #{:unpaid :paid :packing})))))
 
 (deftest state-names-test
   (testing "all states, and the innermost ones, in document order"
     (is (= [:new :fulfillment :payment :unpaid :paid :shipping :packing :shipped :express :returned :cancelled]
-           (tk/state-names fsm)))
+           (tk/state-names machine)))
     (is (= [:new :unpaid :paid :packing :shipped :express :returned :cancelled]
-           (tk/leaf-names fsm))))
+           (tk/leaf-names machine))))
 
   (testing "the active states of a state, not of a value"
     (is (= [:fulfillment :payment :unpaid :shipping :packing]
-           (tk/state->active fsm (:state started))))
-    (is (= [:new] (tk/state->active fsm :new)))
-    (is (nil? (tk/state->active fsm :payment)))))
+           (tk/state->active machine (:state started))))
+    (is (= [:new] (tk/state->active machine :new)))
+    (is (nil? (tk/state->active machine :payment)))))
 
 (deftest flags-test
   (testing "the state stored as a flag per state, parents included"
     (let [flag   (fn [state-name] (keyword (str (name state-name) "?")))
-          stored (tk/compile fsm
-                             {:get-state (fn [fsm value]
-                                           (tk/leaves->state fsm (set (filter (comp value flag) (tk/leaf-names fsm)))))
-                              :set-state (fn [fsm value state]
-                                           (let [active (set (tk/state->active fsm state))]
+          stored (tk/compile machine
+                             {:get-state (fn [machine value]
+                                           (tk/leaves->state machine (set (filter (comp value flag) (tk/leaf-names machine)))))
+                              :set-state (fn [machine value state]
+                                           (let [active (set (tk/state->active machine state))]
                                              (reduce #(assoc %1 (flag %2) (contains? active %2))
                                                      value
-                                                     (tk/state-names fsm))))})]
+                                                     (tk/state-names machine))))})]
       (is (= {:new?      false, :fulfillment? true, :payment? true, :unpaid? false, :paid? true
               :shipping? true, :packing? true, :shipped? false, :express? false, :returned? false
               :cancelled? false}
@@ -173,26 +173,26 @@
                (dissoc value :log)))))))
 
 (deftest nested-parallel-test
-  (let [fsm {:states [{:name        :off
-                       :transitions [{:on :on, :to :on}]}
-                      {:name        :on
-                       :initial     :both
-                       :transitions [{:on :off, :to :off}]
-                       :states      [{:name :idle}
-                                     {:name   :both
-                                      :type   :parallel
-                                      :states [{:name   :a
-                                                :states [{:name :a1, :transitions [{:on :next, :to :a2}]}
-                                                         {:name :a2}]}
-                                               {:name   :b
-                                                :states [{:name :b1}
-                                                         {:name :b2}]}]}]}]}]
-    (is (= {:state {:on {:both {:a :a1, :b :b1}}}} (tk/apply-signal fsm {:state :off} :on)))
-    (is (= {:state {:on {:both {:a :a2, :b :b1}}}} (tk/apply-signal fsm {:state {:on {:both {:a :a1, :b :b1}}}} :next)))
-    (is (= {:state :off} (tk/apply-signal fsm {:state {:on {:both {:a :a1, :b :b1}}}} :off)))))
+  (let [machine {:states [{:name        :off
+                           :transitions [{:on :on, :to :on}]}
+                          {:name        :on
+                           :initial     :both
+                           :transitions [{:on :off, :to :off}]
+                           :states      [{:name :idle}
+                                         {:name   :both
+                                          :type   :parallel
+                                          :states [{:name   :a
+                                                    :states [{:name :a1, :transitions [{:on :next, :to :a2}]}
+                                                             {:name :a2}]}
+                                                   {:name   :b
+                                                    :states [{:name :b1}
+                                                             {:name :b2}]}]}]}]}]
+    (is (= {:state {:on {:both {:a :a1, :b :b1}}}} (tk/apply-signal machine {:state :off} :on)))
+    (is (= {:state {:on {:both {:a :a2, :b :b1}}}} (tk/apply-signal machine {:state {:on {:both {:a :a1, :b :b1}}}} :next)))
+    (is (= {:state :off} (tk/apply-signal machine {:state {:on {:both {:a :a1, :b :b1}}}} :off)))))
 
 (deftest validation-test
-  (is (nil? (tk/explain fsm)))
+  (is (nil? (tk/explain machine)))
   (testing "regions have substates"
     (is (match? [{:type ::tk/region-without-substates, :state :p, :region :a}]
                 (tk/explain {:states [{:name :p, :type :parallel, :states [{:name :a}
@@ -210,50 +210,50 @@
                 (tk/explain {:states [{:name :p, :type :concurrent}]})))))
 
 (deftest several-transitions-test
-  (let [fsm {:states  [(state :p
-                              :type :parallel
-                              :states [(state :ra
-                                              :states [(state :a1 :transitions [{:on :go, :to :done, :actions [:t-a]}
-                                                                                {:on :both, :to :a2, :actions [:t-a]}])
-                                                       (state :a2)])
-                                       (state :rb
-                                              :states [(state :b1 :transitions [{:on :go, :actions [:t-b]}
-                                                                                {:on :both, :to :b2, :actions [:t-b]}])
-                                                       (state :b2)])])
-                       (state :done)]
-             :action! (fn [{:keys [action]} value] (update value :log (fnil conj []) action))}
+  (let [machine {:states  [(state :p
+                                  :type :parallel
+                                  :states [(state :ra
+                                                  :states [(state :a1 :transitions [{:on :go, :to :done, :actions [:t-a]}
+                                                                                    {:on :both, :to :a2, :actions [:t-a]}])
+                                                           (state :a2)])
+                                           (state :rb
+                                                  :states [(state :b1 :transitions [{:on :go, :actions [:t-b]}
+                                                                                    {:on :both, :to :b2, :actions [:t-b]}])
+                                                           (state :b2)])])
+                           (state :done)]
+                 :action! (fn [{:keys [action]} value] (update value :log (fnil conj []) action))}
         start {:state {:p {:ra :a1, :rb :b1}}}]
     (testing "all states are left first, innermost and last first, then the transitions' own actions, then states are entered"
       (is (= {:state {:p {:ra :a2, :rb :b2}}
               :log   [[:leave :b1] [:leave :a1] :t-a :t-b [:enter :a2] [:enter :b2]]}
-             (tk/apply-signal fsm start :both))))
+             (tk/apply-signal machine start :both))))
 
     (testing "a transition without :to runs after the states are left, but not the :stay actions of the states left"
       (is (= {:state :done
               :log   [[:leave :b1] [:leave :rb] [:leave :a1] [:leave :ra] [:leave :p] :t-a :t-b [:enter :done]]}
-             (tk/apply-signal fsm start :go))))
+             (tk/apply-signal machine start :go))))
 
     (testing "the same with the regions in the other order"
-      (let [fsm (update-in fsm [:states 0 :states] (comp vec reverse))]
+      (let [machine (update-in machine [:states 0 :states] (comp vec reverse))]
         (is (= {:state :done
                 :log   [[:leave :a1] [:leave :ra] [:leave :b1] [:leave :rb] [:leave :p] :t-b :t-a [:enter :done]]}
-               (tk/apply-signal fsm start :go)))))))
+               (tk/apply-signal machine start :go)))))))
 
 (deftest guards-once-test
-  (let [calls (atom [])
-        fsm   {:states [{:name        :p
-                         :type        :parallel
-                         :transitions [{:on :cancel, :to :cancelled, :guards [:allow]}
-                                       {:on :close, :to :cancelled, :guards [:reject]}]
-                         :states      [{:name :ra, :states [{:name :a1}]}
-                                       {:name :rb, :states [{:name :b1}]}]}
-                        {:name :cancelled}]
-               :guard? (fn [{:keys [guard]} _]
-                         (swap! calls conj guard)
-                         (= guard :allow))}
-        start {:state {:p {:ra :a1, :rb :b1}}}]
+  (let [calls   (atom [])
+        machine {:states [{:name        :p
+                           :type        :parallel
+                           :transitions [{:on :cancel, :to :cancelled, :guards [:allow]}
+                                         {:on :close, :to :cancelled, :guards [:reject]}]
+                           :states      [{:name :ra, :states [{:name :a1}]}
+                                         {:name :rb, :states [{:name :b1}]}]}
+                          {:name :cancelled}]
+                 :guard? (fn [{:keys [guard]} _]
+                           (swap! calls conj guard)
+                           (= guard :allow))}
+        start   {:state {:p {:ra :a1, :rb :b1}}}]
     (testing "a parallel state's transition, found from each region, has its guards checked once"
-      (is (= {:state :cancelled} (tk/apply-signal fsm start :cancel)))
+      (is (= {:state :cancelled} (tk/apply-signal machine start :cancel)))
       (is (= [:allow] @calls)))
 
     (testing "also when the guards reject it, and it's reported once"
@@ -261,47 +261,47 @@
       (is (thrown-match? ExceptionInfo
                          {:type        ::tk/rejected-by-guard
                           :transitions [{:transition {:on :close}}]}
-                         (tk/apply-signal fsm start :close)))
+                         (tk/apply-signal machine start :close)))
       (is (= [:reject] @calls)))
 
     (testing "transfers-to too"
       (reset! calls [])
-      (is (= :cancelled (tk/transfers-to fsm start :cancel)))
+      (is (= :cancelled (tk/transfers-to machine start :cancel)))
       (is (= [:allow] @calls)))))
 
 (deftest stay-test
-  (let [stays (fn [state-name] {:name state-name, :stay {:actions [[:stay state-name]]}})
-        fsm   {:states  [(assoc (stays :p)
-                                :type :parallel
-                                :transitions [{:on :note, :actions [:note]}]
-                                :states [(assoc (stays :ra) :states [(stays :a1)])
-                                         (assoc (stays :rb) :states [(stays :b1)])])]
-               :action! (fn [{:keys [action]} value] (update value :log (fnil conj []) action))}]
+  (let [stays   (fn [state-name] {:name state-name, :stay {:actions [[:stay state-name]]}})
+        machine {:states  [(assoc (stays :p)
+                                  :type :parallel
+                                  :transitions [{:on :note, :actions [:note]}]
+                                  :states [(assoc (stays :ra) :states [(stays :a1)])
+                                           (assoc (stays :rb) :states [(stays :b1)])])]
+                 :action! (fn [{:keys [action]} value] (update value :log (fnil conj []) action))}]
     (testing "a parallel state's transition without :to runs the :stay actions of all its active substates"
       (is (= [:note [:stay :b1] [:stay :rb] [:stay :a1] [:stay :ra] [:stay :p]]
-             (:log (tk/apply-signal fsm {:state {:p {:ra :a1, :rb :b1}}} :note))))))
+             (:log (tk/apply-signal machine {:state {:p {:ra :a1, :rb :b1}}} :note))))))
 
   (testing "no :stay actions for the states that another region's transition leaves"
     ; Found by tilakone.generative-test: :reset in :clock stays, but :reset in
     ; :work leaves and enters the whole :job, :clock included.
-    (let [state (fn [state-name & {:as more}]
-                  (merge {:name  state-name
-                          :enter {:actions [[:enter state-name]]}
-                          :leave {:actions [[:leave state-name]]}
-                          :stay  {:actions [[:stay state-name]]}}
-                         more))
-          fsm   {:states  [(state :job
-                                  :type :parallel
-                                  :states [(state :work
-                                                  :states [(state :working :transitions [{:on :reset, :to :job}])])
-                                           (state :clock
-                                                  :transitions [{:on :reset, :actions [:tick]}]
-                                                  :states [(state :ticking)])])]
-                 :action! (fn [{:keys [action]} value] (update value :log (fnil conj []) action))}]
+    (let [state   (fn [state-name & {:as more}]
+                    (merge {:name  state-name
+                            :enter {:actions [[:enter state-name]]}
+                            :leave {:actions [[:leave state-name]]}
+                            :stay  {:actions [[:stay state-name]]}}
+                           more))
+          machine {:states  [(state :job
+                                    :type :parallel
+                                    :states [(state :work
+                                                    :states [(state :working :transitions [{:on :reset, :to :job}])])
+                                             (state :clock
+                                                    :transitions [{:on :reset, :actions [:tick]}]
+                                                    :states [(state :ticking)])])]
+                   :action! (fn [{:keys [action]} value] (update value :log (fnil conj []) action))}]
       (is (= [[:leave :ticking] [:leave :clock] [:leave :working] [:leave :work] [:leave :job]
               :tick
               [:enter :job] [:enter :work] [:enter :working] [:enter :clock] [:enter :ticking]]
-             (:log (tk/apply-signal fsm {:state {:job {:work :working, :clock :ticking}}} :reset)))))))
+             (:log (tk/apply-signal machine {:state {:job {:work :working, :clock :ticking}}} :reset)))))))
 
 (deftest error-data-test
   (testing "errors name every innermost state"
@@ -318,18 +318,18 @@
                        (apply-signals started :ship)))))
 
 (deftest domain-test
-  (let [fsm   {:states  [(state :p
-                                :type :parallel
-                                :transitions [{:on :to-a2, :to :a2}
-                                              {:on :reset, :to :p}]
-                                :states [(state :ra
-                                                :states [(state :a1 :transitions [{:on :to-ra, :to :ra}])
-                                                         (state :a2)])
-                                         (state :rb
-                                                :states [(state :b1 :transitions [{:on :next, :to :b2}])
-                                                         (state :b2)])])]
-               :action! (fn [{:keys [action]} value] (update value :log (fnil conj []) action))}
-        apply (fn [value signal] (tk/apply-signal fsm value signal))]
+  (let [machine {:states  [(state :p
+                                  :type :parallel
+                                  :transitions [{:on :to-a2, :to :a2}
+                                                {:on :reset, :to :p}]
+                                  :states [(state :ra
+                                                  :states [(state :a1 :transitions [{:on :to-ra, :to :ra}])
+                                                           (state :a2)])
+                                           (state :rb
+                                                  :states [(state :b1 :transitions [{:on :next, :to :b2}])
+                                                           (state :b2)])])]
+                 :action! (fn [{:keys [action]} value] (update value :log (fnil conj []) action))}
+        apply   (fn [value signal] (tk/apply-signal machine value signal))]
     (testing "a parallel state's transition into one region leaves the other regions, and the parallel state, alone"
       (is (= {:state {:p {:ra :a2, :rb :b2}}
               :log   [[:leave :a1] [:enter :a2]]}

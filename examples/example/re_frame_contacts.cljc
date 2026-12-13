@@ -1,7 +1,7 @@
 (ns example.re-frame-contacts
   "A contact list in a re-frame app, where each contact is edited in place,
   in a form of its own. Many forms are in app-db at once, each with its own
-  state, and one FSM runs them all:
+  state, and one machine runs them all:
 
   - The contacts are in app-db under `[:contacts id]`, each with its own
     `:state`: `:viewing`, `:editing` or `:saving`. Several contacts can be
@@ -11,9 +11,9 @@
     `:viewing` has the substates `:idle` and `:just-saved`, whose `:enter`
     action starts a timer with `:dispatch-later`. `:edit` is a transition of
     `:viewing`, so it works from both.
-  - The FSM's value is the effects map with the contact's id,
+  - The machine's value is the effects map with the contact's id,
     `{:db db, :id id}`, and the `:get-state` and `:set-state` options read and
-    write the state of that contact. So the FSM is compiled once, the guards
+    write the state of that contact. So the machine is compiled once, the guards
     and actions see the whole app-db (an email must be unique among all the
     contacts), and the actions can add effects. The handler takes the `:id`
     out before returning the effects.
@@ -23,9 +23,9 @@
     `[:current? :request-id]` and `[:current? :timer-id]` guards drop the
     signals of old ones: the response to a cancelled save, or the timeout of
     an earlier save's note, which would cut the next note short.
-  - The FSM is compiled with `:unhandled :ignore`, so e.g. a double click on
+  - The machine is compiled with `:unhandled :ignore`, so e.g. a double click on
     save is ignored.
-  - Subscriptions ask the FSM about one contact (which signals are allowed
+  - Subscriptions ask the machine about one contact (which signals are allowed
     now) or about all of them (how many are being edited).
 
   The views are hiccup for Reagent. The tests run it all on the JVM, with
@@ -62,7 +62,7 @@
       taken?                                      (assoc :email "Another contact has this email"))))
 
 ;;
-;; The FSM, one for all the contacts
+;; The machine, one for all the contacts
 ;;
 
 (def chart
@@ -122,7 +122,7 @@
                                                            (merge (:draft %))
                                                            (dissoc :draft :show-errors? :error))))}}})
 
-(def contacts-fsm
+(def contacts-machine
   (registry/compile chart guards-and-actions
                     {; The state of the contact whose id is in the value:
                      :get-state (fn [_ fx] (:state (contact fx)))
@@ -131,7 +131,7 @@
                      :unhandled :ignore}))
 
 (defn- fx-for
-  "The FSM's value for the contact `id`."
+  "The machine's value for the contact `id`."
   [db id]
   {:db db, :id id})
 
@@ -141,10 +141,10 @@
 
 (def initial-state
   "`{:viewing :idle}`: a state with substates is current in one of them."
-  (tk/leaves->state contacts-fsm #{:idle}))
+  (tk/leaves->state contacts-machine #{:idle}))
 
 (defn handle-signal [{:keys [db]} [_ id signal]]
-  (-> (tk/apply-signal contacts-fsm (fx-for db id) signal)
+  (-> (tk/apply-signal contacts-machine (fx-for db id) signal)
       ; Not an effect:
       (dissoc :id)))
 
@@ -186,11 +186,11 @@
 
 (rf/reg-sub
  ::state
- (fn [db [_ id]] (tk/current-state contacts-fsm (fx-for db id))))
+ (fn [db [_ id]] (tk/current-state contacts-machine (fx-for db id))))
 
 (rf/reg-sub
  ::in-state?
- (fn [db [_ id state-name]] (tk/in-state? contacts-fsm (fx-for db id) state-name)))
+ (fn [db [_ id state-name]] (tk/in-state? contacts-machine (fx-for db id) state-name)))
 
 (rf/reg-sub
  ::draft-field
@@ -212,13 +212,13 @@
 (rf/reg-sub
  ::allowed?
  (fn [db [_ id type]]
-   (some? (tk/transfers-to contacts-fsm (fx-for db id) {:type type}))))
+   (some? (tk/transfers-to contacts-machine (fx-for db id) {:type type}))))
 
 ; A query over all the forms: how many contacts have unsaved changes.
 (rf/reg-sub
  ::unsaved-count
  (fn [db _]
-   (count (remove #(tk/in-state? contacts-fsm (fx-for db %) :viewing)
+   (count (remove #(tk/in-state? contacts-machine (fx-for db %) :viewing)
                   (keys (:contacts db))))))
 
 ;;

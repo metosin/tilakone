@@ -1,7 +1,7 @@
 (ns tilakone.diagram
   "The model shared by the diagram formats (`tilakone.dot`, `tilakone.plantuml`,
-  `tilakone.mermaid`): the states and transitions of an FSM, with labels, in a
-  form that's easy to print."
+  `tilakone.mermaid`): the states and transitions of a state machine, with
+  labels, in a form that's easy to print."
   (:require [clojure.string :as str]
             [tilakone.core :as tk]
             [tilakone.util :as u]))
@@ -47,7 +47,7 @@
        (remove str/blank?)))
 
 (defn model
-  "Returns `{:states [...], :transitions [...]}` for the FSM:
+  "Returns `{:states [...], :transitions [...]}` for the machine:
 
   - each state: `{:id \"s0\", :name <the state name>, :label \"draft\",
     :details [\"...\"], :current? true/false}`, and for a substate the
@@ -63,26 +63,26 @@
   Ids are generated, as state names can be any values. Options:
 
   - `:value`: the current value, to mark its state as current. Read with
-    `tilakone.core/current-state`, so the FSM's `:state-path` etc. apply. With
-    substates, the innermost current states are marked.
+    `tilakone.core/current-state`, so the machine's `:state-path` etc. apply.
+    With substates, the innermost current states are marked.
   - `:guards?`, `:actions?`: show guards and actions, default `true`.
   - `:desc?`: show the states' `:desc`, default `true`.
   - `:label`: a function that returns the text for a state name, signal, guard
     or action, e.g. to show `{:type :notify, :to :reviewer}` as
     `notify reviewer`. Default `label`."
-  ([fsm] (model fsm nil))
-  ([fsm options]
+  ([machine] (model machine nil))
+  ([machine options]
    (let [options (merge {:guards? true, :actions? true, :desc? true, :label label} options)
          ; [parent-name state], depth first:
          states  ((fn walk [parent states]
                     (mapcat (fn [state]
                               (cons [parent state] (walk (:name state) (:states state))))
                             states))
-                  nil (:states fsm))
+                  nil (:states machine))
          ids     (into {} (map-indexed (fn [i [_ state]] [(:name state) (str "s" i)]) states))
          current (when (contains? options :value)
-                   ; Indexes the states, without checking the FSM, so an invalid FSM can be drawn too:
-                   (set (tk/active-states (u/compile-fsm fsm) (:value options))))]
+                   ; Indexes the states, without checking the machine, so an invalid machine can be drawn too:
+                   (set (tk/active-states (u/compile-machine machine) (:value options))))]
      {:states      (vec (for [[parent state] states]
                           (cond-> {:id       (ids (:name state))
                                    :name     (:name state)

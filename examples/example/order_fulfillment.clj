@@ -113,7 +113,7 @@
              ;; [:needs-approval limit]:
              :needs-approval {:desc   "Over the approval limit, and not approved yet"
                               :schema [:tuple [:= :needs-approval] pos-int?]
-                              :fn     (fn [fsm order] (and (over-limit? fsm order) (not (:approved? order))))}}
+                              :fn     (fn [machine order] (and (over-limit? machine order) (not (:approved? order))))}}
    :actions {:record-payment  {:fn (fn [{:keys [signal]} order] (update order :paid (fnil + 0) (:amount signal)))}
              :record-tracking {:fn (fn [{:keys [signal]} order] (assoc order :tracking (:tracking signal)))}
              :record-approval {:fn (fn [_ order] (assoc order :approved? true))}
@@ -229,7 +229,7 @@
 
   ;; The limit is checked by the guard's schema, when the variant is compiled:
   (registry/compile (with-approval default-process "10000") registry {:validation validation})
-  ;=> throws: invalid FSM: FSM does not match schema
+  ;=> throws: invalid state machine: state machine does not match schema
 
   ;; A small shop's orders aren't picked in our warehouse:
   (create-order! 3 :smallshop 80)

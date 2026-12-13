@@ -1,9 +1,9 @@
 (ns tilakone.perf
   "Benchmarks: lein perf"
   (:require [criterium.core :as cc]
-            [tilakone.fsms :as fsms]))
+            [tilakone.machines :as machines]))
 
 (defn -main [& _]
-  (doseq [[case-name f] (fsms/cases)]
+  (doseq [[case-name f] (machines/cases)]
     (println "\n###" case-name)
     (cc/quick-bench (f))))

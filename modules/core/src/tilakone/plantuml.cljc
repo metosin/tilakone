@@ -1,5 +1,5 @@
 (ns tilakone.plantuml
-  "FSMs as PlantUML state diagrams, like `malli.plantuml`."
+  "State machines as PlantUML state diagrams, like `malli.plantuml`."
   (:require [clojure.string :as str]
             [tilakone.diagram :as d]))
 
@@ -9,16 +9,16 @@
   (str/escape (str s) {\" "'", \newline " "}))
 
 (defn transform
-  "Returns the FSM as a PlantUML state diagram (`@startuml` ... `@enduml`).
+  "Returns the machine as a PlantUML state diagram (`@startuml` ... `@enduml`).
   States are labelled with their name, and described with their `:desc` and
   `:enter`, `:stay` and `:leave` guards and actions. Transitions are labelled
   with their signal (`*` for `tilakone.core/_`), guards and actions. A final
   state (`:type :final`) has a transition to `[*]`. Options as
   in `tilakone.diagram/model`, e.g. `:value` to highlight the value's current
   state."
-  ([fsm] (transform fsm nil))
-  ([fsm options]
-   (let [{:keys [transitions] :as model} (d/model fsm options)]
+  ([machine] (transform machine nil))
+  ([machine options]
+   (let [{:keys [transitions] :as model} (d/model machine options)]
      (with-out-str
        (println "@startuml")
        (letfn [(print-state [indent {:keys [id label details current? initial parallel? final?]}]
