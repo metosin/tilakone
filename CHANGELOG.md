@@ -83,7 +83,8 @@ migrate definitions and entities stored in a database.
   - `tk/explain` checks the structure: `:tilakone.core/unknown-initial-state`,
     `:tilakone.core/initial-in-parallel-state`, `:tilakone.core/parallel-without-substates`, `:tilakone.core/region-without-substates` and
     `:tilakone.core/unknown-state-type`. A value whose current state has substates, but no current one, throws
-    `:tilakone.core/compound-state`.
+    `:tilakone.core/compound-state`. The README's "Storing the state" describes which changes to a chart make stored
+    values invalid, and how to migrate them.
   - The `:tilakone.core/missing-transition` and `:tilakone.core/rejected-by-guard` errors have `:states`, all innermost
     states.
   - A substate's `:value-schema` is merged on top of its parents', and in a parallel state every region's applies.

@@ -482,11 +482,35 @@ the chart better than the map. "Start flat, add substates later" changes the
 shape of the current state: when `:draft` and `:in-review` are wrapped in a
 new parent `:open`, a stored `{:state :draft}` must become
 `{:state {:open :draft}}`, but a stored `#{:draft}` still works, as names are
-unique in the whole chart. Some changes break both: a stored state that gets
-substates of its own (a state with substates can't be the current state on
-its own), or a new parallel region, which needs a state of its own. So when
-you change a chart that has values stored, check them, e.g. with
-`tk/active-states`, which returns `nil` for a state that isn't valid.
+unique in the whole chart.
+
+Some changes break both shapes: a state that gets substates of its own (a
+state with substates can't be the current state on its own), a new parallel
+region (it needs a state of its own), and a renamed or removed state. A value
+stored before such a change isn't valid anymore: `tk/apply-signal` throws
+`:tilakone.core/compound-state` or `:tilakone.core/unknown-state`, and
+`tk/active-states` returns `nil`. Migrate the stored values together with
+the change, e.g. in the same deploy, or when a definition stored in a
+database is saved:
+
+```clj
+; :in-review got substates, so a document stored as {:state :in-review}
+; isn't valid anymore:
+(tk/active-states review-fsm {:state :in-review})
+;; => nil
+
+; Migrate it to the substate it's in now:
+(defn migrate [document]
+  (cond-> document
+    (= :in-review (:state document)) (assoc :state {:in-review :pending})))
+
+(tk/active-states review-fsm (migrate {:state :in-review}))
+;; => [:in-review :pending]
+```
+
+The person changing the chart knows what changed, so the migration is
+explicit, and tilakone keeps rejecting values whose state isn't complete.
+`tk/active-states` finds the values that still need migrating.
 
 To store the set, read and write it with the `:get-state` and `:set-state`
 options. They get the FSM too, for the conversion:
