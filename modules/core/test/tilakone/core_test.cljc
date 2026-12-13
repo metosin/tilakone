@@ -2,7 +2,7 @@
   (:require [clojure.test :refer [deftest is testing]]
             [matcher-combinators.test]
             [tilakone.core :as tk :refer [_]])
-  (:import (clojure.lang ExceptionInfo)))
+  #?(:clj (:import (clojure.lang ExceptionInfo))))
 
 (def states [{:name        :a
               :enter       {:guards  [:->a]
@@ -309,3 +309,22 @@
 
     (testing "transfers-to doesn't need :action!"
       (is (= :submitted (tk/transfers-to (assoc fsm :guard? (constantly true)) {:state :draft} :submit))))))
+
+(deftest guard-exceptions-test
+  (let [fsm (tk/compile {:states [{:name        :draft
+                                   :transitions [{:on :submit, :to :submitted, :guards [:fails]}
+                                                 {:on :submit, :to :rejected}]}
+                                  {:name :submitted}
+                                  {:name :rejected}]})]
+    (doseq [[desc error] [["ex-info" (ex-info "database is down" {:type ::db-down})]
+                          ["other errors" #?(:clj (RuntimeException. "database is down")
+                                             :cljs (js/Error. "database is down"))]]]
+      (testing (str desc " thrown by a guard propagate, and don't reject the transition")
+        (let [fsm (assoc fsm :guard? (fn [_ _] (throw error)))]
+          (doseq [[f-name f] [["apply-signal" #(tk/apply-signal fsm {:state :draft} :submit)]
+                              ["transition" #(tk/transition fsm {:state :draft} :submit)]
+                              ["transfers-to" #(tk/transfers-to fsm {:state :draft} :submit)]
+                              ["allowed-signals" #(tk/allowed-signals fsm {:state :draft} [:submit])]
+                              ["apply-guards" #(tk/apply-guards fsm {:state :draft} :submit)]]]
+            (testing f-name
+              (is (identical? error (try (f) nil (catch #?(:clj Throwable :cljs :default) e e)))))))))))

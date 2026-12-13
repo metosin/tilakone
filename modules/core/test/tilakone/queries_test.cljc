@@ -2,7 +2,7 @@
   (:require [clojure.test :refer [deftest is testing]]
             [matcher-combinators.test]
             [tilakone.core :as tk])
-  (:import (clojure.lang ExceptionInfo)))
+  #?(:clj (:import (clojure.lang ExceptionInfo))))
 
 (def fsm
   {:states  [{:name        :draft

@@ -42,7 +42,7 @@ jobs:
       run: lein test
 
   build-cljs:
-    name: ClojureScript compile
+    name: ClojureScript
 
     runs-on: ubuntu-latest
 
@@ -67,6 +67,8 @@ jobs:
         lein: 2.12.0
     - name: Compile tilakone.core with ClojureScript
       run: lein cljs-check
+    - name: Run the core tests with ClojureScript on Node
+      run: scripts/cljs-test
 
   test-docs:
     name: Documentation examples

@@ -1,0 +1,9 @@
+#!/bin/bash
+# Usage: scripts/cljs-test
+# Compiles the .cljc tests of the core module with ClojureScript, and runs them
+# on Node. Exits non-zero if a test fails.
+
+set -euo pipefail
+
+lein cljs-test
+node target/cljs-test/main.js

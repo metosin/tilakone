@@ -4,7 +4,7 @@
             [tilakone.core :as tk]
             [tilakone.fixtures :as f]
             [tilakone.validation :as v])
-  (:import (clojure.lang ExceptionInfo)))
+  #?(:clj (:import (clojure.lang ExceptionInfo))))
 
 (deftest explain-test
   (testing "valid FSMs have no errors"

@@ -273,6 +273,9 @@ Transitions, and the `:enter`, `:leave` and `:stay` of a state, can have
 - The second argument is the value. Guards return truthy to allow the
   transition, actions return the new value. After the actions, tilakone sets
   the new state in the value.
+- An exception thrown by a guard or action propagates to the caller, the
+  same way on the JVM and in ClojureScript. A guard that fails, e.g. because
+  its database is down, is an error, not a rejected transition.
 
 If no transition matches the signal, or guards reject every matching
 transition, `apply-signal` throws an `ex-info` with `:type`
