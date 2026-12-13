@@ -43,6 +43,7 @@
                             (s/optional-key :enter)        guards-and-actions
                             (s/optional-key :stay)         guards-and-actions
                             (s/optional-key :leave)        guards-and-actions
+                            (s/optional-key :type)         (s/eq :parallel)
                             (s/optional-key :initial)      StateName
                             (s/optional-key :states)       [(s/recursive state-ref)]
                             s/Keyword                      s/Any}

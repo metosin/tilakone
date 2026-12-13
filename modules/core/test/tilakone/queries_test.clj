@@ -27,7 +27,8 @@
             :signal     {:type :submit}
             :from       :draft
             :to         :in-review
-            :transition {:name :submit, :on :submit, :to :in-review, :guards [:has-title?]}}
+            :transition  {:name :submit, :on :submit, :to :in-review, :guards [:has-title?]}
+            :transitions [{:name :submit, :on :submit, :to :in-review, :guards [:has-title?]}]}
            (tk/transition fsm {:state :draft, :title "T"} {:type :submit}))))
 
   (testing "a transition that stays in the state"

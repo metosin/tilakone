@@ -262,3 +262,28 @@
       (is (thrown-match? ExceptionInfo
                          {:type :tilakone.core/invalid-value, :state {:approval :pending}}
                          (tk/apply-signal fsm {:state :draft, :items []} :submit))))))
+
+(def with-regions
+  {:states [{:name        :new
+             :transitions [{:on :start, :to :fulfillment}]}
+            {:name   :fulfillment
+             :type   :parallel
+             :states [{:name   :payment
+                       :states [{:name :unpaid}
+                                {:name :paid, :value-schema [:map [:paid-by :string]]}]}
+                      {:name   :shipping
+                       :states [{:name :packing}
+                                {:name :shipped, :value-schema [:map [:tracking :string]]}]}]}]})
+
+(deftest parallel-test
+  (testing "the FSM schema accepts parallel states"
+    (is (nil? (tk/explain with-regions {:validation (tkm/create)})))
+    (is (match? [{:type :tilakone.core/schema-error}]
+                (tk/explain (assoc-in with-regions [:states 1 :type] :concurrent) {:validation (tkm/create)}))))
+
+  (testing "a value matches the schemas of all its active states"
+    (let [schema (tkm/value-schema with-regions)]
+      (is (m/validate schema {:state {:fulfillment {:payment :unpaid, :shipping :packing}}}))
+      (is (not (m/validate schema {:state {:fulfillment {:payment :paid, :shipping :shipped}}, :paid-by "ann"})))
+      (is (m/validate schema {:state {:fulfillment {:payment :paid, :shipping :shipped}}, :paid-by "ann", :tracking "x"}))
+      (is (not (m/validate schema {:state {:fulfillment {:payment :paid}}, :paid-by "ann"}))))))

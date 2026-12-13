@@ -70,6 +70,20 @@
                                   (fmt "the :states of state [%s] must be a vector of states" (pr-str (:name state)))
                                   {:state (:name state)})
 
+                           (and (contains? state :type) (not= :parallel (:type state)))
+                           (error :tilakone.core/unknown-state-type
+                                  (fmt "state [%s] has unknown :type [%s], the only type is :parallel"
+                                       (pr-str (:name state))
+                                       (pr-str (:type state)))
+                                  {:state      (:name state)
+                                   :state-type (:type state)})
+
+                           (and (= :parallel (:type state)) (contains? state :initial))
+                           (error :tilakone.core/initial-in-parallel-state
+                                  (fmt "parallel state [%s] has :initial, but it's in all its substates"
+                                       (pr-str (:name state)))
+                                  {:state (:name state)})
+
                            (and (contains? state :initial)
                                 (not (some #(and (map? %) (= (:initial state) (:name %))) substates)))
                            (error :tilakone.core/unknown-initial-state
@@ -79,7 +93,19 @@
                                   {:state   (:name state)
                                    :initial (:initial state)}))]
          :when error]
-     error)))
+     error)
+    ; The regions of a parallel state have substates, so that the current
+    ; state can tell each region's current state:
+   (for [[_ _ state] (all-states states)
+         :when (and (map? state) (= :parallel (:type state)) (sequential? (:states state)))
+         region (:states state)
+         :when (and (map? region) (empty? (:states region)))]
+     (error :tilakone.core/region-without-substates
+            (fmt "region [%s] of parallel state [%s] has no substates"
+                 (pr-str (:name region))
+                 (pr-str (:name state)))
+            {:state  (:name state)
+             :region (:name region)}))))
 
 (defn- transition-errors [states]
   (let [states       (->> (all-states states) (map peek) (filter map?))

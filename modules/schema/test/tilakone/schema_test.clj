@@ -125,3 +125,22 @@
                          (tk/apply-signal (assoc fsm :action! (fn [_ v] v))
                                           {:state {:approval :pending}, :items [], :submitted-by "ann"}
                                           :approve))))))
+
+(deftest parallel-test
+  (let [fsm {:states [{:name   :fulfillment
+                       :type   :parallel
+                       :states [{:name   :payment
+                                 :states [{:name :unpaid, :transitions [{:on :pay, :to :paid}]}
+                                          {:name :paid, :value-schema {:paid-by s/Str, s/Keyword s/Any}}]}
+                                {:name   :shipping
+                                 :states [{:name :packing}]}]}]}]
+    (testing "the FSM schema accepts parallel states"
+      (is (nil? (tk/explain fsm {:validation (tks/create)})))
+      (is (match? [{:type :tilakone.core/schema-error}]
+                  (tk/explain (assoc-in fsm [:states 0 :type] :concurrent) {:validation (tks/create)}))))
+    (testing "a value matches the schemas of all its active states"
+      (is (thrown-match? ExceptionInfo
+                         {:type :tilakone.core/invalid-value}
+                         (tk/apply-signal (tk/compile fsm {:validation (tks/create)})
+                                          {:state {:fulfillment {:payment :unpaid, :shipping :packing}}}
+                                          :pay))))))

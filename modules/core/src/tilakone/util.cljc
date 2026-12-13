@@ -1,7 +1,7 @@
 (ns tilakone.util
-  #?@(:cljs
-      [(:require [goog.string :as gstring]
-                 [goog.string.format])]))
+  (:require [clojure.set :as set]
+            #?@(:cljs [[goog.string :as gstring]
+                       [goog.string.format]])))
 
 ;;
 ;; Generic utils:
@@ -51,15 +51,18 @@
 
 (defn- state-index
   "Indexes the states, and their substates in `:states`, by name: `:index` has
-  the states, and `:parent` the name of each substate's parent state. The first
-  state with a name wins, as in a linear search."
-  ([states] (state-index {:index {}, :parent {}} nil states))
+  the states, `:parent` the name of each substate's parent state, and `:order`
+  each state's position, depth first (document order). The first state with a
+  name wins, as in a linear search."
+  ([states] (state-index {:index {}, :parent {}, :order {}} nil states))
   ([acc parent states]
    (reduce (fn [acc state]
              (let [state-name (:name state)]
                (if (or (not (map? state)) (contains? (:index acc) state-name))
                  acc
-                 (cond-> (assoc-in acc [:index state-name] state)
+                 (cond-> (-> acc
+                             (assoc-in [:index state-name] state)
+                             (assoc-in [:order state-name] (count (:order acc))))
                    (some? parent) (assoc-in [:parent state-name] parent)
                    (sequential? (:states state)) (state-index state-name (:states state))))))
            acc
@@ -99,13 +102,20 @@
 
 ;;
 ;; Hierarchy: a state can have substates in `:states`. Names are unique in the
-;; whole tree, so a state's name tells its path from the top.
+;; whole tree, so a state's name tells its path from the top. A state with
+;; `:type :parallel` is in all its substates (regions) at once; otherwise it's
+;; in one of them.
 ;;
 
 (defn compound?
-  "`true` if the state has substates."
+  "`true` if the state has substates (also a parallel state)."
   [state]
   (boolean (seq (:states state))))
+
+(defn parallel?
+  "`true` if the state is a parallel state: in all its substates at once."
+  [state]
+  (and (= :parallel (:type state)) (compound? state)))
 
 (defn all-states
   "The states and their substates, depth first."
@@ -114,6 +124,11 @@
     (mapcat (fn [state]
               (cons state (when (map? state) (all-states (:states state)))))
             states)))
+
+(defn parent
+  "The name of the state's parent state, or `nil` for a top-level state."
+  [fsm state-name]
+  (-> fsm (compile-fsm) (compiled) :parent (get state-name)))
 
 (defn path
   "The names of the state's ancestors and the state, from the top, or `nil` if
@@ -126,18 +141,52 @@
           (recur (conj path p))
           (vec path))))))
 
-(defn initial-path
-  "The names of the states entered below the state when entering it: its
-  `:initial` substate (default its first), and that one's, down to a state
-  without substates. Empty for a state without substates."
+(defn in-order
+  "The state names in document order: depth first, parents before their
+  substates."
+  [fsm state-names]
+  (let [order (-> fsm (compile-fsm) (compiled) :order)]
+    (vec (sort-by #(get order %) state-names))))
+
+(defn- descendant?
+  "`true` if the state is below the ancestor. Every state is below `nil`, the
+  top."
+  [fsm state-name ancestor]
+  (or (nil? ancestor)
+      (boolean (some #{ancestor} (pop (path fsm state-name))))))
+
+(defn initial-substate
+  "The name of the state's `:initial` substate, default its first."
+  [state]
+  (if (contains? state :initial)
+    (:initial state)
+    (-> state :states first :name)))
+
+(defn entry-states
+  "The names of the states entered below the state when entering it,
+  outermost first: its `:initial` substate (default the first), and that
+  one's, down to states without substates; for a parallel state, all its
+  substates. Empty for a state without substates."
   [fsm state-name]
-  (loop [path [], s (state fsm state-name)]
-    (if (compound? s)
-      (let [child-name (if (contains? s :initial)
-                         (:initial s)
-                         (-> s :states first :name))]
-        (recur (conj path child-name) (state fsm child-name)))
-      path)))
+  (let [s (state fsm state-name)]
+    (cond
+      (parallel? s) (vec (mapcat (fn [region]
+                                   (cons (:name region) (entry-states fsm (:name region))))
+                                 (:states s)))
+      (compound? s) (let [child (initial-substate s)]
+                      (vec (cons child (entry-states fsm child))))
+      :else [])))
+
+(defn active-states
+  "The names of the active states of the internal context, a set: `:active`,
+  or the current state `:state` and its ancestors."
+  [fsm]
+  (or (:active fsm) (set (path fsm (:state fsm)))))
+
+(defn leaves
+  "The innermost of the active states, in document order."
+  [fsm active]
+  (in-order fsm (remove #(compound? (state fsm %)) active)))
 
 (defn- common-ancestor
   "The deepest state in both paths, or `nil` if they have none in common."
@@ -155,37 +204,67 @@
     path
     (vec (rest (drop-while #(not= state-name %) path)))))
 
+(defn- transition-domain
+  "The state whose substates a transition from `source` to `target` leaves and
+  enters: the deepest state in both paths, but not a parallel state, as only
+  part of a parallel state can't be left. `nil` for the top."
+  [fsm source target]
+  (loop [domain (common-ancestor (path fsm source) (path fsm target))]
+    (if (and (some? domain) (parallel? (state fsm domain)))
+      (recur (parent fsm domain))
+      domain)))
+
 (defn transition-plan
-  "What taking the transition of the `source` state does, when the current
-  state (the innermost one) is `(:state fsm)`:
+  "What taking the transition of the `source` state does, when the transition
+  was found from the innermost state `(:state fsm)`, and the active states are
+  `(active-states fsm)`:
 
-  - `:stay`: the states that stay, from the current state up to `source`,
-    when the transition has no `:to`, or its `:to` is the current state.
+  - `:stay`: the states that stay, from the innermost state up to `source`,
+    when the transition has no `:to`, or its `:to` is the innermost state.
   - `:exit`: the states left, innermost first.
-  - `:enter`: the states entered, outermost first, down to a state without
-    substates: a `:to` with substates enters its `:initial` substate.
-  - `:to`: the new current state, the innermost one.
+  - `:enter`: the states entered, outermost first, down to states without
+    substates: a state with substates enters its `:initial` substate, and a
+    parallel state all its substates.
+  - `:active`: the active states after.
+  - `:to`: the target state, or the innermost state when staying.
 
-  The states below the deepest state shared by the source's and the target's
-  paths are left and entered. So a transition to a substate of the source
-  doesn't leave the source, and a transition to an ancestor of the source
-  leaves the ancestor's substates and enters its initial substate again."
+  The active states below the transition's domain are left and entered: the
+  deepest state shared by the source's and the target's paths, or the state
+  around it if that's a parallel state. So a transition to a substate of the
+  source doesn't leave the source, and a transition to an ancestor of the
+  source leaves the ancestor's substates and enters its initial substate
+  again."
   [fsm source transition]
   (let [current (:state fsm)
-        active  (path fsm current)
+        active  (active-states fsm)
         target  (:to transition)]
     (if (or (nil? target) (= target current source))
-      {:stay (vec (reverse (drop-while #(not= source %) active)))
-       :exit []
-       :enter []
-       :to current}
-      (let [target-path (path fsm target)
-            domain      (common-ancestor (path fsm source) target-path)
-            enter       (into (below target-path domain) (initial-path fsm target))]
-        {:stay []
-         :exit (vec (reverse (below active domain)))
-         :enter enter
-         :to (or (peek enter) current)}))))
+      {:stay   (vec (reverse (drop-while #(not= source %) (path fsm current))))
+       :exit   []
+       :enter  []
+       :active active
+       :to     current}
+      (let [domain     (transition-domain fsm source target)
+            path-below (below (path fsm target) domain)
+            on-path?   (set path-below)
+            ; The target's substates, and the other substates of the parallel
+            ; states on the way to the target:
+            more       (concat (entry-states fsm target)
+                               (mapcat (fn [state-name]
+                                         (let [s (state fsm state-name)]
+                                           (when (and (not= state-name target) (parallel? s))
+                                             (->> (:states s)
+                                                  (map :name)
+                                                  (remove on-path?)
+                                                  (mapcat #(cons % (entry-states fsm %)))))))
+                                       path-below))
+            enter      (in-order fsm (distinct (concat path-below more)))
+            exit       (vec (rseq (in-order fsm (filter #(descendant? fsm % domain) active))))]
+        {:stay   []
+         :exit   exit
+         :enter  enter
+         :active (into (apply disj active exit) enter)
+         :to     target}))))
 
 ;;
 ;; Helper to find guards or actions:
@@ -219,14 +298,16 @@
   them as a separate argument, so it's not in the FSM. They get the `:signal`,
   the `:transition` being taken, and its target state as `:to-state` (the
   current state when the transition stays in it). `:state` is the name of the
-  current state. With substates, both are the innermost states, and `:source`
-  is the state whose transition is taken."
+  current state. With substates, `:state` is the innermost state the
+  transition was found from, `:source` the state whose transition it is, and
+  `:active` the set of active states."
   ([fsm signal transition] (callback-fsm fsm signal (:state fsm) transition))
   ([fsm signal source transition]
    (-> fsm
        (dissoc :value)
        (assoc :signal signal
               :source source
+              :active (active-states fsm)
               :transition transition
               :to-state (:to (transition-plan fsm source transition))))))
 
@@ -280,19 +361,38 @@
   (= signal on))
 
 (defn candidates
-  "The transitions that match the signal, as `{:source <state name>,
-  :transition <transition>}`: the current state's first, then its parent's,
-  up to the top, each in order."
+  "The transitions that match the signal, found from the innermost state
+  `leaf` (default the current state `(:state fsm)`), as `{:leaf <leaf>,
+  :source <state name>, :index <index in its :transitions>, :transition
+  <transition>}`: the leaf's first, then its parent's, up to the top, each in
+  order."
+  ([fsm signal] (candidates fsm signal (:state fsm)))
+  ([fsm signal leaf]
+   (let [match? (-> fsm :match? (or default-match?))]
+     (->> (path fsm leaf)
+          (rseq)
+          (mapcat (fn [source]
+                    (keep-indexed (fn [i transition]
+                                    (let [on (:on transition)]
+                                      (when (or (= on :tilakone.core/_)
+                                                (match? signal on))
+                                        {:leaf leaf, :source source, :index i, :transition transition})))
+                                  (:transitions (state fsm source)))))
+          (seq)))))
+
+(defn all-candidates
+  "The candidates (see `candidates`) of all innermost active states, in
+  document order, each transition once."
   [fsm signal]
-  (let [match? (-> fsm :match? (or default-match?))]
-    (->> (path fsm (:state fsm))
-         (reverse)
-         (mapcat (fn [source]
-                   (for [transition (:transitions (state fsm source))
-                         :let [on (:on transition)]
-                         :when (or (= on :tilakone.core/_)
-                                   (match? signal on))]
-                     {:source source, :transition transition})))
+  (let [active (active-states fsm)]
+    (->> (leaves fsm active)
+         (mapcat #(candidates (assoc fsm :state % :active active) signal %))
+         (reduce (fn [[seen acc] {:keys [source index] :as candidate}]
+                   (if (contains? seen [source index])
+                     [seen acc]
+                     [(conj seen [source index]) (conj acc candidate)]))
+                 [#{} []])
+         (second)
          (seq))))
 
 (defn get-transitions [fsm signal]
@@ -331,33 +431,83 @@
                      :state       state-name
                      :signal      signal
                      ; Every candidate transition, with the guard that rejected it:
-                     :transitions (mapv #(dissoc % :source) transition-checks)}))))
+                     :transitions (mapv #(select-keys % [:allow? :transition :rejected-by-guards])
+                                        transition-checks)}))))
 
-(defn select-transition
-  "The first candidate (see `candidates`) whose guards allow it, as
-  `{:source <state name>, :transition <transition>}`. A transition of a
-  substate is tried before its parent's, so a substate can handle a signal
-  differently, and a signal its transitions don't handle, or whose guards
-  reject it, goes to the parent. Throws if no transition matches the signal, or
-  the guards reject every one."
+(defn- conflicting?
+  "`true` if the two selected transitions leave some state both, or are the
+  same transition."
+  [a b]
+  (or (and (= (:source a) (:source b)) (= (:index a) (:index b)))
+      (boolean (seq (set/intersection (set (:exit (:plan a))) (set (:exit (:plan b))))))))
+
+(defn- remove-conflicts
+  "Of the selected transitions that leave the same states, keeps the earlier
+  one, unless the later one's source is a substate of the earlier ones'
+  sources: a substate's transition takes precedence over its parent's."
+  [fsm selected]
+  (reduce (fn [chosen candidate]
+            (let [conflicts (filter #(conflicting? % candidate) chosen)]
+              (cond
+                (empty? conflicts)
+                (conj chosen candidate)
+
+                (every? #(and (not= (:source %) (:source candidate))
+                              (descendant? fsm (:source candidate) (:source %)))
+                        conflicts)
+                (conj (into [] (remove (set conflicts)) chosen) candidate)
+
+                :else chosen)))
+          []
+          selected))
+
+(defn select-transitions
+  "The transitions to take for the signal, as candidates (see `candidates`)
+  with their `:plan` (see `transition-plan`). From each innermost active state,
+  in document order, the first candidate whose guards allow it: so a substate
+  can handle a signal differently, and a signal its transitions don't handle,
+  or whose guards reject it, goes to the parent. In a parallel state, each
+  region can take its own transition. Of transitions that would leave the same
+  states, the earlier one is taken, or the one of the substate.
+
+  Returns `{:selected [...]}`, or `{:missing? true}` if no transition matches
+  the signal, or `{:rejected [...]}` with the rejected candidates if the guards
+  reject every one."
   [fsm signal]
-  (let [candidates (or (candidates fsm signal)
-                       (missing-transition! fsm signal))
-        ; Stops at the first allowed transition, so the guards of the later
-        ; transitions are not run:
-        result     (reduce (fn [rejected candidate]
-                             (let [check (check-transition fsm signal candidate)]
-                               (if (:allow? check)
-                                 (reduced check)
-                                 (conj rejected check))))
-                           []
-                           candidates)]
-    (if (map? result)
-      (select-keys result [:source :transition])
-      (none-allowed! fsm signal result))))
+  (let [active   (active-states fsm)
+        per-leaf (for [leaf (leaves fsm active)
+                       :let [ctx (assoc fsm :state leaf :active active)]]
+                   [ctx (candidates ctx signal leaf)])]
+    (if (every? (comp empty? second) per-leaf)
+      {:missing? true}
+      (let [; Stops at the first allowed transition of each leaf, so the
+            ; guards of the later transitions are not run:
+            results  (vec (for [[ctx leaf-candidates] per-leaf
+                                :when (seq leaf-candidates)]
+                            (reduce (fn [rejected candidate]
+                                      (let [check (check-transition ctx signal candidate)]
+                                        (if (:allow? check)
+                                          (reduced (assoc check :plan (transition-plan ctx (:source check) (:transition check))))
+                                          (conj rejected check))))
+                                    []
+                                    leaf-candidates)))
+            selected (filter map? results)]
+        (if (seq selected)
+          {:selected (mapv #(dissoc % :allow?) (remove-conflicts fsm selected))}
+          {:rejected (vec (mapcat identity results))})))))
+
+(defn select-transitions!
+  "The `:selected` transitions of `select-transitions`. Throws if no
+  transition matches the signal, or the guards reject every one."
+  [fsm signal]
+  (let [{:keys [selected missing? rejected]} (select-transitions fsm signal)]
+    (cond
+      missing? (missing-transition! fsm signal)
+      rejected (none-allowed! fsm signal rejected)
+      :else selected)))
 
 (defn get-transition [fsm signal]
-  (:transition (select-transition fsm signal)))
+  (:transition (first (select-transitions! fsm signal))))
 
 ;;
 ;; Actions:
@@ -377,3 +527,17 @@
                (action! (assoc fsm :action action) value))
              value
              (get-transition-actions fsm source transition)))))
+
+(defn take-transitions
+  "Takes the selected transitions (see `select-transitions`) one by one, and
+  returns `{:value <the new value>, :active <the new active states>}`. With
+  `actions? false`, runs no actions, e.g. to find out where the transitions
+  lead."
+  [fsm signal selected actions?]
+  (reduce (fn [{:keys [value active]} {:keys [leaf source transition]}]
+            (let [ctx (assoc fsm :state leaf :active active :value value)]
+              {:value  (if actions? (apply-actions ctx signal source transition) value)
+               :active (:active (transition-plan ctx source transition))}))
+          {:value  (:value fsm)
+           :active (active-states fsm)}
+          selected))

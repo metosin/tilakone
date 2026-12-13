@@ -1,0 +1,173 @@
+(ns tilakone.parallel-test
+  (:require [clojure.test :refer [deftest is testing]]
+            [matcher-combinators.test]
+            [tilakone.core :as tk])
+  (:import (clojure.lang ExceptionInfo)))
+
+;; Each state logs its :enter and :leave actions, and transitions their own,
+;; so the tests can check what ran, in which order.
+
+(defn- state [state-name & {:as more}]
+  (merge {:name  state-name
+          :enter {:actions [[:enter state-name]]}
+          :leave {:actions [[:leave state-name]]}}
+         more))
+
+(def fsm
+  (tk/compile
+   {:states  [(state :new
+                     :transitions [{:on :start, :to :fulfillment}
+                                   {:on :prepaid, :to :paid}])
+              (state :fulfillment
+                     :type :parallel
+                     :transitions [{:on :cancel, :to :cancelled, :actions [:cancel]}]
+                     :states [(state :payment
+                                     :states [(state :unpaid
+                                                     :transitions [{:on :pay, :to :paid}
+                                                                   {:on :tick, :actions [:tick-payment]}])
+                                              (state :paid
+                                                     :transitions [{:on :rush, :to :express}])])
+                              (state :shipping
+                                     :states [(state :packing
+                                                     :transitions [{:on :ship, :to :shipped, :guards [[:in :paid]]}
+                                                                   {:on :tick, :actions [:tick-shipping]}])
+                                              (state :shipped
+                                                     :transitions [{:on :cancel, :to :returned}])
+                                              (state :express)
+                                              (state :returned)])])
+              (state :cancelled)]
+    :guard?  (fn [{:keys [guard active]} _]
+               (let [[kind state-name] guard]
+                 (case kind
+                   :in (contains? active state-name))))
+    :action! (fn [{:keys [action]} value] (update value :log (fnil conj []) action))}))
+
+(defn- apply-signals [value & signals]
+  (reduce #(tk/apply-signal fsm %1 %2) value signals))
+
+(def started {:state {:fulfillment {:payment :unpaid, :shipping :packing}}})
+
+(deftest enter-a-parallel-state-test
+  (testing "entering a parallel state enters all its regions"
+    (is (= {:state {:fulfillment {:payment :unpaid, :shipping :packing}}
+            :log   [[:leave :new]
+                    [:enter :fulfillment] [:enter :payment] [:enter :unpaid] [:enter :shipping] [:enter :packing]]}
+           (apply-signals {:state :new} :start))))
+
+  (testing "a transition to a state in a region enters the other regions' initial states"
+    (is (= {:state {:fulfillment {:payment :paid, :shipping :packing}}
+            :log   [[:leave :new]
+                    [:enter :fulfillment] [:enter :payment] [:enter :paid] [:enter :shipping] [:enter :packing]]}
+           (apply-signals {:state :new} :prepaid)))))
+
+(deftest regions-test
+  (testing "a signal one region handles changes only that region"
+    (is (= {:state {:fulfillment {:payment :paid, :shipping :packing}}
+            :log   [[:leave :unpaid] [:enter :paid]]}
+           (apply-signals started :pay))))
+
+  (testing "a signal both regions handle is handled by both, in order"
+    (is (= {:state {:fulfillment {:payment :unpaid, :shipping :packing}}
+            :log   [:tick-payment :tick-shipping]}
+           (apply-signals started :tick))))
+
+  (testing "a guard can check another region's state"
+    (is (thrown-match? ExceptionInfo
+                       {:type ::tk/rejected-by-guard}
+                       (apply-signals started :ship)))
+    (is (= {:fulfillment {:payment :paid, :shipping :shipped}}
+           (:state (apply-signals started :pay :ship))))))
+
+(deftest leave-a-parallel-state-test
+  (testing "the parallel state's transition leaves all regions, innermost and last first, once"
+    (is (= {:state :cancelled
+            :log   [[:leave :packing] [:leave :shipping] [:leave :unpaid] [:leave :payment] [:leave :fulfillment]
+                    :cancel [:enter :cancelled]]}
+           (apply-signals started :cancel))))
+
+  (testing "a region's own transition takes precedence over the parallel state's"
+    (is (= {:fulfillment {:payment :paid, :shipping :returned}}
+           (:state (apply-signals started :pay :ship :cancel)))))
+
+  (testing "a transition from one region to another leaves and enters the whole parallel state"
+    (is (= {:state {:fulfillment {:payment :unpaid, :shipping :express}}
+            :log   [[:leave :packing] [:leave :shipping] [:leave :paid] [:leave :payment] [:leave :fulfillment]
+                    [:enter :fulfillment] [:enter :payment] [:enter :unpaid] [:enter :shipping] [:enter :express]]}
+           (apply-signals {:state {:fulfillment {:payment :paid, :shipping :packing}}} :rush)))))
+
+(deftest current-state-test
+  (testing "every region must have its current state"
+    (is (thrown-match? ExceptionInfo
+                       {:type ::tk/unknown-state}
+                       (apply-signals {:state {:fulfillment {:payment :unpaid}}} :pay)))
+    (is (thrown-match? ExceptionInfo
+                       {:type ::tk/unknown-state}
+                       (apply-signals {:state {:fulfillment {:payment :unpaid, :shipping :paid}}} :pay)))
+    (is (thrown-match? ExceptionInfo
+                       {:type ::tk/compound-state}
+                       (apply-signals {:state :fulfillment} :pay)))))
+
+(deftest queries-test
+  (testing "active-states in document order"
+    (is (= [:fulfillment :payment :unpaid :shipping :packing] (tk/active-states fsm started))))
+
+  (testing "in-state?"
+    (is (tk/in-state? fsm started :unpaid))
+    (is (tk/in-state? fsm started :shipping))
+    (is (not (tk/in-state? fsm started :paid))))
+
+  (testing "transfers-to"
+    (is (= {:fulfillment {:payment :paid, :shipping :packing}} (tk/transfers-to fsm started :pay)))
+    (is (= :cancelled (tk/transfers-to fsm started :cancel)))
+    (is (nil? (tk/transfers-to fsm started :ship))))
+
+  (testing "allowed-signals"
+    (is (= [:pay :tick :cancel] (tk/allowed-signals fsm started [:pay :ship :tick :cancel :rush]))))
+
+  (testing "transitions of every region, each once"
+    (is (= [:pay :tick :cancel :ship :tick]
+           (map :on (tk/transitions fsm started)))))
+
+  (testing "transition reports every transition taken"
+    (is (match? {:to          {:fulfillment {:payment :unpaid, :shipping :packing}}
+                 :transitions [{:actions [:tick-payment]} {:actions [:tick-shipping]}]}
+                (tk/transition fsm started :tick)))))
+
+(deftest leaves-test
+  (is (= #{:unpaid :packing} (tk/state->leaves fsm (:state started))))
+  (is (= (:state started) (tk/leaves->state fsm #{:unpaid :packing})))
+  (testing "not a valid state"
+    (is (nil? (tk/leaves->state fsm #{:unpaid})))
+    (is (nil? (tk/leaves->state fsm #{:unpaid :paid :packing})))))
+
+(deftest nested-parallel-test
+  (let [fsm {:states [{:name        :off
+                       :transitions [{:on :on, :to :on}]}
+                      {:name        :on
+                       :initial     :both
+                       :transitions [{:on :off, :to :off}]
+                       :states      [{:name :idle}
+                                     {:name   :both
+                                      :type   :parallel
+                                      :states [{:name   :a
+                                                :states [{:name :a1, :transitions [{:on :next, :to :a2}]}
+                                                         {:name :a2}]}
+                                               {:name   :b
+                                                :states [{:name :b1}
+                                                         {:name :b2}]}]}]}]}]
+    (is (= {:state {:on {:both {:a :a1, :b :b1}}}} (tk/apply-signal fsm {:state :off} :on)))
+    (is (= {:state {:on {:both {:a :a2, :b :b1}}}} (tk/apply-signal fsm {:state {:on {:both {:a :a1, :b :b1}}}} :next)))
+    (is (= {:state :off} (tk/apply-signal fsm {:state {:on {:both {:a :a1, :b :b1}}}} :off)))))
+
+(deftest validation-test
+  (is (nil? (tk/explain fsm)))
+  (testing "regions have substates"
+    (is (match? [{:type ::tk/region-without-substates, :state :p, :region :a}]
+                (tk/explain {:states [{:name :p, :type :parallel, :states [{:name :a}
+                                                                           {:name :b, :states [{:name :b1}]}]}]}))))
+  (testing "a parallel state has no :initial"
+    (is (match? [{:type ::tk/initial-in-parallel-state, :state :p}]
+                (tk/explain {:states [{:name :p, :type :parallel, :initial :b, :states [{:name :b, :states [{:name :b1}]}]}]}))))
+  (testing "unknown :type"
+    (is (match? [{:type ::tk/unknown-state-type, :state :p, :state-type :concurrent}]
+                (tk/explain {:states [{:name :p, :type :concurrent}]})))))

@@ -152,3 +152,74 @@
                 "  s1 --> s0 : cancel"
                 "  s3 --> s2 : approve")
          (mermaid/transform nested))))
+
+(def with-regions
+  {:states [{:name        :fulfillment
+             :type        :parallel
+             :transitions [{:on :cancel, :to :cancelled}]
+             :states      [{:name   :payment
+                            :states [{:name :unpaid, :transitions [{:on :pay, :to :paid, :guards [[:in :x]]}]}
+                                     {:name :paid}]}
+                           {:name   :shipping
+                            :states [{:name :packing}]}]}
+            {:name :cancelled}]})
+
+(deftest parallel-model-test
+  (is (= [{:id "s0", :name :fulfillment, :parallel? true, :current? false}
+          {:id "s1", :name :payment, :initial "s2", :parent "s0", :current? false}
+          {:id "s2", :name :unpaid, :parent "s1", :current? true}
+          {:id "s3", :name :paid, :parent "s1", :current? false}
+          {:id "s4", :name :shipping, :initial "s5", :parent "s0", :current? false}
+          {:id "s5", :name :packing, :parent "s4", :current? true}
+          {:id "s6", :name :cancelled, :current? false}]
+         (map #(dissoc % :label :details)
+              (:states (d/model with-regions {:value {:state {:fulfillment {:payment :unpaid, :shipping :packing}}}}))))))
+
+(deftest parallel-mermaid-test
+  (is (= (lines "stateDiagram-v2"
+                "  state \"fulfillment\" as s0"
+                "  state s0 {"
+                "    state \"payment\" as s1"
+                "    state s1 {"
+                "      [*] --> s2"
+                "      state \"unpaid\" as s2"
+                "      state \"paid\" as s3"
+                "    }"
+                "    --"
+                "    state \"shipping\" as s4"
+                "    state s4 {"
+                "      [*] --> s5"
+                "      state \"packing\" as s5"
+                "    }"
+                "  }"
+                "  state \"cancelled\" as s6"
+                "  s0 --> s6 : cancel"
+                ; Colons are escaped, as a colon starts a label:
+                "  s2 --> s3 : pay [[#58;in #58;x]]")
+         (mermaid/transform with-regions))))
+
+(deftest parallel-plantuml-test
+  (is (= (lines "@startuml"
+                "state \"fulfillment\" as s0 {"
+                "  state \"payment\" as s1 {"
+                "    [*] --> s2"
+                "    state \"unpaid\" as s2"
+                "    state \"paid\" as s3"
+                "  }"
+                "  --"
+                "  state \"shipping\" as s4 {"
+                "    [*] --> s5"
+                "    state \"packing\" as s5"
+                "  }"
+                "}"
+                "state \"cancelled\" as s6"
+                "s0 --> s6 : cancel"
+                "s2 --> s3 : pay [[:in :x]]"
+                "@enduml")
+         (plantuml/transform with-regions))))
+
+(deftest parallel-dot-test
+  (let [dot (dot/transform with-regions)]
+    (is (str/includes? dot "subgraph cluster_s1 {"))
+    (is (str/includes? dot "style=\"rounded,dashed\""))
+    (is (str/includes? dot "s2 -> s6 [label=\"cancel\", ltail=\"cluster_s0\"]"))))

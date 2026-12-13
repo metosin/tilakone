@@ -20,19 +20,25 @@
    (let [{:keys [transitions] :as model} (d/model fsm options)]
      (with-out-str
        (println "@startuml")
-       ((fn print-states [indent parent-id]
-          (doseq [{:keys [id label details current? initial]} (d/children model parent-id)]
-            (println (str indent "state \"" (text label) "\" as " id (when current? " #FFD966")
-                          ; A state with substates is a composite state:
-                          (when initial " {")))
-            (when initial
-              (println (str indent "  [*] --> " initial))
-              (print-states (str indent "  ") id)
-              (println (str indent "}")))
-            ; After a composite state's block, not in it:
-            (doseq [detail details]
-              (println (str indent id " : " (text detail))))))
-        "" nil)
+       (letfn [(print-state [indent {:keys [id label details current? initial parallel?]}]
+                 (println (str indent "state \"" (text label) "\" as " id (when current? " #FFD966")
+                               ; A state with substates is a composite state:
+                               (when (or initial parallel?) " {")))
+                 (when (or initial parallel?)
+                   (if parallel?
+                     ; Its regions, separated by --:
+                     (doseq [[i region] (map-indexed vector (d/children model id))]
+                       (when (pos? i) (println (str indent "  --")))
+                       (print-state (str indent "  ") region))
+                     (do (println (str indent "  [*] --> " initial))
+                         (doseq [child (d/children model id)]
+                           (print-state (str indent "  ") child))))
+                   (println (str indent "}")))
+                 ; After a composite state's block, not in it:
+                 (doseq [detail details]
+                   (println (str indent id " : " (text detail)))))]
+         (doseq [state (d/children model nil)]
+           (print-state "" state)))
        (doseq [{:keys [from to label]} transitions]
          (println (str from " --> " to " : " (text label))))
        (println "@enduml")))))

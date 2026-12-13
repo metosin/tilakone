@@ -53,6 +53,7 @@
                              [:enter {:optional true} guards-and-actions]
                              [:stay {:optional true} guards-and-actions]
                              [:leave {:optional true} guards-and-actions]
+                             [:type {:optional true} [:enum :parallel]]
                              [:initial {:optional true} :any]
                              [:states {:optional true} [:sequential [:ref ::state]]]]]
      [:map
@@ -87,40 +88,59 @@
     (and (= :map (m/type base)) (= :map (m/type state-schema))) (mu/merge base state-schema)
     :else [:and base state-schema]))
 
+(defn- configurations
+  "Every combination of active states the FSM can be in, each in document
+  order, as `tilakone.core/active-states` returns them."
+  [fsm states]
+  (mapcat (fn [state]
+            (let [state-name (:name state)]
+              (cond
+                (u/parallel? state)
+                (map #(into [state-name] cat %)
+                     (reduce (fn [combinations region]
+                               (for [c combinations, r (configurations fsm [region])]
+                                 (conj c r)))
+                             [[]]
+                             (:states state)))
+
+                (u/compound? state)
+                (map #(into [state-name] %) (configurations fsm (:states state)))
+
+                :else [[state-name]])))
+          states))
+
 (defn value-schema
   "Returns the Malli schema of the FSM's values, or `nil` if neither the FSM nor
-  its states have a `:value-schema`: a `:multi` on the value's current state
-  (read with `tilakone.core/current-state`), where each state's schema is the
-  FSM's `:value-schema` with the state's own `:value-schema` merged on top.
-  With substates, the schemas of the states the value is in are merged from
-  the top: a value in `{:awaiting-approval :pending}` matches the FSM's, the
-  `:awaiting-approval` state's and the `:pending` state's schemas.
+  its states have a `:value-schema`: a `:multi` on the value's active states
+  (read with `tilakone.core/active-states`), where each one's schema is the
+  FSM's `:value-schema` with the `:value-schema`s of the states merged on top,
+  from the top: a value in `{:awaiting-approval :pending}` matches the FSM's,
+  the `:awaiting-approval` state's and the `:pending` state's schemas.
 
       (value-schema {:value-schema [:map [:title :string]]
                      :states       [{:name :draft}
                                     {:name :in-review, :value-schema [:map [:amount pos-int?]]}]})
       ;=> [:multi {:dispatch ...}
-      ;    [:draft [:map [:title :string]]]
-      ;    [:in-review [:map [:title :string] [:amount pos-int?]]]]
+      ;    [[:draft] [:map [:title :string]]]
+      ;    [[:in-review] [:map [:title :string] [:amount pos-int?]]]]
 
-  The `:multi` dispatches on the name of the innermost current state.
+  With parallel states, there's an entry for every combination of their
+  regions' states.
 
   Options: `:value-schema`, the base schema if the FSM has none, e.g. from code."
   ([fsm] (value-schema fsm nil))
   ([fsm options]
    (let [base   (some-> (or (:value-schema fsm) (:value-schema options)) (m/schema))
-         states (u/all-states (:states fsm))
          ; Indexes the states, without checking the FSM:
          fsm    (u/compile-fsm fsm)]
-     (when (or base (some :value-schema states))
-       (into [:multi {:dispatch (fn [value] (peek (tk/active-states fsm value)))}]
-             (for [state states
-                   :when (not (u/compound? state))]
-               [(:name state)
+     (when (or base (some :value-schema (u/all-states (:states fsm))))
+       (into [:multi {:dispatch (fn [value] (tk/active-states fsm value))}]
+             (for [active (configurations fsm (:states fsm))]
+               [active
                 (or (reduce (fn [schema state-name]
                               (combine schema (some-> (u/state fsm state-name) :value-schema (m/schema))))
                             base
-                            (u/path fsm (:name state)))
+                            active)
                     :any)]))))))
 
 (defn registry-schemas
