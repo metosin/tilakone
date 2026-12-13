@@ -40,7 +40,8 @@ Status: maintained again, preparing a new release.
 
 ## Usage
 
-Tested with Clojure `1.12` on Java 11, 17, 21 and 25. The core also compiles with ClojureScript.
+Tested with Clojure `1.12` on Java 11, 17, 21 and 25. Also tested with ClojureScript and on
+[babashka](https://babashka.org) (`bb test`).
 
 The next version isn't released yet. To try it, install it to your local Maven
 repository with `lein install`.

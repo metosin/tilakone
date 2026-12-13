@@ -14,7 +14,7 @@
             [clojure.test.check.properties :as prop]
             [tilakone.core :as tk]
             [tilakone.reference-model :as r])
-  (:import (clojure.lang ExceptionInfo)))
+  #?(:clj (:import (clojure.lang ExceptionInfo))))
 
 ;;
 ;; Generating statecharts:

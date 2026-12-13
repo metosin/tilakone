@@ -8,10 +8,13 @@
             [tilakone.diagram-test]
             [tilakone.eventless-test]
             [tilakone.final-test]
+            [tilakone.generative-test]
             [tilakone.hierarchy-test]
+            [tilakone.malli-test]
             [tilakone.parallel-test]
             [tilakone.queries-test]
             [tilakone.registry-test]
+            [tilakone.schema-test]
             [tilakone.util-test]
             [tilakone.validation-test]))
 
@@ -26,10 +29,13 @@
                'tilakone.diagram-test
                'tilakone.eventless-test
                'tilakone.final-test
+               'tilakone.generative-test
                'tilakone.hierarchy-test
+               'tilakone.malli-test
                'tilakone.parallel-test
                'tilakone.queries-test
                'tilakone.registry-test
+               'tilakone.schema-test
                'tilakone.util-test
                'tilakone.validation-test))
 

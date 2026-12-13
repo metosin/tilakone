@@ -30,7 +30,7 @@
                                   [org.clojure/test.check "1.1.3"]]}
              ;; Only Clojure, without Malli and Schema: lein check-no-deps
              :no-deps {:dependencies [[org.clojure/clojure "1.12.8"]]}
-             ;; Checks that the .cljc sources compile with ClojureScript: lein cljs-check
+             ;; Runs the tests with ClojureScript on Node: scripts/cljs-test
              :cljs {:dependencies [[org.clojure/clojurescript "1.12.145"]]}
              ;; Benchmarks with criterium: lein perf
              :perf {:source-paths ["perf"]
@@ -52,10 +52,7 @@
             ;; without the provided deps, to check they don't need them:
             "check-no-deps" ["with-profile" "-provided,-dev,+no-deps" "run" "-m" "clojure.main" "-e"
                              "(require 'tilakone.core 'tilakone.diagram 'tilakone.dot 'tilakone.mermaid 'tilakone.plantuml 'tilakone.registry 'tilakone.util 'tilakone.validation)"]
-            "cljs-check" ["with-profile" "+cljs" "run" "-m" "cljs.main"
-                          "-t" "node" "-d" "target/cljs/out" "-o" "target/cljs/main.js"
-                          "-c" "tilakone.cljs-check"]
-            ;; Compiles the core tests for Node; scripts/cljs-test also runs them:
+            ;; Compiles the tests for Node; scripts/cljs-test also runs them:
             "cljs-test"  ["with-profile" "+cljs" "run" "-m" "cljs.main"
                           "-t" "node" "-d" "target/cljs-test/out" "-o" "target/cljs-test/main.js"
                           "-c" "tilakone.cljs-test-runner"]

@@ -1,0 +1,20 @@
+;; Runs the tests on babashka: bb test
+;; Keep the versions in sync with project.clj.
+{:paths ["src" "test"]
+ :deps {prismatic/schema {:mvn/version "1.4.2"}
+        metosin/malli {:mvn/version "0.20.4"}
+        nubank/matcher-combinators {:mvn/version "3.11.0"}}
+ :tasks
+ {test {:doc "Run the tests, but not the examples (test/example)"
+        :requires ([babashka.fs :as fs]
+                   [clojure.string :as str]
+                   [clojure.test :as t])
+        :task (let [nss (sort (for [f (fs/glob "test" "tilakone/**_test.{clj,cljc}")]
+                                (-> (str (fs/strip-ext (fs/relativize "test" f)))
+                                    (str/replace "/" ".")
+                                    (str/replace "_" "-")
+                                    symbol)))
+                    _   (apply require nss)
+                    {:keys [fail error]} (apply t/run-tests nss)]
+                (when (pos? (+ fail error))
+                  (System/exit 1)))}}}

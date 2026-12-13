@@ -6,7 +6,7 @@
             [tilakone.fixtures :as f]
             [tilakone.schema :as tks]
             [tilakone.validation :as v])
-  (:import (clojure.lang ExceptionInfo)))
+  #?(:clj (:import (clojure.lang ExceptionInfo))))
 
 (def shape-invalid-in-invalid
   "State machines in f/invalid that don't match the schema already."
@@ -92,6 +92,29 @@
     (let [machine (tk/compile (dissoc order :value-schema) {:validation (tks/create)})]
       (is (= {:state :shipped, :paid-by "ann"}
              (tk/apply-signal machine {:state :paid, :paid-by "ann"} {:type :ship, :by "ann"}))))))
+
+(def closing
+  {:value-schema {:items [s/Str], s/Keyword s/Any}
+   :states       [{:name        :open
+                   :transitions [{:on :close, :to :closed}]}
+                  {:name         :closed
+                   :value-schema (s/pred #(seq (:items %)) 'has-items?)}]})
+
+(deftest non-map-value-schema-test
+  (testing "a state's schema that isn't a map is checked together with the base, not merged"
+    (let [machine (tk/compile closing {:validation (tks/create)})]
+      (is (= {:state :closed, :items ["a"]}
+             (tk/apply-signal machine {:state :open, :items ["a"]} :close)))
+      (testing "the state's own schema"
+        (is (thrown-match? ExceptionInfo
+                           {:type ::tk/invalid-value, :state :closed, :errors [{:type ::tk/schema-error}]}
+                           (tk/apply-signal machine {:state :open, :items []} :close))))
+      (testing "the base schema, with the error of the failing key"
+        (is (thrown-match? ExceptionInfo
+                           {:type   ::tk/invalid-value
+                            :state  :closed
+                            :errors [{:type ::tk/schema-error, :schema-errors {:items some?}}]}
+                           (tk/apply-signal machine {:state :open, :items [1]} :close)))))))
 
 (def nested
   {:value-schema {:items [s/Str], s/Keyword s/Any}

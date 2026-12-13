@@ -2,14 +2,7 @@
   "Structural checks of a state machine, without dependencies. The shape of the
   data (which keys, which types) is described by the optional schema namespaces
   (tilakone.schema, tilakone.malli); these checks are about how the parts fit
-  together."
-  #?@(:cljs
-      [(:require [goog.string :as gstring]
-                 [goog.string.format])]))
-
-(defn- fmt [& args]
-  #?(:clj  (apply format args)
-     :cljs (apply gstring/format args)))
+  together.")
 
 (defn- error [type message data]
   (assoc data :type type :message message))
@@ -39,8 +32,8 @@
     ; Every state is a map with a :name:
    (keep (fn [[parent i state]]
            (let [where (if (some? parent)
-                         (fmt "substate of [%s] at index %d" (pr-str parent) i)
-                         (fmt "state at index %d" i))
+                         (str "substate of [" (pr-str parent) "] at index " i)
+                         (str "state at index " i))
                  data  (cond-> {:index i}
                          (some? parent) (assoc :parent parent))]
              (cond
@@ -59,7 +52,7 @@
         (keep (fn [[state-name n]]
                 (when (> n 1)
                   (error :tilakone.core/duplicate-state
-                         (fmt "state [%s] is defined %d times" (pr-str state-name) n)
+                         (str "state [" (pr-str state-name) "] is defined " n " times")
                          {:state state-name})))))
     ; :states of a state is a vector of states, and its :initial one of them:
    (for [[_ _ state] (all-states states)
@@ -68,49 +61,47 @@
                error     (cond
                            (and (contains? state :states) (not (sequential? substates)))
                            (error :tilakone.core/invalid-states
-                                  (fmt "the :states of state [%s] must be a vector of states" (pr-str (:name state)))
+                                  (str "the :states of state [" (pr-str (:name state)) "] must be a vector of states")
                                   {:state (:name state)})
 
                            (and (contains? state :type) (not (#{:parallel :final} (:type state))))
                            (error :tilakone.core/unknown-state-type
-                                  (fmt "state [%s] has unknown :type [%s], the types are :parallel and :final"
-                                       (pr-str (:name state))
-                                       (pr-str (:type state)))
+                                  (str "state [" (pr-str (:name state)) "] has unknown :type [" (pr-str (:type state)) "],"
+                                       " the types are :parallel and :final")
                                   {:state      (:name state)
                                    :state-type (:type state)})
 
                            (and (= :final (:type state))
                                 (some #(seq (get state %)) [:states :transitions :always :done]))
                            (error :tilakone.core/invalid-final-state
-                                  (fmt "final state [%s] has %s, but a final state has no substates or transitions"
-                                       (pr-str (:name state))
-                                       (pr-str (filterv #(seq (get state %)) [:states :transitions :always :done])))
+                                  (str "final state [" (pr-str (:name state)) "] has "
+                                       (pr-str (filterv #(seq (get state %)) [:states :transitions :always :done]))
+                                       ", but a final state has no substates or transitions")
                                   {:state (:name state)
                                    :keys  (filterv #(seq (get state %)) [:states :transitions :always :done])})
 
                            (and (seq (:done state)) (empty? substates))
                            (error :tilakone.core/done-without-substates
-                                  (fmt "state [%s] has :done transitions, but no substates, so it's never done"
-                                       (pr-str (:name state)))
+                                  (str "state [" (pr-str (:name state)) "] has :done transitions,"
+                                       " but no substates, so it's never done")
                                   {:state (:name state)})
 
                            (and (= :parallel (:type state)) (empty? substates))
                            (error :tilakone.core/parallel-without-substates
-                                  (fmt "parallel state [%s] has no substates" (pr-str (:name state)))
+                                  (str "parallel state [" (pr-str (:name state)) "] has no substates")
                                   {:state (:name state)})
 
                            (and (= :parallel (:type state)) (contains? state :initial))
                            (error :tilakone.core/initial-in-parallel-state
-                                  (fmt "parallel state [%s] has :initial, but it's in all its substates"
-                                       (pr-str (:name state)))
+                                  (str "parallel state [" (pr-str (:name state)) "] has :initial,"
+                                       " but it's in all its substates")
                                   {:state (:name state)})
 
                            (and (contains? state :initial)
                                 (not (some #(and (map? %) (= (:initial state) (:name %))) substates)))
                            (error :tilakone.core/unknown-initial-state
-                                  (fmt "state [%s] has :initial [%s], which is not one of its substates"
-                                       (pr-str (:name state))
-                                       (pr-str (:initial state)))
+                                  (str "state [" (pr-str (:name state)) "] has :initial [" (pr-str (:initial state)) "],"
+                                       " which is not one of its substates")
                                   {:state   (:name state)
                                    :initial (:initial state)}))]
          :when error]
@@ -122,9 +113,7 @@
          region (:states state)
          :when (and (map? region) (empty? (:states region)))]
      (error :tilakone.core/region-without-substates
-            (fmt "region [%s] of parallel state [%s] has no substates"
-                 (pr-str (:name region))
-                 (pr-str (:name state)))
+            (str "region [" (pr-str (:name region)) "] of parallel state [" (pr-str (:name state)) "] has no substates")
             {:state  (:name state)
              :region (:name region)}))))
 
@@ -141,10 +130,8 @@
            :when (and (some? to)
                       (not (known-state? to)))]
        (error :tilakone.core/unknown-target-state
-              (fmt "state [%s] has transition [%s] to unknown state [%s]"
-                   (pr-str (:name state))
-                   (transition-label transition)
-                   (pr-str to))
+              (str "state [" (pr-str (:name state)) "] has transition [" (transition-label transition) "]"
+                   " to unknown state [" (pr-str to) "]")
               {:state      (:name state)
                :transition transition
                :to         to}))
@@ -156,23 +143,21 @@
            :when (contains? state k)
            error      (if-not (sequential? eventless)
                         [(error (if (= :always k) :tilakone.core/invalid-always :tilakone.core/invalid-done)
-                                (fmt "the %s of state [%s] must be a vector of transitions" k (pr-str (:name state)))
+                                (str "the " k " of state [" (pr-str (:name state)) "] must be a vector of transitions")
                                 {:state (:name state)})]
                         (for [transition eventless]
                           (cond
                             (nil? (:to transition))
                             (error :tilakone.core/eventless-without-target
-                                   (fmt "state [%s] has %s transition [%s] without :to"
-                                        (pr-str (:name state))
-                                        k
-                                        (transition-label transition))
+                                   (str "state [" (pr-str (:name state)) "] has " k
+                                        " transition [" (transition-label transition) "] without :to")
                                    {:state      (:name state)
                                     :transition transition})
 
                             (and (= :always k) (= (:to transition) (:name state)) (empty? (:guards transition)))
                             (error :tilakone.core/eventless-loop
-                                   (fmt "state [%s] has :always transition to itself without guards, which would loop"
-                                        (pr-str (:name state)))
+                                   (str "state [" (pr-str (:name state)) "] has :always transition to itself"
+                                        " without guards, which would loop")
                                    {:state      (:name state)
                                     :transition transition}))))
            :when error]
@@ -190,7 +175,7 @@
   (when (and (contains? machine :unhandled)
              (not (#{:throw :ignore} (:unhandled machine))))
     [(error :tilakone.core/invalid-unhandled
-            (fmt ":unhandled must be :throw or :ignore, not %s" (pr-str (:unhandled machine)))
+            (str ":unhandled must be :throw or :ignore, not " (pr-str (:unhandled machine)))
             {:unhandled (:unhandled machine)})]))
 
 (defn errors

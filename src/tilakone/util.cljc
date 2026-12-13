@@ -1,9 +1,7 @@
 (ns tilakone.util
   "Internal: the implementation of `tilakone.core`. No compatibility promise:
   these functions can change or go away in any release. Use `tilakone.core`."
-  (:require [clojure.set :as set]
-            #?@(:cljs [[goog.string :as gstring]
-                       [goog.string.format]])))
+  (:require [clojure.set :as set]))
 
 ;;
 ;; Generic utils:
@@ -14,10 +12,6 @@
           (when (pred? v)
             v))
         coll))
-
-(defn- fmt [& args]
-  #?(:clj  (apply format args)
-     :cljs (apply gstring/format args)))
 
 ;;
 ;; State:
@@ -415,11 +409,8 @@
 ;;
 
 (defn- missing-fn! [type fn-key data-key data machine]
-  (throw (ex-info (fmt "%s %s in state [%s], but the state machine has no %s function"
-                       (name data-key)
-                       (pr-str data)
-                       (pr-str (-> machine :state))
-                       fn-key)
+  (throw (ex-info (str (name data-key) " " (pr-str data) " in state [" (pr-str (-> machine :state)) "],"
+                       " but the state machine has no " fn-key " function")
                   {:type    type
                    :state   (-> machine :state)
                    :signal  (-> machine :signal)
@@ -559,9 +550,7 @@
 
 (defn- missing-transition [machine signal]
   (let [[states label] (error-states machine)]
-    {:message (fmt "missing transition from state %s with signal [%s]"
-                   (str "[" label "]")
-                   (pr-str signal))
+    {:message (str "missing transition from state [" label "] with signal [" (pr-str signal) "]")
      :data    {:type   :tilakone.core/missing-transition
                ; The first innermost state, and all of them:
                :state  (first states)
@@ -570,9 +559,7 @@
 
 (defn- none-allowed [machine signal transition-checks]
   (let [[states label] (error-states machine)]
-    {:message (fmt "transition from state %s with signal [%s] forbidden by guard(s)"
-                   (str "[" label "]")
-                   (pr-str signal))
+    {:message (str "transition from state [" label "] with signal [" (pr-str signal) "] forbidden by guard(s)")
      :data    {:type        :tilakone.core/rejected-by-guard
                ; The first innermost state, and all of them:
                :state       (first states)
