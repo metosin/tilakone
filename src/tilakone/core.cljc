@@ -304,12 +304,10 @@
   "`true` if the value is done: its current state is a top-level final state
   (`:type :final`). A final state has no transitions, so a signal to a done
   value throws `:tilakone.core/missing-transition`, or with `:unhandled
-  :ignore`, leaves it as it is. The `options` are those of `compile`, see
-  there how they are used at runtime."
-  ([machine value] (done? machine value nil))
-  ([machine value options]
-   (let [machine (prepare machine options)]
-     (u/final? (u/state machine (first (active-states machine value)))))))
+  :ignore`, leaves it as it is."
+  [machine value]
+  (let [machine (compile machine)]
+    (u/final? (u/state machine (first (active-states machine value))))))
 
 (defn state->leaves
   "The names of the innermost active states of the current state, as a set,

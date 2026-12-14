@@ -65,6 +65,9 @@
     (is (not (tk/done? order-machine {:state {:fulfillment {:payment :paid, :shipping :shipped}}})))
     (is (tk/done? order-machine {:state :completed})))
 
+  (testing "the state is read as the machine was compiled to read it"
+    (is (tk/done? (tk/compile order-machine {:state-path :status}) {:status :completed})))
+
   (testing "a done value has no transitions"
     (is (thrown-match? ExceptionInfo
                        {:type ::tk/missing-transition}

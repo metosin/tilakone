@@ -56,7 +56,7 @@ migrate definitions and entities stored in a database.
   `:tilakone.core/compile-only-option` for them. (A per-call `:validation`, e.g. from `registry/options`, checked and
   compiled the whole machine on every call, about 60 times as slow for a 200-state machine in the benchmarks.)
   `registry/runtime-options` gives a registry's `:guard?` and `:action!` for the runtime functions; `registry/options`
-  is for `tk/compile`. `transitions`, `active-states` and `in-state?` take no options. An option with a `nil` value
+  is for `tk/compile`. `transitions`, `active-states`, `in-state?` and `done?` take no options. An option with a `nil` value
   isn't given, so `{:state-path nil}` keeps the default. ([#54](https://github.com/metosin/tilakone/issues/54))
 - `tk/explain` checks that the parts of a machine fit together and returns the errors (`tk/validate` returns a boolean):
   duplicate states, transitions to undefined states. It checks only the data, so
