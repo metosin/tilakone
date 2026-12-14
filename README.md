@@ -194,8 +194,9 @@ metadata, only as a cache: storing the machine in a database and reading it
 back, `(into {} machine)`, or serializing it drops it, and the machine is
 compiled again on each call, with the same behaviour, as the options,
 `:validation` included, are in the map. Changing its `:states` (e.g. with
-`tk/assoc-state`) makes it stale. Compile the machine after loading it, and
-keep the compiled one.
+`tk/assoc-state`), its `:initial`, `:validation` or schemas, or how the state is
+read makes it stale, so it's checked and compiled again. Compile the machine
+after loading it, and keep the compiled one.
 
 `apply-signal`, `transition`, `apply-guards`, `transfers-to`,
 `explain-signal` and `allowed-signals` take the runtime options as an optional last argument:

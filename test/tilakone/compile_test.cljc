@@ -154,6 +154,28 @@
         (is (nil? (tk/transfers-to machine value :submit)))
         (is (= :submitted (tk/transfers-to machine value :submit options)))))))
 
+(deftest checked-keys-make-the-compiled-data-stale-test
+  (testing "changing a key the checks depend on compiles the machine again, so it's checked again"
+    (let [calls      (atom 0)
+          validation (fn [_] (swap! calls inc) nil)
+          machine    (tk/compile definition {:validation validation})]
+      (doseq [[k x] {:guard-schema  [:enum :has-title?]
+                     :action-schema [:enum :mark-submitted]
+                     :signal-schema :keyword
+                     :value-schema  [:map]
+                     :initial       :submitted}]
+        (reset! calls 0)
+        (let [changed (assoc machine k x)]
+          (is (not (u/compiled? changed)) (str k))
+          (tk/compile changed)
+          (is (= 1 @calls) (str k))))))
+
+  (testing "an invalid :initial added to a compiled machine is reported"
+    (is (thrown-match? ExceptionInfo
+                       {:type   ::tk/invalid-machine
+                        :errors [{:type ::tk/unknown-initial-state}]}
+                       (tk/compile (assoc (tk/compile definition) :initial :unknown))))))
+
 (deftest option-keys-test
   (testing "the runtime options don't change what the machine is compiled from"
     (is (not-any? (set @#'u/source-keys) v/runtime-option-keys)))
