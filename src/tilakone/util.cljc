@@ -718,14 +718,28 @@
 
 (declare batch-actions*)
 
+(defn- invalid-action-result! [ctx action]
+  (throw (ex-info (str "action " (pr-str action) " in state [" (pr-str (:state ctx)) "] returned nil:"
+                       " an action returns the new value, e.g. (do (send-email!) value) after a side effect")
+                  {:type       :tilakone.core/invalid-action-result
+                   :action     action
+                   :state      (:state ctx)
+                   :signal     (:signal ctx)
+                   :transition (:transition ctx)})))
+
 (defn- run-actions
   "Calls `action!` with each `[ctx action]` in turn, the callback context and
-  the action, and returns the new value."
+  the action, and returns the new value. An action that turns a value into
+  `nil` throws: it lost the value, e.g. by returning the result of a side
+  effect."
   [action! value ctx-actions]
   (reduce (fn [value [ctx action]]
             (when-not action!
               (missing-fn! :tilakone.core/missing-action-fn :action! :action action ctx))
-            (action! (assoc ctx :action action) value))
+            (let [new-value (action! (assoc ctx :action action) value)]
+              (when (and (nil? new-value) (some? value))
+                (invalid-action-result! ctx action))
+              new-value))
           value
           ctx-actions))
 

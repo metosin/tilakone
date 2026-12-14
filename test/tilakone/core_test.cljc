@@ -341,6 +341,45 @@
     (testing "transfers-to doesn't need :action!"
       (is (= :submitted (tk/transfers-to (assoc machine :guard? (constantly true)) {:state :draft} :submit))))))
 
+(deftest invalid-action-result-test
+  (let [machine (tk/compile {:states  [{:name        :draft
+                                        :transitions [{:on :submit, :to :submitted, :actions [:notify]}]}
+                                       {:name  :submitted
+                                        :enter {:actions [:notify]}}]
+                             :action! (fn [{:keys [action]} value]
+                                        (when-not (= :notify action) value))})]
+    (testing "an action that loses the value throws"
+      (is (thrown-match? ExceptionInfo
+                         {:type       ::tk/invalid-action-result
+                          :action     :notify
+                          :state      :draft
+                          :signal     :submit
+                          :transition {:on :submit, :to :submitted}}
+                         (tk/apply-signal machine {:state :draft, :title "Report"} :submit)))
+      (is (thrown-with-msg? ExceptionInfo
+                            #"action :notify in state \[:draft\] returned nil: an action returns the new value"
+                            (tk/apply-signal machine {:state :draft, :title "Report"} :submit))))
+
+    (testing "also in the queries that run actions, and in enter actions"
+      (is (thrown-match? ExceptionInfo
+                         {:type ::tk/invalid-action-result}
+                         (tk/explain-signal machine {:state :draft} :submit)))
+      (is (thrown-match? ExceptionInfo
+                         {:type ::tk/invalid-action-result, :action :notify}
+                         (tk/start machine {:title "Report"} :submitted))))
+
+    (testing "an action that gets nil may return nil"
+      (is (= {:state :submitted} (tk/start machine nil :submitted))))))
+
+(deftest invalid-set-state-result-test
+  (let [machine (tk/compile {:states    [{:name :draft, :transitions [{:on :submit, :to :submitted}]}
+                                         {:name :submitted}]
+                             :get-state (fn [_ value] (:status value))
+                             :set-state (fn [_ _ _] nil)})]
+    (is (thrown-match? ExceptionInfo
+                       {:type ::tk/invalid-set-state-result, :state :submitted}
+                       (tk/apply-signal machine {:status :draft} :submit)))))
+
 (deftest guard-exceptions-test
   (let [machine (tk/compile {:states [{:name        :draft
                                        :transitions [{:on :submit, :to :submitted, :guards [:fails]}

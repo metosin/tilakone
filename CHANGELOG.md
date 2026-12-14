@@ -79,6 +79,10 @@ migrate definitions and entities stored in a database.
 - Running a guard without `:guard?` or an action without `:action!` throws `:tilakone.core/missing-guard-fn` /
   `:tilakone.core/missing-action-fn` with the state, signal and guard or action. Before, it failed with a
   NullPointerException, or in ClojureScript the guard silently rejected the transition.
+- An action that returns `nil` for a value that isn't `nil` throws `:tilakone.core/invalid-action-result` with the
+  action, state, signal and transition, and a `:set-state` that returns `nil` throws
+  `:tilakone.core/invalid-set-state-result`. Before, the value was silently replaced with just the state, e.g.
+  `{:state :sent}`, by an action that returned the result of a side effect.
 - New namespace `tilakone.malli`: Malli schemas for state machines. Both schema namespaces have `create`, returning a
   validation for the `:validation` option, and `machine-schema`.
 - A machine can describe its own data with schemas: `:guard-schema` and `:action-schema` are checked with the machine,

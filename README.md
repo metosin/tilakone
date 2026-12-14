@@ -344,7 +344,10 @@ Transitions, and the `:enter`, `:leave` and `:stay` of a state, can have
   context's.
 - The second argument is the value. Guards return truthy to allow the
   transition, actions return the new value. After the actions, tilakone sets
-  the new state in the value.
+  the new state in the value. An action that returns `nil` for a value that
+  isn't `nil` throws `:tilakone.core/invalid-action-result`, as the value
+  would be lost: after a side effect, return the value,
+  `(do (send-email! doc) doc)`.
 - An exception thrown by a guard or action propagates to the caller, the
   same way on the JVM and in ClojureScript. A guard that fails, e.g. because
   its database is down, is an error, not a rejected transition.
