@@ -1,8 +1,9 @@
 (ns tilakone.validation
-  "Structural checks of a state machine, without dependencies. The shape of the
-  data (which keys, which types) is described by the optional schema namespaces
-  (tilakone.schema, tilakone.malli); these checks are about how the parts fit
-  together.")
+  "Structural checks of a state machine, without dependencies, so nothing in a
+  definition is silently ignored: which keys each map has (see `known-keys`),
+  maps and vectors where tilakone reads them, and how the parts fit together.
+  The optional schema namespaces (tilakone.schema, tilakone.malli) check the
+  types of the values too, and your guards, actions and schemas.")
 
 (defn- error [type message data]
   (assoc data :type type :message message))
@@ -117,6 +118,120 @@
             {:state  (:name state)
              :region (:name region)}))))
 
+;; The keys tilakone uses. Other keys are reported, so a misspelled key isn't
+;; silently ignored: your own keys must be namespaced, e.g. `:ui/color`.
+
+(def runtime-option-keys
+  "The options the runtime functions of `tilakone.core` take: they don't change
+  what the machine is compiled from."
+  [:guard? :action! :match? :unhandled])
+
+(def compile-only-keys
+  "The options only `tilakone.core/compile` (and `explain` and `validate`)
+  take: they change how the machine is checked, or how the state is read and
+  written."
+  [:validation :state-path :get-state :set-state])
+
+(def option-keys
+  "The options of `tilakone.core/compile` that are added to the machine."
+  (into runtime-option-keys compile-only-keys))
+
+(def schema-keys
+  "The keys of the schemas a machine can describe its own data with, see
+  `tilakone.malli` and `tilakone.schema`."
+  [:guard-schema :action-schema :signal-schema :value-schema])
+
+(def known-keys
+  "The keys tilakone uses in each kind of map of a machine. `errors` reports
+  other unqualified keys as `:tilakone.core/unknown-key`, so a misspelled key
+  isn't silently ignored: your own keys must be namespaced, e.g. `:ui/color`.
+  The schemas of `tilakone.malli` and `tilakone.schema` have the same keys.
+
+  - `:machine`: the machine, with its options and schemas
+  - `:state`: a state
+  - `:transition`: a transition in `:transitions`
+  - `:eventless`: a transition in `:always` or `:done`
+  - `:guards-and-actions`: `:enter`, `:leave` and `:stay` of a state"
+  {:machine            (into [:states :initial] (concat option-keys schema-keys))
+   :state              [:name :desc :value-schema :transitions :always :done :enter :leave :stay :type :initial :states]
+   :transition         [:name :desc :on :to :guards :actions]
+   :eventless          [:name :desc :to :guards :actions]
+   :guards-and-actions [:guards :actions]})
+
+(defn- unknown-keys [m known]
+  (let [known (set known)]
+    (not-empty (vec (remove #(or (contains? known %) (qualified-keyword? %)) (keys m))))))
+
+(defn- unknown-key-errors
+  "An error for the unknown keys of `m`, if it has any. `what` names it in the
+  message, and `data` tells where it is."
+  [m what kind data]
+  (let [known (get known-keys kind)]
+    (when-let [unknown (unknown-keys m known)]
+      [(error :tilakone.core/unknown-key
+              (str what " has unknown " (if (= 1 (count unknown)) "key " "keys ")
+                   (apply str (interpose ", " (map pr-str unknown)))
+                   ": the keys are " (apply str (interpose ", " (map pr-str known)))
+                   ", and your own keys must be namespaced, e.g. :my/key")
+              (assoc data :keys unknown, :known known))])))
+
+(defn- map-errors
+  "The errors of a map of the machine, e.g. a transition: not a map, unknown
+  keys, a transition without `:on`, or `:guards` and `:actions` that aren't
+  sequential. `what` names it in the messages, `kind` is its key in
+  `known-keys`, and `data` tells where it is."
+  [m what kind data]
+  (if-not (map? m)
+    [(error :tilakone.core/invalid-shape (str what " must be a map, not " (pr-str m))
+            (assoc data :expected :map, :value m))]
+    (concat
+     (unknown-key-errors m what kind data)
+     (when (and (= :transition kind) (not (contains? m :on)))
+       [(error :tilakone.core/missing-key
+               (str what " has no :on: give the signal it's taken on, or tk/_ for any signal")
+               (assoc data :key :on))])
+     (for [k [:guards :actions]
+           :when (and (contains? m k) (not (sequential? (get m k))))]
+       (error :tilakone.core/invalid-shape
+              (str "the " k " of " what " must be a vector, not " (pr-str (get m k)))
+              (assoc data :key k, :expected :sequential, :value (get m k)))))))
+
+(defn- shape-errors
+  "The keys and kinds of the states, their transitions and `:enter`, `:leave`
+  and `:stay`: what tilakone would otherwise silently ignore."
+  [states]
+  (for [[_ _ state] (all-states states)
+        :when (map? state)
+        :let [state-name (:name state)
+              where      (str "state [" (pr-str state-name) "]")]
+        error (concat
+               (unknown-key-errors state where :state {:state state-name})
+               (when (and (contains? state :transitions) (not (sequential? (:transitions state))))
+                 [(error :tilakone.core/invalid-shape
+                         (str "the :transitions of " where " must be a vector of transitions, not " (pr-str (:transitions state)))
+                         {:state state-name, :key :transitions, :expected :sequential, :value (:transitions state)})])
+               ; A non-sequential :always or :done is reported with the eventless checks:
+               (for [[k kind]   [[:transitions :transition] [:always :eventless] [:done :eventless]]
+                     :when (sequential? (get state k))
+                     transition (get state k)
+                     error      (map-errors transition
+                                            (str (when (not= :transitions k) (str k " "))
+                                                 "transition [" (if (map? transition) (transition-label transition) (pr-str transition)) "]"
+                                                 " of " where)
+                                            kind
+                                            {:state state-name, :transition transition})]
+                 error)
+               (for [k     [:enter :leave :stay]
+                     :when (contains? state k)
+                     error (map-errors (get state k) (str "the " k " of " where) :guards-and-actions
+                                       {:state state-name, :key k})]
+                 error))]
+    error))
+
+(defn- machine-key-errors [machine]
+  ; :state and :value are reported by instance-errors:
+  (unknown-key-errors (dissoc machine :state :value) "the state machine" :machine {}))
+
 (defn- transition-errors [states]
   (let [states       (->> (all-states states) (map peek) (filter map?))
         known-state? (->> states (map :name) (set))]
@@ -197,8 +312,10 @@
                ":states must be a vector of states"
                {})]
        (concat (state-errors states)
+               (shape-errors states)
                (transition-errors states)
                (initial-errors machine states)
+               (machine-key-errors machine)
                (instance-errors machine)
                (unhandled-errors machine))))))
 
@@ -234,21 +351,6 @@
   #?(:clj Object :cljs default)
   (-checks [_ _] nil))
 
-(def runtime-option-keys
-  "The options the runtime functions of `tilakone.core` take: they don't change
-  what the machine is compiled from."
-  [:guard? :action! :match? :unhandled])
-
-(def compile-only-keys
-  "The options only `tilakone.core/compile` (and `explain` and `validate`)
-  take: they change how the machine is checked, or how the state is read and
-  written."
-  [:validation :state-path :get-state :set-state])
-
-(def option-keys
-  "The options of `tilakone.core/compile` that are added to the machine."
-  (into runtime-option-keys compile-only-keys))
-
 (defn with-options
   "The machine with the options added. An option with a `nil` value isn't
   given."
@@ -260,12 +362,14 @@
 
 (defn explain
   "The errors of the machine: from its `:validation` (or the option's) first,
-  and if it finds none, from `errors`. The options are added to the machine
-  first."
+  with the unknown keys from `errors`, which the schemas don't report, and if
+  it finds none, from `errors`. The options are added to the machine first."
   [machine options]
   (let [machine (with-options machine options)]
     (or (when-let [validation (:validation machine)]
-          (seq ((-explainer validation) machine)))
+          (when-let [schema-errors (seq ((-explainer validation) machine))]
+            (concat schema-errors
+                    (filter #(= :tilakone.core/unknown-key (:type %)) (errors machine)))))
         (errors machine))))
 
 (defn valid?

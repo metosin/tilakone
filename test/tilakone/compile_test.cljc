@@ -119,7 +119,7 @@
     (let [validation (fn [_] nil)
           machine    (tk/compile definition {:validation validation})]
       (is (identical? validation (:validation machine)))
-      (doseq [m [(into {} machine) (merge {:extra 1} machine) (with-meta machine nil)]]
+      (doseq [m [(into {} machine) (merge {:my/extra 1} machine) (with-meta machine nil)]]
         (is (not (u/compiled? m)))
         (is (identical? validation (:validation (tk/compile m)))))))
 

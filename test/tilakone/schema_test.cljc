@@ -10,7 +10,21 @@
 
 (def shape-invalid-in-invalid
   "State machines in f/invalid that don't match the schema already."
-  #{"states not a vector" "state without name"})
+  #{"states not a vector" "state without name" "transition without :on" "transitions not a vector"
+    "eventless guards not a vector" ":enter not a map"})
+
+(defn- map-keys
+  "The specific keys of a Schema map, without the `s/Keyword` of your own keys."
+  [schema]
+  (set (keep #(when (s/specific-key? %) (s/explicit-schema-key %)) (keys schema))))
+
+(deftest known-keys-test
+  (testing "the schemas have the keys the core checks know, so the lists don't drift apart"
+    (is (= (set (:machine v/known-keys)) (map-keys tks/Machine)))
+    (is (= (set (:state v/known-keys)) (map-keys tks/State)))
+    (is (= (set (:transition v/known-keys)) (map-keys tks/Transition)))
+    (is (= (set (:eventless v/known-keys)) (map-keys tks/EventlessTransition)))
+    (is (= (set (:guards-and-actions v/known-keys)) (map-keys tks/GuardsAndActions)))))
 
 (deftest create-test
   (let [validation (tks/create)]

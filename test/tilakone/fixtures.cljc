@@ -35,6 +35,11 @@
    "without guards and actions"   {:states [{:name :a, :transitions [{:on :x, :to :b}]}
                                             {:name :b, :transitions [{:on :x, :to :a}]}]}
    "definition without functions" (dissoc document :guard? :action!)
+   "own namespaced keys"          (-> document
+                                      (assoc-in [:states 0 :ui/color] "grey")
+                                      (assoc-in [:states 0 :transitions 0 :ui/button] "Submit")
+                                      (assoc-in [:states 1 :enter :audit/log?] true)
+                                      (assoc :my/version 3))
    "any values as state names"    {:states [{:name "green", :transitions [{:on "TIMER", :to "yellow"}]}
                                             {:name "yellow", :transitions [{:on "TIMER", :to "green"}]}]}
    "custom match?"                {:states [{:name :a, :transitions [{:on #{:x :y}}]}]
@@ -85,6 +90,34 @@
    {:machine (update document :states conj {:transitions []})
     :types   #{::tk/invalid-state}}
 
+   "misspelled transition key"
+   {:machine (assoc-in document [:states 0 :transitions 0 :too] :submitted)
+    :types   #{::tk/unknown-key}}
+
+   "misspelled state key"
+   {:machine (update-in document [:states 2] assoc :transitons [])
+    :types   #{::tk/unknown-key}}
+
+   "misspelled machine key"
+   {:machine (assoc document :intial :draft)
+    :types   #{::tk/unknown-key}}
+
+   "transition without :on"
+   {:machine (assoc-in document [:states 2 :transitions] [{:to :draft}])
+    :types   #{::tk/missing-key}}
+
+   "transitions not a vector"
+   {:machine (assoc-in document [:states 2 :transitions] {:on :x})
+    :types   #{::tk/invalid-shape}}
+
+   "eventless guards not a vector"
+   {:machine (assoc-in document [:states 2 :always] [{:to :draft, :guards :has-title?}])
+    :types   #{::tk/invalid-shape}}
+
+   ":enter not a map"
+   {:machine (assoc-in document [:states 1 :enter] [:notify])
+    :types   #{::tk/invalid-shape}}
+
    "several errors"
    {:machine (-> document
                  (update :states conj {:name :draft, :transitions []})
@@ -94,8 +127,5 @@
 (def invalid-shape
   "State machines whose parts fit together, but whose data has the wrong shape. Only the
   schema namespaces reject these."
-  {"transition without :on" (assoc-in document [:states 2 :transitions] [{:to :draft}])
-   "transitions not a vector" (assoc-in document [:states 2 :transitions] {:on :x})
-   "guard? not a function"    (assoc document :guard? :not-a-function)
-   "desc not a string"        (assoc-in document [:states 0 :desc] 42)
-   "eventless guards not a vector" (assoc-in document [:states 2 :always] [{:to :draft, :guards :has-title?}])})
+  {"guard? not a function" (assoc document :guard? :not-a-function)
+   "desc not a string"     (assoc-in document [:states 0 :desc] 42)})

@@ -230,12 +230,29 @@ action without its function throws `:tilakone.core/missing-guard-fn` or
 ;     :transition {:on :x, :to :b}})
 ```
 
+The machine, its states and transitions can have only the keys tilakone uses,
+so a misspelled key isn't silently ignored: a transition with `:too` instead of
+`:to` would otherwise stay in its state. Your own keys, e.g. for a UI, must be
+namespaced, like `:ui/color`, which also leaves the plain keys free for the
+keys tilakone adds later:
+
+```clj
+(->> (tk/explain {:states [{:name :a, :transitions [{:on :x, :too :a}]}]})
+     (map (juxt :type :keys)))
+;; => ([:tilakone.core/unknown-key [:too]])
+
+(tk/explain {:states [{:name :a, :ui/color "grey", :transitions [{:on :x, :ui/button "Go"}]}]})
+;; => nil
+```
+
 `tk/compile`, and so every function given an uncompiled machine, throws an
 `ex-info` with `:type` `:tilakone.core/invalid-machine` and the same `:errors`
 if the machine is invalid.
 
-The shape of the data (which keys, which types) can be checked with the
-optional schema namespaces, `tilakone.malli` (Malli) or `tilakone.schema`
+A value of the wrong kind is reported too, e.g. `:enter [:notify]` instead of
+`:enter {:actions [:notify]}`, which would run nothing: nothing in a definition
+is silently ignored. The types of the values, e.g. that a `:desc` is a string,
+and your own data can be checked with the optional schema namespaces, `tilakone.malli` (Malli) or `tilakone.schema`
 (Prismatic Schema). Tilakone doesn't depend on either: add the one you use. Like reitit coercion,
 their `create` returns a validation for the `:validation` option. Its errors
 are reported first, and its fast validator is used, with the explainer only

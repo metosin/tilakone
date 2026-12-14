@@ -137,6 +137,60 @@ in an admin UI or built by another system. Some things make that work well:
   `tk/merge-states` to make each customer's machine, as
   [order_fulfillment.clj](../examples/example/order_fulfillment.clj) does.
 
+## Checking a definition: the core, or a schema?
+
+A definition is checked in two layers. The core makes sure nothing in a
+definition is silently ignored; the schemas check the types and your own data.
+The keys and kinds are checked in both.
+
+**The core, always.** `tilakone.validation/errors`, which `tk/explain`,
+`tk/validate` and `tk/compile` run, has no dependencies, so it holds for every
+user:
+
+- **Keys:** the machine, its states, transitions and `:enter`, `:leave` and
+  `:stay` have only the keys tilakone uses (`tilakone.validation/known-keys`),
+  and a transition in `:transitions` has an `:on`.
+- **Kinds:** maps and vectors where tilakone reads them: `:transitions`,
+  `:guards` and `:actions` are vectors, and transitions and `:enter`, `:leave`
+  and `:stay` are maps.
+- **References:** how the parts fit together: transition targets, `:initial`
+  states, substates of parallel states, final states.
+
+**The schemas, if you add one.** `tilakone.malli` and `tilakone.schema` check
+the types that tilakone doesn't read (`:desc` is a string, `:guard?` a
+function), your guards and actions with `:guard-schema` and `:action-schema`,
+and signals and values at runtime. A guard or an action is your data, which
+only your `:guard?` and `:action!` read, so its shape is for your schema, e.g.
+a registry entry's `:schema`.
+
+**Why the core checks keys and kinds.** A wrong key or kind isn't an error at
+runtime, it's ignored: a transition with `:too` instead of `:to` stays in its
+state, one without `:on` never matches, and `:enter [:notify]` runs nothing.
+These are the mistakes that are hardest to notice, so the core catches them
+without a schema library.
+
+**Your own keys are namespaced.** A definition can carry your data: its id or
+version when it's stored, a button's label or a state's color for a UI, an
+editor's positions. The plain keys are tilakone's, so a version of tilakone can
+add a key, e.g. `:after`, without clashing with yours. For that to hold for
+every user, the core checks it, not an optional schema. It's also strict from
+the start on purpose: relaxing a check later breaks nobody, adding one breaks
+stored definitions.
+
+**Why the schemas stay open.** The schemas' maps could be closed, as Malli's
+`::m/default` and Schema's key predicates can still allow the namespaced keys,
+but that would report each typo again, from each library and with its own
+message. The core's errors have the same shape whatever the validation: an
+unknown key is `:tilakone.core/unknown-key` with the `:keys` and the `:known`
+ones. With a `:validation`, `tk/explain` reports its errors with the unknown
+keys, which the schemas don't report, so both are fixed in one go.
+
+**The cost: the key lists are in three places,** the core and both schemas, as
+the schemas describe the whole shape. Tests compare them (`known-keys-test` in
+`malli_test` and `schema_test`), so a key added to one and forgotten in another
+fails the build. The schemas aren't generated from the lists, as they also
+give each value's type and whether it's required.
+
 ## Offering signals: a query flag for guards?
 
 Not in tilakone, but proposed in

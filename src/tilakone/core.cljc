@@ -19,8 +19,18 @@
 (defn explain
   "Checks the machine, and returns a seq of errors, or `nil` if it's valid. Each
   error is a map with `:type`, `:message` and data about where the error is.
-  Checks that the parts fit together:
+  Checks the keys and that the parts fit together:
 
+  - the machine, its states, transitions and `:enter`, `:leave` and `:stay`
+    have only the keys tilakone uses (`:tilakone.core/unknown-key`, with the
+    `:keys` and the `:known` ones, see `tilakone.validation/known-keys`), so a
+    misspelled key isn't silently ignored: your own keys must be namespaced,
+    e.g. `:ui/color`
+  - `:transitions`, `:always`, `:done`, `:guards` and `:actions` are vectors,
+    and transitions and `:enter`, `:leave` and `:stay` are maps
+    (`:tilakone.core/invalid-shape`)
+  - every transition in `:transitions` has an `:on`
+    (`:tilakone.core/missing-key`)
   - `:states` is a vector of maps, each with a `:name`
   - no two states have the same name (`:tilakone.core/duplicate-state`)
   - every transition's `:to` is a defined state (`:tilakone.core/unknown-target-state`)
@@ -40,8 +50,9 @@
   value whose current state isn't defined throws `:tilakone.core/unknown-state`.
 
   Takes the options of `compile`. With `:validation`, e.g. from
-  `tilakone.malli/create` or `tilakone.schema/create` to also check the shape of
-  the data and your own data, its errors are returned first, without the checks
+  `tilakone.malli/create` or `tilakone.schema/create` to also check the types
+  of the values and your own data, its errors are returned first, with the
+  unknown keys, which the schemas don't report, and without the other checks
   above."
   ([machine] (explain machine nil))
   ([machine options]

@@ -59,17 +59,16 @@
   (let [seen    (atom [])
         machine {:states  [{:name :a, :transitions [{:on :go, :to :b, :guards [:g], :actions [:x]}]}
                            {:name :b}]
-                 ; The machine's own keys, also ones named like the context's:
-                 :source  :db-v3
-                 :signal  :not-a-signal
+                 ; The machine's own keys, namespaced, so they never clash with the context's:
+                 :my/source :db-v3
                  :guard?  (fn [ctx _] (swap! seen conj ctx) true)
                  :action! (fn [ctx value] (swap! seen conj ctx) value)}]
     (tk/apply-signal machine {:state :a} :go)
     (testing "the context has the call's keys, and the machine under :machine"
       (is (match? [{:guard :g, :signal :go, :source :a, :state :a, :to-state :b, :transition {:on :go}
-                    :machine {:source :db-v3, :signal :not-a-signal}}
+                    :machine {:my/source :db-v3}}
                    {:action :x, :signal :go, :source :a
-                    :machine {:source :db-v3, :signal :not-a-signal}}]
+                    :machine {:my/source :db-v3}}]
                   @seen)))
     (testing "the machine in the context is the definition, without the internal keys"
       (is (every? #(not-any? (set (keys (:machine %))) [:value :state :active :dry-run?]) @seen)))))

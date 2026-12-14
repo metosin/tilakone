@@ -63,6 +63,12 @@ migrate definitions and entities stored in a database.
   definitions without the functions (e.g. from a database) can be checked. `tk/compile`, and so every function given
   an uncompiled machine, throws `:tilakone.core/invalid-machine` with the `:errors` if the machine is invalid.
   ([#18](https://github.com/metosin/tilakone/issues/18))
+- **Breaking:** `tk/explain` reports keys tilakone doesn't use in the machine, its states, transitions and `:enter`,
+  `:leave` and `:stay` (`:tilakone.core/unknown-key`), so a misspelled key, e.g. `:too` instead of `:to`, isn't silently
+  ignored. Your own keys must be namespaced, e.g. `:ui/color`. `tilakone.validation/known-keys` lists the keys. It also
+  reports a transition without `:on` (`:tilakone.core/missing-key`), and `:transitions`, `:guards`, `:actions`, `:enter`,
+  `:leave` and `:stay` of the wrong kind (`:tilakone.core/invalid-shape`), also without Malli or Schema. With a
+  `:validation`, its errors are reported with the unknown keys.
 - `tk/compile` takes options: `:guard?`, `:action!`, `:match?` and the state location options are added to the machine
   (handy for definitions stored as data), and `:validation` checks the shape and your own data first, like reitit coercion: e.g.
   `(tilakone.malli/create)`, any `tilakone.validation/Validation` (a fast validator and an explainer), or a plain

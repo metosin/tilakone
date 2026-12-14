@@ -23,9 +23,6 @@
             [tilakone.util :as u]
             [tilakone.validation :as v]))
 
-(def ^:private schema-keys
-  [:guard-schema :action-schema :signal-schema :value-schema])
-
 (defn machine-schema
   "Returns the Malli schema of a machine. Options, each a Malli schema, default
   `:any`:
@@ -91,8 +88,8 @@
 (defn- schemas
   "The machine's own schemas, or the `create` options' as defaults."
   [machine defaults]
-  (merge (select-keys defaults schema-keys)
-         (select-keys machine schema-keys)))
+  (merge (select-keys defaults v/schema-keys)
+         (select-keys machine v/schema-keys)))
 
 (defn- combine
   "The state's value schema on top of the machine's base."
@@ -194,7 +191,7 @@
   "The schemas stored in the machine must be valid Malli schemas."
   [machine]
   (seq
-   (for [[where schema] (concat (for [k schema-keys :when (contains? machine k)] [[k] (get machine k)])
+   (for [[where schema] (concat (for [k v/schema-keys :when (contains? machine k)] [[k] (get machine k)])
                                 (for [state (u/all-states (:states machine)) :when (map? state) :when (contains? state :value-schema)]
                                   [[:states (:name state) :value-schema] (:value-schema state)]))
          :let [error (try (m/schema schema) nil
