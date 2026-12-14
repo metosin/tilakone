@@ -77,6 +77,7 @@
   ([options]
    {:states                         [(:state (options->schemas options))]
     (s/optional-key :initial)       StateName
+    (s/optional-key :validation)    s/Any
     (s/optional-key :guard-schema)  s/Any
     (s/optional-key :action-schema) s/Any
     (s/optional-key :signal-schema) s/Any

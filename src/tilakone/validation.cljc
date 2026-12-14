@@ -247,7 +247,7 @@
 
 (def option-keys
   "The options of `tilakone.core/compile` that are added to the machine."
-  (into runtime-option-keys [:state-path :get-state :set-state]))
+  (into runtime-option-keys compile-only-keys))
 
 (defn with-options
   "The machine with the options added. An option with a `nil` value isn't
@@ -259,21 +259,21 @@
           option-keys))
 
 (defn explain
-  "The errors of the machine: from the `:validation` option first, and if it
-  finds none, from `errors`. The functions in the options are added to the
-  machine first."
+  "The errors of the machine: from its `:validation` (or the option's) first,
+  and if it finds none, from `errors`. The options are added to the machine
+  first."
   [machine options]
   (let [machine (with-options machine options)]
-    (or (when-let [validation (:validation options)]
+    (or (when-let [validation (:validation machine)]
           (seq ((-explainer validation) machine)))
         (errors machine))))
 
 (defn valid?
-  "`true` if the machine is valid. Uses the fast validator of the `:validation`
-  option."
+  "`true` if the machine is valid. Uses the fast validator of its `:validation`
+  (or the option's)."
   [machine options]
   (let [machine    (with-options machine options)
-        validation (:validation options)]
+        validation (:validation machine)]
     (and (or (nil? validation)
              (boolean ((-validator validation) machine)))
          (nil? (errors machine)))))

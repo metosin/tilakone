@@ -113,7 +113,21 @@
           machine    (tk/compile definition {:validation validation})
           result     (tk/compile machine {:state-path :status})]
       (is (= 2 @calls))
-      (is (identical? validation (u/validation result))))))
+      (is (identical? validation (:validation result)))))
+
+  (testing ":validation is in the machine, so a machine that loses its metadata keeps its checks"
+    (let [validation (fn [_] nil)
+          machine    (tk/compile definition {:validation validation})]
+      (is (identical? validation (:validation machine)))
+      (doseq [m [(into {} machine) (merge {:extra 1} machine) (with-meta machine nil)]]
+        (is (not (u/compiled? m)))
+        (is (identical? validation (:validation (tk/compile m)))))))
+
+  (testing "equal machines behave the same: the :validation is part of the map"
+    (let [validation (fn [_] nil)]
+      (is (not= definition (tk/compile definition {:validation validation})))
+      (is (= (tk/compile definition {:validation validation})
+             (assoc definition :validation validation))))))
 
 ;; The runtime functions that take options:
 (def runtime-fns
@@ -205,7 +219,7 @@
     (testing "the machine keeps the validation it was compiled with, and the options are added"
       (let [prepared (#'tk/prepare machine (options))]
         (is (u/compiled? prepared))
-        (is (identical? validation (u/validation prepared)))
+        (is (identical? validation (:validation prepared)))
         (is (fn? (:guard? prepared)))))
 
     (testing "a variant built from a compiled machine is compiled again with its validation"
