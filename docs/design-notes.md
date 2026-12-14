@@ -272,10 +272,16 @@ does instead covers it:
 - Adding the flag later doesn't break anything, so it can wait for a second
   case that needs it.
 
-**If it's added.** Before 1.0, decide how a guard tells the kind of call:
-a key per kind (`:dry-run?`, `:query?`), as now, or one key, e.g.
-`:mode #{:apply :query :dry-run}`, which can't have contradictory
-combinations. Another option is a query that answers "why not" without
-running the actions: `tk/explain-signal` that runs every guard but no
-actions, so a UI can show a disabled button with its reasons. The internal
-`step` already does that.
+**If it's added, it's another flag.** A guard tells the kind of call by a
+key per kind, `:dry-run?` now and maybe `:query?` later, not by one key such
+as `:mode` set to `:apply`, `:query` or `:dry-run`. One key can't have
+contradictory combinations, but no call would set both flags: a query runs no
+actions, and `tk/explain-signal` isn't a query. Actions only ever see two
+kinds, applied or a dry run, so `(when-not dry-run? (send-email! doc))` is
+the exact fit. Adding a flag later breaks nothing, while renaming
+`:dry-run?` would break every guard and action that reads it.
+
+Another option is a query that answers "why not" without running the
+actions: `tk/explain-signal` that runs every guard but no actions, so a UI
+can show a disabled button with its reasons. The internal `step` already
+does that.
