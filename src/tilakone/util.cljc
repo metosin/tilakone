@@ -1,7 +1,8 @@
 (ns tilakone.util
   "Internal: the implementation of `tilakone.core`. No compatibility promise:
   these functions can change or go away in any release. Use `tilakone.core`."
-  (:require [clojure.set :as set]))
+  (:require [clojure.set :as set]
+            [tilakone.validation :as v]))
 
 ;;
 ;; Generic utils:
@@ -27,9 +28,10 @@
 ;;
 
 (def ^:private source-keys
-  "The keys of the machine the compiled data is built from: the states, and what
-  the runtime checks depend on."
-  [:states :validation :signal-schema :value-schema :state-path :get-state :set-state])
+  "The keys of the machine the compiled data is built from, or that it's
+  checked with: the states, the machine's `:initial`, its `:validation` and the
+  schemas it checks, and how the state is read and written. `:states` first."
+  (into [:states :initial :validation] (concat v/schema-keys [:state-path :get-state :set-state])))
 
 (defn- compiled
   "The compiled data of the machine, if it's compiled from its current
