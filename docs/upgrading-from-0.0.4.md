@@ -8,8 +8,9 @@ machine definitions, and the current state of your entities. The
 
 If you used the unreleased `master` from before the rewrite, the same steps
 apply, with fewer changes: the machine had no `::tk/process` key to unwrap, the
-state was already at the top level as `::tk/state`, and `match?` and
-`apply-guards` already worked like the new API, only with qualified keys.
+state was already at the top level as `::tk/state`, `match?` already worked
+like the new API, only with qualified keys, and `apply-guards` returned
+`[transition guard-results]` tuples instead of maps.
 `guard?` and `action!` took one argument, the machine, with the signal and the
 guard or action under `::tk/signal`, `::tk/guard` and `::tk/action`.
 
@@ -89,7 +90,7 @@ signal.
 | `::tk/guard?`: `(fn [{::tk/keys [process signal guard]}] ...)` | `:guard?`: `(fn [{:keys [signal guard]} value] ...)` |
 | `::tk/action!` returns the context, with the updated `::tk/process` | `:action!`: `(fn [{:keys [signal action]} value] ...)` returns the new value |
 | `::tk/match?`: `(fn [{::tk/keys [signal on]}] ...)` | `:match?`: `(fn [signal on] ...)` |
-| `tk/apply-guards` returns `[transition guard-errors]`, only the rejecting guards | `tk/apply-guards` returns `[transition guard-results]`, every guard with `:allow?`, `:guard` and `:result` |
+| `tk/apply-guards` returns `[transition guard-errors]`, only the rejecting guards | `tk/apply-guards` returns a map per transition, `{:transition :source :allow? :guard-results}`, with every guard's result: `:allow?`, `:guard` and `:result` |
 | Errors: `{::tk/type ::tk/error, ::tk/error ::tk/missing-transition, ...}` | Errors: `{:type ::tk/missing-transition, :state ..., :signal ...}`, and `::tk/rejected-by-guard` |
 | A guard that throws an `ex-info` (in ClojureScript, any error) rejects the transition | An exception thrown by a guard propagates to the caller |
 | The machine is used as it is | Compile a definition once with `tk/compile`, and check it with `tk/explain` |

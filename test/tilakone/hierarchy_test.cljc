@@ -191,8 +191,14 @@
              (map :on (tk/current-transitions machine value)))))
 
     (testing "apply-guards reports the substate's and the parent's matching transitions"
-      (is (match? [[{:on :cancel, :to :rejected} [{:allow? false, :guard :never}]]
-                   [{:on :cancel, :to :cancelled} nil]]
+      (is (match? [{:transition    {:on :cancel, :to :rejected}
+                    :source        :pending
+                    :allow?        false
+                    :guard-results [{:allow? false, :guard :never}]}
+                   {:transition    {:on :cancel, :to :cancelled}
+                    :source        :awaiting-approval
+                    :allow?        true
+                    :guard-results []}]
                   (tk/apply-guards machine value :cancel))))
 
     (testing "allowed-signals"

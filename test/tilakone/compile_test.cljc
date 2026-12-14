@@ -145,7 +145,7 @@
     (testing "apply-signal, apply-guards and transfers-to take the runtime options"
       (is (match? {:state :submitted, :submitted? true}
                   (tk/apply-signal definition value :submit options)))
-      (is (match? [[{:to :submitted} [{:guard :has-title?, :allow? true}]]]
+      (is (match? [{:transition {:to :submitted}, :guard-results [{:guard :has-title?, :allow? true}]}]
                   (tk/apply-guards definition value :submit options)))
       (is (= :submitted (tk/transfers-to definition value :submit options))))
 
@@ -233,7 +233,7 @@
       (reset! calls 0)
       (is (match? {:state :submitted, :submitted? true} (tk/apply-signal machine value :submit (options))))
       (is (match? {:to :submitted} (tk/transition machine value :submit (options))))
-      (is (match? [[{:to :submitted} [{:allow? true}]]] (tk/apply-guards machine value :submit (options))))
+      (is (match? [{:transition {:to :submitted}, :guard-results [{:allow? true}]}] (tk/apply-guards machine value :submit (options))))
       (is (= :submitted (tk/transfers-to machine value :submit (options))))
       (is (= [:submit] (tk/allowed-signals machine value [:submit :other] (options))))
       (is (= 0 @calls)))

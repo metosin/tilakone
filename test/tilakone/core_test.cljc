@@ -123,35 +123,43 @@
                       :guard? (fn [{:keys [guard]} _value]
                                 (allow guard))})]
     (testing "don't allow anything, report all transitions with all guards returning `false`"
-      (is (match? [[{:to :a} [{:guard :a->a, :allow? false}
-                              {:guard :a,,,, :allow? false}]]
-                   [{:to :c} [{:guard :a->,, :allow? false}
-                              {:guard :a->c, :allow? false}
-                              {:guard :->c,, :allow? false}]]]
+      (is (match? [{:transition {:to :a}, :source :a, :allow? false
+                    :guard-results [{:guard :a->a, :allow? false}
+                                    {:guard :a,,,, :allow? false}]}
+                   {:transition {:to :c}, :source :a, :allow? false
+                    :guard-results [{:guard :a->,, :allow? false}
+                                    {:guard :a->c, :allow? false}
+                                    {:guard :->c,, :allow? false}]}]
                   (tk/apply-guards (with-allow #{}) {:state :a} \a))))
 
     (testing "allow :a->a"
-      (is (match? [[{:to :a} [{:guard :a->a, :allow? true}
-                              {:guard :a,,,, :allow? false}]]
-                   [{:to :c} [{:guard :a->,, :allow? false}
-                              {:guard :a->c, :allow? false}
-                              {:guard :->c,, :allow? false}]]]
+      (is (match? [{:transition {:to :a}, :source :a, :allow? false
+                    :guard-results [{:guard :a->a, :allow? true}
+                                    {:guard :a,,,, :allow? false}]}
+                   {:transition {:to :c}, :source :a, :allow? false
+                    :guard-results [{:guard :a->,, :allow? false}
+                                    {:guard :a->c, :allow? false}
+                                    {:guard :->c,, :allow? false}]}]
                   (tk/apply-guards (with-allow #{:a->a}) {:state :a} \a))))
 
     (testing "allow :a->a and :a"
-      (is (match? [[{:to :a} [{:guard :a->a, :allow? true}
-                              {:guard :a,,,, :allow? true}]]
-                   [{:to :c} [{:guard :a->,, :allow? false}
-                              {:guard :a->c, :allow? false}
-                              {:guard :->c,, :allow? false}]]]
+      (is (match? [{:transition {:to :a}, :source :a, :allow? true
+                    :guard-results [{:guard :a->a, :allow? true}
+                                    {:guard :a,,,, :allow? true}]}
+                   {:transition {:to :c}, :source :a, :allow? false
+                    :guard-results [{:guard :a->,, :allow? false}
+                                    {:guard :a->c, :allow? false}
+                                    {:guard :->c,, :allow? false}]}]
                   (tk/apply-guards (with-allow #{:a->a :a}) {:state :a} \a))))
 
     (testing "allow :a->a, :a, :a->, :a->c and :->c"
-      (is (match? [[{:to :a} [{:guard :a->a, :allow? true}
-                              {:guard :a,,,, :allow? true}]]
-                   [{:to :c} [{:guard :a->,, :allow? true}
-                              {:guard :a->c, :allow? true}
-                              {:guard :->c,, :allow? true}]]]
+      (is (match? [{:transition {:to :a}, :source :a, :allow? true
+                    :guard-results [{:guard :a->a, :allow? true}
+                                    {:guard :a,,,, :allow? true}]}
+                   {:transition {:to :c}, :source :a, :allow? true
+                    :guard-results [{:guard :a->,, :allow? true}
+                                    {:guard :a->c, :allow? true}
+                                    {:guard :->c,, :allow? true}]}]
                   (tk/apply-guards (with-allow #{:a->a :a :a-> :a->c :->c}) {:state :a} \a))))))
 
 (deftest transfers-to-test
