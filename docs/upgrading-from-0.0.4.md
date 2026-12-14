@@ -225,4 +225,4 @@ actions see them as your data.
 
 The current state is still just the state's name while the machine has no
 substates. A state that gets substates later changes the shape of the stored
-state, see [Storing the state](../README.md#storing-the-state).
+state, see [Storing the state](storing-the-state.md).

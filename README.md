@@ -392,65 +392,10 @@ users and other systems, where an unhandled signal is a bug:
 ### Guards and actions by name
 
 `tilakone.registry` is an optional helper for the usual case: each guard and
-action has a name, and a function that implements it. The registry maps the
-names to entries, each with a `:fn`, and optional `:desc` and `:schema`:
-
-```clj
-(require '[tilakone.registry :as registry])
-
-(def guards-and-actions
-  {:guards  {:has-role        {:desc "The user who sent the signal has the role"
-                               :fn   (fn [{[_ role] :guard, :keys [signal]} _doc]
-                                       (contains? (:roles signal) role))}}
-   :actions {:record-approver {:fn (fn [{:keys [signal]} doc]
-                                     (assoc doc :approved-by (:user signal)))}}})
-
-(def review-definition
-  {:states [{:name        :in-review
-             :transitions [{:on      :approve, :to :approved
-                            :guards  [[:has-role :reviewer]]
-                            :actions [:record-approver]}]}
-            {:name :approved}]})
-
-(def review-process
-  (registry/compile review-definition guards-and-actions
-                    {:match? (fn [signal on] (= (:type signal) on))}))
-
-(tk/apply-signal review-process {:state :in-review}
-                 {:type :approve, :user "Ann", :roles #{:reviewer}})
-;; => {:state :approved, :approved-by "Ann"}
-```
-
-- The registry only needs the name of a guard or action, so they can look
-  like anything: a keyword (`:has-title?`), a vector with parameters
-  (`[:has-role :reviewer]`) or a map (`{:type :has-role, :role :reviewer}`).
-  `registry/default-dispatch` takes the keyword, the first item or the
-  `:type`; give your own with `:dispatch`, or `:guard-dispatch` and
-  `:action-dispatch`.
-- `registry/compile` compiles the machine with `:guard?` and `:action!` that
-  call the entries, and checks that the machine uses only guards and actions in
-  the registry. It takes the other options of `tk/compile`. The compiled machine
-  has the functions, so the runtime functions need no options. For a registry
-  built for each call, `registry/runtime-options` gives the runtime options.
-- `registry/validation` does the same check as a `:validation`, e.g. to check
-  a definition before saving it:
-
-```clj
-(tk/explain (assoc-in review-definition [:states 0 :transitions 0 :guards] [[:has-roel :reviewer]])
-            {:validation (registry/validation guards-and-actions)})
-;; => ({:type    :tilakone.registry/unknown-guard
-;;      :message "state :in-review uses guards [:has-roel :reviewer], not in the registry"
-;;      :state   :in-review
-;;      :at      [:transitions 0 :guards 0]})
-```
-
-An entry's `:schema` describes the whole guard or action, e.g.
-`[:tuple [:= :has-role] [:enum :author :reviewer]]`, and
-`tilakone.malli/registry-schemas` builds the machine's `:guard-schema` and
-`:action-schema` from them, to also check the parameters:
-`(registry/compile machine registry {:validation (tkm/create (tkm/registry-schemas registry))})`.
-[order_fulfillment.clj](examples/example/order_fulfillment.clj) uses a
-registry this way.
+action has a name, and a function that implements it. `registry/compile`
+compiles a machine with the `:guard?` and `:action!` that call them, and checks
+that the machine uses only guards and actions in the registry. See
+[docs/registry.md](docs/registry.md).
 
 ## Transitions, queries and variants
 
@@ -500,107 +445,12 @@ systems (payment, warehouse, carrier).
 
 ### Which signals to offer
 
-`tk/allowed-signals` runs the guards on the candidate signals you give it.
-With the runtime checks of a `:validation`, a candidate must first match the
-machine's `:signal-schema`, which can't be turned off per call: make the
-fields the user fills in later optional there, and check them in a guard or
-in your command layer. How you build the candidates depends on what the
-guards read:
-
-- Guards that read only the value (and the active states) work with bare
-  signals, `{:type :approve}`. This is the simplest if the checks on the
-  sender and the payload (roles, required fields) are in your command layer,
-  and the guards decide only whether the process can move on.
-- Guards that read the signal need its data. Give the data you already have,
-  e.g. the user and their roles, as
-  [document_workflow.clj](examples/example/document_workflow.clj) does with
-  `{:type t, :by user}`. Don't make up data the user hasn't entered yet, e.g.
-  a form's fields: skip those guards when asking what to offer. As the
-  `:guard?` function is a runtime option, give a version that allows them:
-
-```clj
-(defn review-guard? [{:keys [guard signal]} _doc]
-  (case guard
-    :reviewer?    (contains? (:roles signal) :reviewer)
-    :has-comment? (some? (:comment signal))))
-
-(def review-machine
-  (tk/compile
-    {:states [{:name        :in-review
-               :transitions [{:on :approve, :to :approved, :guards [:reviewer?]}
-                             {:on :reject, :to :draft, :guards [:reviewer? :has-comment?]}]}
-              {:name :approved}
-              {:name :draft}]
-     :match? (fn [signal on] (= (:type signal) on))
-     :guard? review-guard?}))
-
-(defn offer-guard?
-  "The form fills in the comment, so it doesn't decide what to offer."
-  [ctx doc]
-  (or (= :has-comment? (:guard ctx))
-      (review-guard? ctx doc)))
-
-(tk/allowed-signals review-machine {:state :in-review}
-                    [{:type :approve, :roles #{:reviewer}}
-                     {:type :reject, :roles #{:reviewer}}]
-                    {:guard? offer-guard?})
-;; => [{:type :approve, :roles #{:reviewer}} {:type :reject, :roles #{:reviewer}}]
-
-;; With the real guards, :reject waits for the comment:
-(tk/allowed-signals review-machine {:state :in-review}
-                    [{:type :approve, :roles #{:reviewer}}
-                     {:type :reject, :roles #{:reviewer}}])
-;; => [{:type :approve, :roles #{:reviewer}}]
-```
-
-Rather than list the guards to skip in the wrapper, where a renamed guard
-goes unnoticed, mark them in your own data, next to the guard. With
-[`tilakone.registry`](#guards-and-actions-by-name), e.g. an `:input?` key on
-the entry, and the runtime options of a registry where those entries allow:
-
-```clj
-(def review-guards
-  {:guards {:has-role     {:fn (fn [{[_ role] :guard, :keys [signal]} _doc]
-                                 (contains? (:roles signal) role))}
-            :has-comment? {:input? true ; the form fills in the comment
-                           :fn     (fn [{:keys [signal]} _doc]
-                                     (some? (:comment signal)))}}})
-
-(def reviewed-machine
-  (registry/compile
-    {:states [{:name        :in-review
-               :transitions [{:on :approve, :to :approved, :guards [[:has-role :reviewer]]}
-                             {:on :reject, :to :draft, :guards [[:has-role :reviewer] :has-comment?]}]}
-              {:name :approved}
-              {:name :draft}]}
-    review-guards
-    {:match? (fn [signal on] (= (:type signal) on))}))
-
-(defn offer-options
-  "The runtime options for what to offer: the guards on input allow."
-  [registry]
-  (registry/runtime-options
-    (update registry :guards update-vals
-            #(cond-> % (:input? %) (assoc :fn (constantly true))))))
-
-(tk/allowed-signals reviewed-machine {:state :in-review}
-                    [{:type :approve, :roles #{:reviewer}}
-                     {:type :reject, :roles #{:reviewer}}]
-                    (offer-options review-guards))
-;; => [{:type :approve, :roles #{:reviewer}} {:type :reject, :roles #{:reviewer}}]
-```
-
-- A skipped guard can change which transition is taken, and so the state
-  `tk/transfers-to` returns: of two transitions on the same signal, the first
-  one with a skipped guard wins.
-- The guards run for real each time you ask, without `:dry-run?`: keep them
-  free of side effects.
-- When the user sends the filled-in signal, `apply-signal` runs every guard
-  and checks the signal, and `tk/explain-signal` tells why it's rejected.
-
-Why the queries don't tell the guards they're a query, e.g. with a
-`:query? true`: see the
-[design notes](docs/design-notes.md#offering-signals-a-query-flag-for-guards).
+`tk/allowed-signals` runs the guards on the candidate signals you give it, so
+how you build the candidates depends on what the guards read. Guards that read
+only the value work with bare signals, `{:type :approve}`. For guards that read
+data the user hasn't entered yet, e.g. a form's comment, give a `:guard?` that
+skips them when asking what to offer. See
+[docs/offering-signals.md](docs/offering-signals.md).
 
 ## Statecharts
 
@@ -907,82 +757,11 @@ The others wait for a handler's decision.
 ### Storing the state
 
 `tk/state->leaves` and `tk/leaves->state` turn the current state into its
-innermost states, a set, and back:
-
-```clj
-(tk/state->leaves order-machine {:fulfillment {:payment :paid, :shipping :packing}})
-;; => #{:paid :packing}
-```
-
-A set fits in a database column (e.g. an array), and it survives changes to
-the chart better than the map. "Start flat, add substates later" changes the
-shape of the current state: when `:draft` and `:in-review` are wrapped in a
-new parent `:open`, a stored `{:state :draft}` must become
-`{:state {:open :draft}}`, but a stored `#{:draft}` still works, as names are
-unique in the whole chart.
-
-Some changes break both shapes: a state that gets substates of its own (a
-state with substates can't be the current state on its own), a new parallel
-region (it needs a state of its own), and a renamed or removed state. A value
-stored before such a change isn't valid anymore: `tk/apply-signal` throws
-`:tilakone.core/compound-state` or `:tilakone.core/unknown-state`, and
-`tk/active-states` returns `nil`. Migrate the stored values together with
-the change, e.g. in the same deploy, or when a definition stored in a
-database is saved:
-
-```clj
-; :in-review got substates, so a document stored as {:state :in-review}
-; isn't valid anymore:
-(tk/active-states review-machine {:state :in-review})
-;; => nil
-
-; Migrate it to the substate it's in now:
-(defn migrate [document]
-  (cond-> document
-    (= :in-review (:state document)) (assoc :state {:in-review :pending})))
-
-(tk/active-states review-machine (migrate {:state :in-review}))
-;; => [:in-review :pending]
-```
-
-The person changing the chart knows what changed, so the migration is
-explicit, and tilakone keeps rejecting values whose state isn't complete.
-`tk/active-states` finds the values that still need migrating.
-
-To store the set, read and write it with the `:get-state` and `:set-state`
-options. They get the machine too, for the conversion:
-
-```clj
-(def stored-order-machine
-  (tk/compile order-machine
-              {:get-state (fn [machine order] (tk/leaves->state machine (:states order)))
-               :set-state (fn [machine order state] (assoc order :states (tk/state->leaves machine state)))}))
-
-(tk/apply-signal stored-order-machine {:states #{:unpaid :packing}} :pay)
-;; => {:states #{:paid :packing}}
-```
-
-The same works for any shape, e.g. a boolean column per state.
-`tk/state-names` lists all states, `tk/leaf-names` the innermost ones, and
-`tk/state->active` gives the active states of a state, parents included:
-
-```clj
-(defn flag [state-name] (keyword (str (name state-name) "?")))
-
-(def flagged-order-machine
-  (tk/compile order-machine
-              {:get-state (fn [machine order]
-                            (tk/leaves->state machine (set (filter (comp order flag) (tk/leaf-names machine)))))
-               :set-state (fn [machine order state]
-                            (let [active (set (tk/state->active machine state))]
-                              (reduce #(assoc %1 (flag %2) (contains? active %2))
-                                      order
-                                      (tk/state-names machine))))}))
-
-(tk/apply-signal flagged-order-machine {:new? true} :place)
-;; => {:new? false, :fulfillment? true, :payment? true, :unpaid? true, :paid? false
-;;     :shipping? true, :packing? true, :shipped? false, :cancelled? false}
-```
+innermost states, a set, and back. A set fits in a database column, and it
+survives wrapping states in a new parent. Read and write any shape with the
+`:get-state` and `:set-state` options. Changes to the chart that a stored
+state can't survive, e.g. a state that gets substates, need a migration. See
+[docs/storing-the-state.md](docs/storing-the-state.md).
 
 [insurance_claim.clj](examples/example/insurance_claim.clj) is a bigger
 statechart: an insurance claim whose assessment runs the inspection, coverage
