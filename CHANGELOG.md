@@ -34,8 +34,10 @@ migrate definitions and entities stored in a database.
   level" was sometimes named `ctx`; it is now consistently named `machine` everywhere.
 - **Breaking:** `match?` takes two arguments, the signal and the `:on` of the transition, and returns truthy if the
   signal matches the second argument.
-- **Breaking:** `apply-guards` returns a result for every guard, not only for the guards that rejected the transition.
-  Each result is a map with `:allow?`, `:guard` and `:result`.
+- **Breaking:** `apply-guards` returns a map per matching transition instead of a `[transition guard-errors]` tuple:
+  `{:transition :source :allow? :guard-results}`, with `:source` the state the transition belongs to (e.g. a parent of
+  the current state) and `:allow?` whether every guard allowed it. `:guard-results` has a result for every guard, not
+  only for the guards that rejected the transition, each a map with `:allow?`, `:guard` and `:result`.
 - **Breaking:** Error data has plain keys and a namespaced `:type`: `{:type :tilakone.core/missing-transition, :state
   :b, :signal \x}` and `{:type :tilakone.core/rejected-by-guard, ...}`. This replaces the `:tilakone.core/type` and
   `:tilakone.core/error` pair. In both errors `:state` is the name of the current state (before, the rejected-by-guard

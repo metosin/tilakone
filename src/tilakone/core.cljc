@@ -629,20 +629,31 @@
    (:value (start-transition machine value state-name options))))
 
 (defn apply-guards
-  "Resolves all transitions from the value's current state that match the
-  signal, and returns a seq of tuples of `[transition guard-results]`, where
-  `guard-results` is a seq of results reported by guards, each result is a map
-  with `:allow?` (boolean indicating guard verdict), `:guard` (the guard data),
-  and `:result` (the return value of guard). The guards run eagerly, and an
-  exception thrown by a guard propagates. The `options` are the
+  "Finds the transitions of the value's current state that match the signal
+  (with substates, the innermost state's first, then its parents'), runs all
+  their guards, and returns a vector of maps, one per transition:
+
+  - `:transition`: the transition
+  - `:source`: the name of the state the transition belongs to, e.g. a
+    parent of the current state
+  - `:allow?`: `true` if every guard allowed the transition
+  - `:guard-results`: a vector of the guards' results, each a map with
+    `:allow?` (the guard's verdict), `:guard` (the guard) and `:result` (what
+    `:guard?` returned)
+
+  Unlike `transition`, it runs every guard, also after one rejects the
+  transition. An exception thrown by a guard propagates. The `options` are the
   runtime options, see `compile`."
   ([machine value signal] (apply-guards machine value signal nil))
   ([machine value signal options]
    (let [ctx (context (prepare machine options) value)]
-     (->> (u/all-candidates ctx signal)
-          (map (fn [{:keys [leaf source transition]}]
-                 [transition (u/apply-guards (assoc ctx :state leaf) signal source transition)]))
-          (doall)))))
+     (mapv (fn [{:keys [leaf source transition]}]
+             (let [results (vec (u/apply-guards (assoc ctx :state leaf) signal source transition))]
+               {:transition    transition
+                :source        source
+                :allow?        (every? :allow? results)
+                :guard-results results}))
+           (u/all-candidates ctx signal)))))
 
 (defn transfers-to
   "Returns the state the signal would transfer the value to if applied (with
