@@ -47,11 +47,11 @@
     (is (thrown-match? ExceptionInfo {:type ::tk/rejected-by-guard}
                        (tk/transition machine {:state :draft} {:type :submit})))))
 
-(deftest transitions-test
-  (is (= [:submit :edit] (map :name (tk/transitions machine {:state :draft}))))
-  (is (= [] (tk/transitions machine {:state :approved})))
+(deftest current-transitions-test
+  (is (= [:submit :edit] (map :name (tk/current-transitions machine {:state :draft}))))
+  (is (= [] (tk/current-transitions machine {:state :approved})))
   (is (thrown-match? ExceptionInfo {:type ::tk/unknown-state}
-                     (tk/transitions machine {:state :deleted}))))
+                     (tk/current-transitions machine {:state :deleted}))))
 
 (deftest transfers-to-stay-test
   (testing "a transition without :to stays in the current state, and is allowed"

@@ -126,7 +126,7 @@
 
   (testing "transitions of every region, each once"
     (is (= [:pay :tick :cancel :ship :tick]
-           (map :on (tk/transitions machine started)))))
+           (map :on (tk/current-transitions machine started)))))
 
   (testing "transition reports every transition taken"
     (is (match? {:to          {:fulfillment {:payment :unpaid, :shipping :packing}}
