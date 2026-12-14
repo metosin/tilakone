@@ -303,12 +303,12 @@ Transitions, and the `:enter`, `:leave` and `:stay` of a state, can have
 
 <!-- :test-doc-blocks/skip -->
 ```clj
-{:guard?  (fn [{:keys [signal state transition to-state guard] :as machine} value] ... truthy/falsey)
- :action! (fn [{:keys [signal state transition to-state action] :as machine} value] ... new-value)}
+{:guard?  (fn [{:keys [signal state transition to-state guard machine] :as ctx} value] ... truthy/falsey)
+ :action! (fn [{:keys [signal state transition to-state action machine] :as ctx} value] ... new-value)}
 ```
 
-- The first argument is the machine, with the `:signal`, the name of the current
-  `:state`, the `:transition` being taken and its target state as `:to-state`
+- The first argument is the context of the call, a map with the `:signal`, the
+  name of the current `:state`, the `:transition` being taken and its target state as `:to-state`
   (the current state when the transition stays in it), and the `:guard` or
   `:action` being run. All guards and actions of a transition (the `:leave`,
   the transition's own, and the `:enter` or `:stay` ones) see the same
@@ -318,8 +318,10 @@ Transitions, and the `:enter`, `:leave` and `:stay` of a state, can have
   parents included: for the signal's transitions as they were before the
   signal, and for an [eventless](#eventless-transitions) step as the step
   before it left them. The value's own state is written only after the last
-  step, so read the states from the machine, not the value. `tk/explain-signal`
-  calls them with `:dry-run? true`, as it throws the new value away.
+  step, so read the states from the context, not the value. `tk/explain-signal`
+  calls them with `:dry-run? true`, as it throws the new value away. The
+  machine is under `:machine`, so its own keys never collide with the
+  context's.
 - The second argument is the value. Guards return truthy to allow the
   transition, actions return the new value. After the actions, tilakone sets
   the new state in the value.
@@ -511,9 +513,9 @@ guards read:
 
 (defn offer-guard?
   "The form fills in the comment, so it doesn't decide what to offer."
-  [machine doc]
-  (or (= :has-comment? (:guard machine))
-      (review-guard? machine doc)))
+  [ctx doc]
+  (or (= :has-comment? (:guard ctx))
+      (review-guard? ctx doc)))
 
 (tk/allowed-signals review-machine {:state :in-review}
                     [{:type :approve, :roles #{:reviewer}}

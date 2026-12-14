@@ -12,9 +12,9 @@
 
   `compile` checks that every guard and action of the state machine is in the
   registry, and compiles the machine with `:guard?` and `:action!` functions
-  that call the entries' `:fn`s. Like `tilakone.core/guard?`, a `:fn` gets the
-  machine, with the whole guard (or action) under `:guard` (`:action`), and the
-  value.
+  that call the entries' `:fn`s. Like the machine's `:guard?`, a `:fn` gets the
+  context of the call, with the whole guard (or action) under `:guard`
+  (`:action`), and the value.
 
   The registry doesn't care how guards and actions look in the machine: keywords
   (`:has-title?`), tuples (`[:has-role :reviewer]`) or maps
@@ -47,29 +47,29 @@
 (defn- entry [registry kind x]
   (get-in registry [kind ((dispatch registry kind) x)]))
 
-(defn- unknown! [type kind x machine]
+(defn- unknown! [type kind x ctx]
   (throw (ex-info (str "no " (name kind) " " (pr-str x) " in the registry")
                   {:type  type
-                   :state (:state machine)
+                   :state (:state ctx)
                    kind   x})))
 
 (defn guard?
   "A `:guard?` function that calls the guard's entry."
   [registry]
-  (fn [machine value]
-    (let [guard (:guard machine)]
+  (fn [ctx value]
+    (let [guard (:guard ctx)]
       (if-let [f (:fn (entry registry :guards guard))]
-        (f machine value)
-        (unknown! ::unknown-guard :guard guard machine)))))
+        (f ctx value)
+        (unknown! ::unknown-guard :guard guard ctx)))))
 
 (defn action!
   "An `:action!` function that calls the action's entry."
   [registry]
-  (fn [machine value]
-    (let [action (:action machine)]
+  (fn [ctx value]
+    (let [action (:action ctx)]
       (if-let [f (:fn (entry registry :actions action))]
-        (f machine value)
-        (unknown! ::unknown-action :action action machine)))))
+        (f ctx value)
+        (unknown! ::unknown-action :action action ctx)))))
 
 (defn- items
   "The items of x if it's sequential, so that a machine with the wrong shape

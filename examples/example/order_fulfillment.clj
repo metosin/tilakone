@@ -113,7 +113,7 @@
              ;; [:needs-approval limit]:
              :needs-approval {:desc   "Over the approval limit, and not approved yet"
                               :schema [:tuple [:= :needs-approval] pos-int?]
-                              :fn     (fn [machine order] (and (over-limit? machine order) (not (:approved? order))))}}
+                              :fn     (fn [ctx order] (and (over-limit? ctx order) (not (:approved? order))))}}
    :actions {:record-payment  {:fn (fn [{:keys [signal]} order] (update order :paid (fnil + 0) (:amount signal)))}
              :record-tracking {:fn (fn [{:keys [signal]} order] (assoc order :tracking (:tracking signal)))}
              :record-approval {:fn (fn [_ order] (assoc order :approved? true))}

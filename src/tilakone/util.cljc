@@ -119,7 +119,7 @@
   "The machine with its compiled data cached in it, for the internal context of
   a signal, so that looking up states doesn't check each time that the compiled
   data is current. Not for the machine given to callbacks, see
-  `callback-machine`."
+  `callback-context`."
   [machine]
   (assoc machine ::data (data machine)))
 
@@ -392,24 +392,27 @@
 ;; Callbacks:
 ;;
 
-(defn- callback-machine
-  "The machine given to the `guard?` and `action!` callbacks. The value is given
-  to them as a separate argument, so it's not in the machine. They get the
-  `:signal`, the `:transition` being taken, and its target state as `:to-state`
-  (the current state when the transition stays in it). `:state` is the name of
-  the current state. With substates, `:state` is the innermost state the
-  transition was found from, `:source` the state whose transition it is, and
-  `:active` the set of active states."
-  ([machine signal transition] (callback-machine machine signal (:state machine) transition))
-  ([machine signal source transition] (callback-machine machine signal source transition (transition-plan machine source transition)))
+(defn- callback-context
+  "The context given to the `guard?` and `action!` callbacks: a map of the
+  call, with the machine under `:machine`, so the machine's own keys never
+  collide with the context's. The value is given to them as a separate
+  argument. They get the `:signal`, the `:transition` being taken, and its
+  target state as `:to-state` (the current state when the transition stays
+  in it). `:state` is the name of the current state. With substates, `:state`
+  is the innermost state the transition was found from, `:source` the state
+  whose transition it is, and `:active` the set of active states. A dry run
+  has `:dry-run? true`. The callback gets the `:guard` or `:action` too."
+  ([machine signal transition] (callback-context machine signal (:state machine) transition))
+  ([machine signal source transition] (callback-context machine signal source transition (transition-plan machine source transition)))
   ([machine signal source transition plan]
-   (-> machine
-       (dissoc :value ::data)
-       (assoc :signal signal
-              :source source
-              :active (active-states machine)
-              :transition transition
-              :to-state (:to plan)))))
+   (cond-> {:machine    (dissoc machine :value :state :active :dry-run? ::data)
+            :signal     signal
+            :state      (:state machine)
+            :source     source
+            :active     (active-states machine)
+            :transition transition
+            :to-state   (:to plan)}
+     (:dry-run? machine) (assoc :dry-run? true))))
 
 ;;
 ;; Guards:
@@ -427,10 +430,10 @@
   "Runs the guard. An exception from the `:guard?` function propagates to the
   caller: a guard that fails (e.g. its database is down) is an error, not a
   rejected transition."
-  [machine value guard]
-  (let [guard?   (or (-> machine :guard?)
-                     (missing-fn! :tilakone.core/missing-guard-fn :guard? :guard guard machine))
-        response (guard? (assoc machine :guard guard) value)]
+  [ctx value guard]
+  (let [guard?   (or (-> ctx :machine :guard?)
+                     (missing-fn! :tilakone.core/missing-guard-fn :guard? :guard guard ctx))
+        response (guard? (assoc ctx :guard guard) value)]
     {:allow? (if response true false)
      :guard  guard
      :result response}))
@@ -442,7 +445,7 @@
   ([machine signal source transition]
    (let [value (-> machine :value)
          plan  (transition-plan machine source transition)
-         cb    (callback-machine machine signal source transition plan)]
+         cb    (callback-context machine signal source transition plan)]
      (->> (get-transition-guards machine source transition plan)
           (map #(run-guard cb value %))
           (doall)
@@ -536,7 +539,7 @@
   [machine signal {:keys [source transition] :as candidate} all-guards?]
   (let [value    (-> machine :value)
         plan     (transition-plan machine source transition)
-        cb       (callback-machine machine signal source transition plan)
+        cb       (callback-context machine signal source transition plan)
         guards   (get-transition-guards machine source transition plan)
         rejected (if all-guards?
                    (into [] (comp (map #(run-guard cb value %)) (remove :allow?)) guards)
@@ -696,15 +699,15 @@
 (declare batch-actions*)
 
 (defn- run-actions
-  "Calls `action!` with each `[machine action]` in turn, and returns the new
-  value."
-  [action! value machine-actions]
-  (reduce (fn [value [machine action]]
+  "Calls `action!` with each `[ctx action]` in turn, the callback context and
+  the action, and returns the new value."
+  [action! value ctx-actions]
+  (reduce (fn [value [ctx action]]
             (when-not action!
-              (missing-fn! :tilakone.core/missing-action-fn :action! :action action machine))
-            (action! (assoc machine :action action) value))
+              (missing-fn! :tilakone.core/missing-action-fn :action! :action action ctx))
+            (action! (assoc ctx :action action) value))
           value
-          machine-actions))
+          ctx-actions))
 
 (defn- state-actions
   "`[machine action]` for the `k` actions (`:leave`, `:enter`) of each state,
@@ -720,7 +723,7 @@
   (if (= 1 (count selected))
     ; One transition: its plan has the states in order already.
     (let [{:keys [leaf source transition plan]} (first selected)
-          ctx                                    (callback-machine (assoc machine :state leaf) signal source transition plan)]
+          ctx                                    (callback-context (assoc machine :state leaf) signal source transition plan)]
       (map (fn [action] [ctx action])
            (get-transition-fns :actions machine source transition plan)))
     (batch-actions* machine signal selected)))
@@ -728,7 +731,7 @@
 (defn- batch-actions*
   [machine signal selected]
   (let [steps  (for [{:keys [leaf source transition plan]} selected]
-                 {:ctx  (callback-machine (assoc machine :state leaf) signal source transition plan)
+                 {:ctx  (callback-context (assoc machine :state leaf) signal source transition plan)
                   :plan plan})
         left   (set (mapcat (comp :exit :plan) steps))
         order  (-> machine (data) :order)
