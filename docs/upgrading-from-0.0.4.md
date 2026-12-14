@@ -20,16 +20,20 @@ guard or action under `::tk/signal`, `::tk/guard` and `::tk/action`.
 `metosin/tilakone.core` and `metosin/tilakone.schema` with it: they stay at
 0.0.4, and with either of them on the classpath too, the old and the new
 namespaces would collide. `tilakone.schema` needs `prismatic/schema`, which
-you now add yourself:
+you now add yourself.
+
+1.0 isn't released yet, so use it as a git dependency in `deps.edn`, with the
+SHA of the commit you want, or install it locally with `lein install` (see
+[Usage](../README.md#usage)):
 
 <!-- :test-doc-blocks/skip -->
 ```clj
-[metosin/tilakone "1.0.0-alpha1-SNAPSHOT"]
-[prismatic/schema "1.4.2"]   ; if you use tilakone.schema
+io.github.metosin/tilakone {:git/sha "..."}
+prismatic/schema {:mvn/version "1.4.2"}   ; if you use tilakone.schema
 ```
 
 Check that no other dependency brings the 0.0.4 artifacts, e.g. with
-`lein deps :tree`.
+`lein deps :tree` or `clj -X:deps tree`.
 
 ## Code
 
@@ -221,4 +225,4 @@ actions see them as your data.
 
 The current state is still just the state's name while the machine has no
 substates. A state that gets substates later changes the shape of the stored
-state, see [Storing the state](../README.md#storing-the-state).
+state, see [Storing the state](storing-the-state.md).

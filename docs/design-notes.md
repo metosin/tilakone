@@ -40,7 +40,7 @@ they're in the code, not in the data.
 
 **Guards and actions on the transitions.** The rules are in the definition,
 as data, and your `:guard?` and `:action!` functions (or a
-[registry](../README.md#guards-and-actions-by-name)) implement them:
+[registry](registry.md)) implement them:
 
 ```clj
 (def invoice-machine-with-guards
@@ -96,7 +96,7 @@ When a transition needs a side effect, there are three options:
 - **Run it in the action.** It's the simplest, but then every signal applied
   is an effect run, and a failure halfway leaves the effect done but the
   state not saved. The queries that run actions call them with
-  `:dry-run? true` in the machine, so check it and skip the effect. The
+  `:dry-run? true` in the context, so check it and skip the effect. The
   action still returns the value: `(do (send-email! doc) doc)`.
 
 Guards should have no side effects: they can read, e.g. from a database, but
@@ -162,7 +162,7 @@ in an admin UI or built by another system. Some things make that work well:
 - **Version the definitions.** A stored value's state only makes sense with
   the definition it was created with. Either keep the old versions and let
   each entity follow its own, or migrate the stored states together with the
-  change, see [Storing the state](../README.md#storing-the-state).
+  change, see [Storing the state](storing-the-state.md).
   [document_workflow.clj](../examples/example/document_workflow.clj) keeps
   every version and caches the compiled machines per customer and version.
 - **Build variants in code.** When customers share a default process with
@@ -253,7 +253,7 @@ live with the guard, so no list of guard names at the call site goes stale
 when a guard is renamed. The eventless transitions that `transfers-to`
 follows would see the flag too, as part of the same query.
 
-**Why not now.** What [Which signals to offer](../README.md#which-signals-to-offer)
+**Why not now.** What [Which signals to offer](offering-signals.md)
 does instead covers it:
 
 - Whether a guard waits for input depends on the screen, not on the guard:
