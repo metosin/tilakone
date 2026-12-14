@@ -96,7 +96,7 @@ When a transition needs a side effect, there are three options:
 - **Run it in the action.** It's the simplest, but then every signal applied
   is an effect run, and a failure halfway leaves the effect done but the
   state not saved. The queries that run actions call them with
-  `:dry-run? true` in the machine, so check it and skip the effect. The
+  `:dry-run? true` in the context, so check it and skip the effect. The
   action still returns the value: `(do (send-email! doc) doc)`.
 
 Guards should have no side effects: they can read, e.g. from a database, but

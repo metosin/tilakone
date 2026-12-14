@@ -693,7 +693,7 @@
   Unlike `transfers-to`, it applies the signal, eventless transitions
   (`:always`) included: it runs the actions and checks the new value (with the runtime checks of a `:validation`), and returns
   `nil` exactly when `transition` would return a new value. The new value is
-  thrown away. The guards and actions get `:dry-run? true` in the machine, so
+  thrown away. The guards and actions get `:dry-run? true` in the context, so
   an action with side effects can skip them, and the signal must be the one
   you'd send, with its data: an action that copies a field from an incomplete
   signal can make the value invalid.

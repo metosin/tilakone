@@ -21,16 +21,8 @@ when the process needs them.
 > including data stored with 0.0.4, see
 > [docs/upgrading-from-0.0.4.md](docs/upgrading-from-0.0.4.md).
 
-> **Tilakone (_eng._ State machine)**
-> 
-> Noun
->  
->   state machine (plural state machines)
->  
->      (computing theory) A formalism for describing computation, consisting of a set of 
->      states and a transition function describing when to move from one state to another.
->
->    _source: [wiktionary.org](https://en.wiktionary.org/wiki/state_machine)_
+_Tilakone_ is Finnish for
+[state machine](https://en.wiktionary.org/wiki/state_machine).
 
 [![Clojars Project](https://img.shields.io/clojars/v/metosin/tilakone.svg)](https://clojars.org/metosin/tilakone)
 [![testsuite](https://github.com/metosin/tilakone/actions/workflows/tests.yml/badge.svg)](https://github.com/metosin/tilakone/actions/workflows/tests.yml)
@@ -121,41 +113,6 @@ the document the process is about:
   matching transition, or whose transitions the guards reject, throws an
   `ex-info`.
 
-More examples are in [examples/](examples/example):
-
-- [document_workflow.clj](examples/example/document_workflow.clj): the machine
-  definitions and the documents they control both live in a database. Each
-  definition describes its own guards, actions, signals and documents with
-  Malli schemas, and the compiled machine checks them. Guards and actions are
-  data with parameters, signals carry data (who did it, a comment), each
-  document follows the definition version it was created with and keeps a
-  history, and a user is offered only the actions allowed for them. Its guard
-  schema stores a function (`{:dispatch first}`), so it needs
-  `org.babashka/sci`.
-- [order_fulfillment.clj](examples/example/order_fulfillment.clj): a sales
-  order process with variants per customer, built from a default process, and
-  signals from other systems (payment, warehouse, carrier).
-- [insurance_claim.clj](examples/example/insurance_claim.clj): an insurance
-  claim as a statechart, see [Statecharts](#statecharts).
-- [split_order.clj](examples/example/split_order.clj): an order split into
-  suborders, one per contractor, so their number varies: each suborder is a
-  value with a machine of its own, not a region. The order's actions ask for
-  suborders to be created or cancelled, a small coordinator applies them in
-  the same transaction and tells the order each suborder's new status, a
-  projection of its state, and the order takes that signal in every state,
-  final ones included. Its generative test sends random allowed signals and
-  checks the invariants after each.
-- [re_frame_contacts.cljc](examples/example/re_frame_contacts.cljc): a
-  contact list in a [re-frame](https://github.com/day8/re-frame) app, where
-  each contact is edited in a form of its own, so many forms are in app-db
-  at once. One machine runs them all: its value is the effects map with the
-  contact's id, `:get-state` and `:set-state` find the contact's state by the
-  id, and the actions add effects (the save request, a timer). The guards
-  see the whole app-db, e.g. to check that an email is unique among the
-  contacts. Signals a form doesn't take now are ignored
-  (`:unhandled :ignore`), old responses and timers are dropped by their id,
-  and subscriptions ask the machine which inputs and buttons to enable.
-
 Where to put guards and side effects, on the transitions or in your own
 code, and how to store machines as data: see
 [docs/design-notes.md](docs/design-notes.md).
@@ -179,11 +136,8 @@ loading it:
 ```
 
 An uncompiled machine is compiled, and checked, on every call, and that costs
-more than the signal itself: in the benchmarks (`lein perf`), a signal to a
-50-state machine takes about 20 µs compiled and 300 µs uncompiled, and to a
-200-state machine checked with `tilakone.malli/create`, 23 µs compiled and
-1.4 ms uncompiled, 60 times as long. The cost grows with the size of the machine
-and its validation.
+more than the signal itself: in the benchmarks (`lein perf`), 15 to 60 times as
+much, growing with the size of the machine and its validation.
 
 The compiled machine is the same map, with the options added, so it prints,
 compares and stores like the uncompiled one. The compiled data is kept in its
@@ -324,21 +278,23 @@ Transitions, and the `:enter`, `:leave` and `:stay` of a state, can have
  :action! (fn [{:keys [signal state transition to-state action machine] :as ctx} value] ... new-value)}
 ```
 
-- The first argument is the context of the call, a map with the `:signal`, the
-  name of the current `:state`, the `:transition` being taken and its target state as `:to-state`
-  (the current state when the transition stays in it), and the `:guard` or
-  `:action` being run. All guards and actions of a transition (the `:leave`,
-  the transition's own, and the `:enter` or `:stay` ones) see the same
-  transition. With [substates](#statecharts), `:state` is the innermost
-  state the transition was found from, `:source` the state whose transition
-  it is (e.g. a parent's), and `:active` the set of all active states,
-  parents included: for the signal's transitions as they were before the
-  signal, and for an [eventless](#eventless-transitions) step as the step
-  before it left them. The value's own state is written only after the last
-  step, so read the states from the context, not the value. `tk/explain-signal`
-  calls them with `:dry-run? true`, as it throws the new value away. The
-  machine is under `:machine`, so its own keys never collide with the
-  context's.
+- The first argument is the context of the call:
+  - `:signal`: the signal
+  - `:state`: the current state; with [substates](#statecharts), the innermost
+    state the transition was found from
+  - `:source`: the state whose transition it is, e.g. a parent's
+  - `:active`: the set of all active states, parents included, as they were
+    before the signal, or for an [eventless](#eventless-transitions) step, as
+    the step before it left them
+  - `:transition`: the transition being taken, the same for all its guards and
+    actions (the `:leave`, its own, and the `:enter` or `:stay` ones)
+  - `:to-state`: its target state, or the current state when it stays
+  - `:guard` or `:action`: the one being run
+  - `:dry-run?`: `true` in `tk/explain-signal`, which throws the new value away
+  - `:machine`: the machine, so its own keys never collide with the context's
+
+  The value's own state is written only after the last step, so read the
+  states from the context, not the value.
 - The second argument is the value. Guards return truthy to allow the
   transition, actions return the new value. After the actions, tilakone sets
   the new state in the value. An action that returns `nil` for a value that
@@ -435,10 +391,6 @@ that the machine uses only guards and actions in the registry. See
   `tk/merge-states` build variants of a definition, e.g. a customer's version
   of a default process. States stay in order, and a variant is checked like
   any machine when it's compiled.
-
-[order_fulfillment.clj](examples/example/order_fulfillment.clj) builds
-per-customer variants of a sales order process, with signals from other
-systems (payment, warehouse, carrier).
 
 ### Which signals to offer
 
@@ -594,12 +546,6 @@ here do: `{:state :draft}`. Use `tk/start` when the first state has substates,
 `:enter` actions or `:always` transitions, or the machine stores its state
 with `:get-state` and `:set-state`.
 
-`report-claim!` in [insurance_claim.clj](examples/example/insurance_claim.clj)
-starts a claim that stores its innermost states, `#{:reported}`, with its
-`:set-state`, and `create-order` in
-[split_order.clj](examples/example/split_order.clj) an order in its parent
-state's initial substate.
-
 ### Eventless transitions
 
 A state's `:always` transitions have no signal: they are taken as soon as
@@ -657,10 +603,6 @@ A new value can start in a state like `:checking` that decides where it goes.
 The guards and actions get a `nil` `:signal`, and for the start itself, a
 `nil` `:state` and no `:active` states. An `:enter` guard that rejects the
 start throws `:tilakone.core/rejected-by-guard`.
-
-[order_fulfillment.clj](examples/example/order_fulfillment.clj) records part
-payments, and an `:always` transition moves the order on when they cover the
-total. In a customer's variant, a big order goes to approval instead.
 
 ### Final states
 
@@ -746,11 +688,6 @@ either way:
 Read the states from the machine: the value's state is written only after
 the last step, so in the `:done` guard it's still `{:work :in-progress}`.
 
-In [insurance_claim.clj](examples/example/insurance_claim.clj), each check
-of the assessment ends in a final state, and `:done` transitions decide the
-clear cases: a small covered claim is approved, an uncovered one rejected.
-The others wait for a handler's decision.
-
 ### Storing the state
 
 `tk/state->leaves` and `tk/leaves->state` turn the current state into its
@@ -760,26 +697,12 @@ survives wrapping states in a new parent. Read and write any shape with the
 state can't survive, e.g. a state that gets substates, need a migration. See
 [docs/storing-the-state.md](docs/storing-the-state.md).
 
-[insurance_claim.clj](examples/example/insurance_claim.clj) is a bigger
-statechart: an insurance claim whose assessment runs the inspection, coverage
-and fraud checks in parallel regions, with a fraud investigation that has its
-own substates. One signal moves several regions, the checks end in final
-states and the clear cases are decided when the last one ends, the
-decision's guards check the other regions, new evidence restarts every check, `:withdraw` works from
-any open state, and a claim stores its innermost states as a set.
-
 Value schemas, diagrams, queries and variants all work with substates: a
 substate's `:value-schema` is merged on top of its parents', in a parallel
 state the schemas of every region apply, and `tk/update-state` and friends
-find substates by name. `tk/explain` also checks the chart's structure: an
-`:initial` that isn't a substate, or for the machine, a top-level state
-(`:tilakone.core/unknown-initial-state`), a
-parallel state without regions (`:tilakone.core/parallel-without-substates`)
-or a region without substates (`:tilakone.core/region-without-substates`),
-an `:initial` on a parallel state, an unknown `:type`, `:always` and
-`:done` transitions without `:to`, an `:always` transition to its own state
-without guards, a final state with substates or transitions, and `:done` on
-a state without substates.
+find substates by name. `tk/explain` also checks the chart's structure, e.g.
+an `:initial` that isn't a substate or a parallel state without regions; its
+docstring lists the checks.
 
 Not supported: history states, delayed (`after`) transitions, and invoked services. Delays and services need a
 clock or a running process, which tilakone leaves to you: e.g. a scheduled
@@ -816,20 +739,38 @@ stateDiagram-v2
 ```
 
 Substates are drawn inside their parent, and the regions of a parallel state
-side by side.
+side by side. The machine's `:initial` state, if it has one, has a start
+transition from `[*]`.
 
-The machine's `:initial` state, if it has one, has a start transition from
-`[*]`.
+Options:
 
-Options: `:value` highlights the value's current state (in a statechart, its
-innermost states), `:guards?`,
-`:actions?` and `:desc?` hide parts, and `:label` turns state names, signals,
-guards and actions into text, e.g. `{:type :notify, :to :reviewer}` into
-`notify reviewer`. `:guards? :eventless` shows only the guards of the
-eventless transitions (`:always`, `:done`), where they are the decision, and
-hides e.g. a role check repeated on many signals. By default, a parameterised
-guard or action `[:create-task :review]` is drawn as `create-task review`, and
-a set as `:on` (for a custom `:match?`) as `eta-changed | note-added`.
+- `:value`: highlights the value's current state (in a statechart, its
+  innermost states)
+- `:guards?`, `:actions?`, `:desc?`: `false` hides them. `:guards? :eventless`
+  shows only the guards of the `:always` and `:done` transitions, where they
+  are the decision, and hides e.g. a role check repeated on many signals.
+- `:label`: turns state names, signals, guards and actions into text, e.g.
+  `{:type :notify, :to :reviewer}` into `notify reviewer`. By default, a
+  parameterised guard or action `[:create-task :review]` is drawn as
+  `create-task review`, and a set as `:on` (for a custom `:match?`) as
+  `eta-changed | note-added`.
+
+## Examples
+
+Bigger examples, with tests, are in [examples/](examples/example):
+
+| Example | What it shows |
+|---|---|
+| [document_workflow.clj](examples/example/document_workflow.clj) | Definitions and documents in a database. Each definition describes its guards, actions, signals and documents with Malli schemas; documents keep the definition version they started with and a history, and users are offered only the actions allowed for them. Needs `org.babashka/sci`. |
+| [order_fulfillment.clj](examples/example/order_fulfillment.clj) | A sales order process with per-customer variants built from a default one, signals from other systems (payment, warehouse, carrier), a [registry](docs/registry.md) with schemas, and an `:always` transition when part payments cover the total. |
+| [insurance_claim.clj](examples/example/insurance_claim.clj) | A statechart: parallel checks that end in final states, `:done` transitions for the clear cases, a fraud investigation with its own substates, `:withdraw` from any open state, and the state stored as a set of its innermost states. |
+| [split_order.clj](examples/example/split_order.clj) | An order split into a varying number of suborders, each a value with a machine of its own, not a region. A small coordinator passes messages between them; a generative test checks the invariants. |
+| [re_frame_contacts.cljc](examples/example/re_frame_contacts.cljc) | Many forms in a [re-frame](https://github.com/day8/re-frame) app-db run by one machine: actions add effects, late responses and timers are dropped with `:unhandled :ignore`, and subscriptions ask the machine which inputs and buttons to enable. |
+
+Smaller ones: [count_ab_example.clj](examples/example/count_ab_example.clj),
+[light_machine.clj](examples/example/light_machine.clj),
+[fn_actions_and_guards.clj](examples/example/fn_actions_and_guards.clj) and
+[simple.clj](examples/example/simple.clj).
 
 ## Compared to other libraries
 
