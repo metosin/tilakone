@@ -329,6 +329,26 @@
       (reduce #(step! machine c %1 %2) value signals)
       true)))
 
+(defspec start-enters-the-state 300
+  (prop/for-all [[machine state-name] (gen/let [machine    machine-gen
+                                                state-name (gen/elements (tk/state-names machine))]
+                                        [machine state-name])]
+    ; The first step enters the state, with its parents and substates, and
+    ; runs their :enter actions in order; the eventless transitions after it
+    ; may loop:
+    (try
+      (let [c                          (r/chart machine)
+            {:keys [value steps]}      (tk/start-transition machine {:log []} state-name)
+            entered                    (tk/state->active machine (:to (first steps)))]
+        (and (contains? (set entered) state-name)
+             (empty? (structure-errors c (set entered)))
+             (or (not= state-name (first (:top c)))
+                 (= (r/initial-active c) (set entered)))
+             (= (map (fn [s] [:enter s]) entered)
+                (take (count entered) (:log value)))))
+      (catch ExceptionInfo e
+        (= ::tk/eventless-loop (:type (ex-data e)))))))
+
 (defspec leaves->state-accepts-only-valid-states 300
   (prop/for-all [[machine leaves] (gen/let [machine machine-gen
                                             leaves  (gen/set (gen/elements (tk/leaf-names machine)))]

@@ -13,12 +13,11 @@
   States are labelled with their name, and described with their `:desc` and
   `:enter`, `:stay` and `:leave` guards and actions. Transitions are labelled
   with their signal (`*` for `tilakone.core/_`), guards and actions. A final
-  state (`:type :final`) has a transition to `[*]`.
+  state (`:type :final`) has a transition to `[*]`, and the machine's
+  `:initial` state, if it has one, a transition from `[*]`.
 
   Options, as in `tilakone.diagram/model`:
 
-  - `:initial`: the state the values start in, drawn as a transition
-    from `[*]`.
   - `:value`: the current value, whose current state is highlighted.
   - `:guards?`, `:actions?`: show guards and actions, default `true`.
     `:guards? :eventless` shows only the guards of `:always` and `:done`

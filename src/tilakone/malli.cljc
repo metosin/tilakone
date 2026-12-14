@@ -70,6 +70,7 @@
                              [:states {:optional true} [:sequential [:ref ::state]]]]]
      [:map
       [:states [:sequential [:schema {:registry {::state state-schema}} [:ref ::state]]]]
+      [:initial {:optional true} :any]
       [:guard-schema {:optional true} :any]
       [:action-schema {:optional true} :any]
       [:signal-schema {:optional true} :any]

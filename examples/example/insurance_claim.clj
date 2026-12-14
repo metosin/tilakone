@@ -160,8 +160,12 @@
 
 (def claims (atom {}))
 
-(defn report-claim! [id claimed]
-  (let [claim {:id id, :claimed claimed, :states #{:reported}}]
+(defn report-claim!
+  "A new claim, started in the process's first state, `:open`, and so in its
+  initial substate. The process's `:set-state` stores it as innermost states:
+  `:states #{:reported}`."
+  [id claimed]
+  (let [claim (tk/start process {:id id, :claimed claimed})]
     (swap! claims assoc id claim)
     claim))
 

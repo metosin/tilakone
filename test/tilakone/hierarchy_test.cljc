@@ -104,7 +104,41 @@
                            :states      [{:name :dim, :transitions [{:on :up, :to :bright}]}
                                          {:name :bright, :transitions [{:on :down, :to :dim}]}]}]}]
     (testing ":initial is the substate entered"
-      (is (= {:state {:on :bright}} (tk/apply-signal machine {:state :off} :toggle))))))
+      (is (= {:state {:on :bright}} (tk/apply-signal machine {:state :off} :toggle))))
+    (testing "start enters the :initial substate"
+      (is (= {:on :bright} (:state (tk/start machine {} :on))))
+      (is (= {:on :dim} (:state (tk/start machine {} :dim))))
+      (is (= :off (:state (tk/start machine {} :off)))))))
+
+(deftest start-state-test
+  (testing "a state without substates is just its name"
+    (is (= :draft (:state (tk/start machine {} :draft)))))
+  (testing "a state with substates enters its first substate"
+    (is (= {:awaiting-approval :pending} (:state (tk/start machine {} :awaiting-approval)))))
+  (testing "a substate enters its parents"
+    (is (= {:awaiting-approval :rejected} (:state (tk/start machine {} :rejected)))))
+  (testing "an undefined state"
+    (is (thrown-match? ExceptionInfo
+                       {:type ::tk/unknown-state, :state :nope}
+                       (:state (tk/start machine {} :nope))))))
+
+(deftest machine-initial-test
+  (testing "without :initial, the machine starts in its first top-level state"
+    (is (= :draft (:state (tk/start machine {}))))
+    (is (= {:id 1, :state :draft, :log [[:enter :draft]]} (tk/start machine {:id 1}))))
+  (testing "the machine's :initial"
+    (let [machine (assoc machine :initial :awaiting-approval)]
+      (is (= {:awaiting-approval :pending} (:state (tk/start machine {}))))
+      (is (= {:state {:awaiting-approval :pending}, :log [[:enter :awaiting-approval] [:enter :pending]]}
+             (tk/start machine {})))
+      (testing "nil as the state, with options"
+        (is (= {:awaiting-approval :pending} (:state (tk/start machine {} nil {:unhandled :ignore})))))
+      (testing "another state can be given"
+        (is (= :draft (:state (tk/start machine {} :draft)))))))
+  (testing "explain checks it's a top-level state"
+    (is (match? [{:type ::tk/unknown-initial-state, :initial :pending}]
+                (tk/explain (assoc machine :initial :pending))))
+    (is (nil? (tk/explain (assoc machine :initial :shipped))))))
 
 (deftest deeper-test
   (let [machine {:states [{:name        :a

@@ -162,8 +162,12 @@
         (recur db' (concat more messages)))
       db)))
 
-(defn create-order [db id]
-  (assoc-in db [:orders id] {:id id, :state {:order :draft}, :suborders {}}))
+(defn create-order
+  "A new order, started in the machine's first state, `:order`, and so in its
+  initial substate: `:state {:order :draft}`. Built from the machine, so the
+  code doesn't repeat the chart's structure."
+  [db id]
+  (assoc-in db [:orders id] (tk/start order-machine {:id id, :suborders {}})))
 
 (defn suborders-of [db id]
   (sort-by :contractor (for [[[order _] suborder] (:suborders db) :when (= id order)] suborder)))

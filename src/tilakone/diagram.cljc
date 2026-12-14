@@ -67,12 +67,12 @@
     An eventless transition (`:always`) has no signal, so its label has only
     its guards and actions, and can be empty; a `:done` transition's label
     starts with `done`.
-  - `:initial`: with the `:initial` option, that state's id.
+  - `:initial`: the id of the machine's `:initial` state, if it has one: the
+    diagram starts there. Without it, there's no start, so existing diagrams
+    don't change.
 
   Ids are generated, as state names can be any values. Options:
 
-  - `:initial`: the state the values start in, where the diagram starts. A
-    machine has no initial state of its own, as your code creates the values.
   - `:value`: the current value, to mark its state as current. Read with
     `tilakone.core/current-state`, so the machine's `:state-path` etc. apply.
     With substates, the innermost current states are marked.
@@ -123,9 +123,9 @@
                                      :done (->> ["done" (guards-and-actions-label transition options true)]
                                                 (remove str/blank?)
                                                 (str/join " ")))}))}
-       (contains? options :initial)
-       (assoc :initial (or (ids (:initial options))
-                           (str "unknown:" ((:label options) (:initial options)))))))))
+       (contains? machine :initial)
+       (assoc :initial (or (ids (:initial machine))
+                           (str "unknown:" ((:label options) (:initial machine)))))))))
 
 (defn children
   "The states of the model whose parent is the state with the id, or the

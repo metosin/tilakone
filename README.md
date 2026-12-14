@@ -691,6 +691,44 @@ order
 - A transition of the parallel state itself, like `:cancel` above, leaves all
   regions. So does a transition from one region to a state in another.
 
+### Starting a new value
+
+`tk/start` creates a new value in the machine's `:initial` state, by default
+its first top-level state, as a state's `:initial` is its first substate. It
+writes the state where the machine reads it, at its `:state-path` or with its
+`:set-state`, so the code that creates entities doesn't repeat how the state is
+stored, or the chart's structure:
+
+```clj
+(defn new-order [id customer]
+  (tk/start order-machine {:id id, :customer customer}))
+
+(new-order 1 :acme)
+;; => {:id 1, :customer :acme, :state :new}
+
+; Another state, with its substates entered, and for a substate, its parents
+; and the other regions' initial states:
+(tk/start order-machine {:id 2} :fulfillment)
+;; => {:id 2, :state {:fulfillment {:payment :unpaid, :shipping :packing}}}
+
+(tk/start order-machine {:id 3} :paid)
+;; => {:id 3, :state {:fulfillment {:payment :paid, :shipping :packing}}}
+```
+
+It runs the `:enter` actions of the states entered, and takes the eventless
+transitions, see [Eventless transitions](#eventless-transitions).
+
+For a simple FSM, writing the state yourself is still fine, as most examples
+here do: `{:state :draft}`. Use `tk/start` when the first state has substates,
+`:enter` actions or `:always` transitions, or the machine stores its state
+with `:get-state` and `:set-state`.
+
+`report-claim!` in [insurance_claim.clj](examples/example/insurance_claim.clj)
+starts a claim that stores its innermost states, `#{:reported}`, with its
+`:set-state`, and `create-order` in
+[split_order.clj](examples/example/split_order.clj) an order in its parent
+state's initial substate.
+
 ### Eventless transitions
 
 A state's `:always` transitions have no signal: they are taken as soon as
@@ -729,8 +767,25 @@ their guards allow, after a signal's transitions, in the same
   `tk/transition` returns each step under `:steps`.
 - `tk/transfers-to` follows them, but doesn't run actions, so their guards see
   the value as it is before the signal. `tk/explain-signal` runs everything.
-- A new value's state isn't checked: the `:always` transitions run after a
-  signal.
+- A value's state isn't checked on its own: the `:always` transitions run
+  after a signal, or when a value starts with `tk/start`.
+
+A new value can start in a state like `:checking` that decides where it goes.
+`tk/start` enters the state as if from outside the machine: it runs the
+`:enter` actions of the states entered, and takes the eventless transitions.
+`tk/start-transition` returns what happened, as `tk/transition` does:
+
+```clj
+(tk/start claim-machine {:amount 200} :checking)
+;; => {:amount 200, :state :approved}
+
+(tk/start claim-machine {:amount 5000} :checking)
+;; => {:amount 5000, :state :manual-review}
+```
+
+The guards and actions get a `nil` `:signal`, and for the start itself, a
+`nil` `:state` and no `:active` states. An `:enter` guard that rejects the
+start throws `:tilakone.core/rejected-by-guard`.
 
 [order_fulfillment.clj](examples/example/order_fulfillment.clj) records part
 payments, and an `:always` transition moves the order on when they cover the
@@ -913,7 +968,8 @@ Value schemas, diagrams, queries and variants all work with substates: a
 substate's `:value-schema` is merged on top of its parents', in a parallel
 state the schemas of every region apply, and `tk/update-state` and friends
 find substates by name. `tk/explain` also checks the chart's structure: an
-`:initial` that isn't a substate (`:tilakone.core/unknown-initial-state`), a
+`:initial` that isn't a substate, or for the machine, a top-level state
+(`:tilakone.core/unknown-initial-state`), a
 parallel state without regions (`:tilakone.core/parallel-without-substates`)
 or a region without substates (`:tilakone.core/region-without-substates`),
 an `:initial` on a parallel state, an unknown `:type`, `:always` and
@@ -958,10 +1014,11 @@ stateDiagram-v2
 Substates are drawn inside their parent, and the regions of a parallel state
 side by side.
 
+The machine's `:initial` state, if it has one, has a start transition from
+`[*]`.
+
 Options: `:value` highlights the value's current state (in a statechart, its
-innermost states), `:initial` starts the diagram at a state, e.g.
-`{:initial :draft}` (a machine has no initial state of its own, as your code
-creates the values), `:guards?`,
+innermost states), `:guards?`,
 `:actions?` and `:desc?` hide parts, and `:label` turns state names, signals,
 guards and actions into text, e.g. `{:type :notify, :to :reviewer}` into
 `notify reviewer`. `:guards? :eventless` shows only the guards of the
