@@ -13,16 +13,13 @@ once for speed, and validated with schemas.
 Start with a flat FSM; add [substates and parallel states](#statecharts)
 when the process needs them.
 
-Status: maintained again, preparing a new release.
-
 > [!WARNING]
-> This README documents **unreleased** changes on the default branch. The latest
+> This README documents the **unreleased** 1.0 rewrite on the default branch, used
+> as a git dependency until it's released: see [Status](#status). The latest
 > release on Clojars, `0.0.4`, has a different API, and the examples below won't
 > work with it. **Using 0.0.4? See [README-0.0.4.md](README-0.0.4.md).** To upgrade,
 > including data stored with 0.0.4, see
-> [docs/upgrading-from-0.0.4.md](docs/upgrading-from-0.0.4.md). The next release, which brings
-> tilakone back to maintained status, will be `1.0.0-alpha1`: an alpha, so the API, mainly
-> the statechart semantics, can still change based on use.
+> [docs/upgrading-from-0.0.4.md](docs/upgrading-from-0.0.4.md).
 
 > **Tilakone (_eng._ State machine)**
 > 
