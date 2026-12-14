@@ -395,17 +395,21 @@
   100)
 
 (defn- settle
-  "Takes the eventless transitions (`:always`, and `:done` of the states that
-  are done) from the active states, with
-  the guards and actions of the `signal` that started it, until none is
-  allowed. Returns `{:active <active states>, :value <value>, :steps [...]}`,
-  where each step is `{:kind :eventless, :from <state>, :to <state>,
-  :transitions [...]}`. Throws `:tilakone.core/eventless-loop` after
+  "Takes the eventless transitions from the active states `start`, with the
+  guards and actions of the `signal` that started it, until none is allowed:
+  the `:always` transitions first, and when none is allowed, the `:done`
+  transitions of the states that became done, starting with the ones done by
+  entering the states `entered`. A state's `:done` transitions are checked once,
+  when it becomes done: if their guards reject them, they're not checked
+  again on later signals. Returns `{:active <active states>, :value <value>,
+  :steps [...]}`, where each step is `{:kind :eventless, :from <state>, :to
+  <state>, :transitions [...]}`. Throws `:tilakone.core/eventless-loop` after
   `max-eventless-steps` steps."
-  [ctx signal start value actions?]
-  (loop [active start, value value, steps []]
+  [ctx signal entered start value actions?]
+  (loop [active start, value value, steps [], done (u/newly-done ctx start entered)]
     (let [ctx'     (assoc ctx :active active :state (first (u/leaves ctx active)) :value value)
-          selected (u/select-eventless ctx' signal)]
+          always   (u/select-always ctx' signal)
+          selected (or always (when (seq done) (u/select-done ctx' signal done)))]
       (cond
         (empty? selected)
         {:active active, :value value, :steps steps}
@@ -418,13 +422,18 @@
                          :states (into [(active->state ctx start)] (map :to) steps)}))
 
         :else
-        (let [{value' :value, active' :active} (u/take-transitions ctx' signal selected actions?)]
+        (let [{value' :value, active' :active} (u/take-transitions ctx' signal selected actions?)
+              ; The done states that are still active wait for the :always
+              ; transitions; once their :done transitions are checked, they're done:
+              done' (into (if always (set (filter active' done)) #{})
+                          (u/newly-done ctx active' (mapcat (comp :enter :plan) selected)))]
           (recur active'
                  value'
                  (conj steps {:kind        :eventless
                               :from        (active->state ctx active)
                               :to          (active->state ctx active')
-                              :transitions (mapv :transition selected)})))))))
+                              :transitions (mapv :transition selected)})
+                 done'))))))
 
 (defn- take-step
   "Takes the selected transitions in the context `ctx`, then the eventless
@@ -441,7 +450,7 @@
                                         :to          (active->state ctx active)
                                         :transitions (mapv :transition selected)}
         {value :value, more :steps}    (if (u/eventless? ctx)
-                                         (settle ctx signal active value actions?)
+                                         (settle ctx signal (mapcat (comp :enter :plan) selected) active value actions?)
                                          {:value value, :steps []})
         to-state                       (if (seq more) (:to (peek more)) (:to first-step))
         value                          (when actions? (set-state machine value to-state))]
@@ -512,8 +521,9 @@
   `:steps` has each step: first the signal's, then one per eventless step.
   A state with substates is done when its active substate is a final state
   (`:type :final`), and a parallel state when all its regions are done; then
-  its `:done` transitions are taken like `:always` transitions, after the
-  `:enter` actions of the final state.
+  its `:done` transitions are checked once, when none of the `:always`
+  transitions is allowed: if their guards reject them, they aren't checked
+  again on later signals.
   The new state is written to the value, and checked, only after the last
   step, so the states passed through are never stored. More than 100
   eventless steps throw `:tilakone.core/eventless-loop` with the `:states`

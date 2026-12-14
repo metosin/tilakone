@@ -139,8 +139,8 @@ migrate definitions and entities stored in a database.
     ([#53](https://github.com/metosin/tilakone/issues/53))
   - Final states: a state with `:type :final` has no substates or transitions. A state with substates is done when
     its active substate is final, and a parallel state when all its regions are done; its `:done [{:to ...}]`
-    transitions are then taken like `:always` transitions, after the final state's `:enter` actions. Being done is
-    worked out from the current state, so a `:done` transition its guards reject is checked again after later
+    transitions are then checked once, after the final state's `:enter` actions and the `:always` transitions, as in
+    SCXML and XState a done event is raised once: if their guards reject them, they aren't checked again on later
     signals. `tk/done?` is true for a value in a top-level final state. `tk/explain` reports a final state with
     substates or transitions (`:tilakone.core/invalid-final-state`) and `:done` on a state without substates
     (`:tilakone.core/done-without-substates`). Mermaid and PlantUML draw a final state with a transition to `[*]`,

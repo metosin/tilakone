@@ -707,8 +707,7 @@ order
   wait for another.
 - A transition within one region doesn't leave or reset the other regions.
   Neither does a transition to the region itself: it starts the region's
-  substates over without leaving the region, as in XState v6. (XState v5
-  leaves and enters all the regions in both cases.)
+  substates over without leaving the region.
 - A transition of the parallel state itself, like `:cancel` above, leaves all
   regions. So does a transition from one region to a state in another.
 
@@ -816,8 +815,8 @@ total. In a customer's variant, a big order goes to approval instead.
 
 A state with `:type :final` is where its parent is done. A state with
 substates is done when its active substate is final, and a parallel state
-when all its regions are done. Then its `:done` transitions are taken, like
-`:always` transitions:
+when all its regions are done. Then its `:done` transitions are taken, after
+the `:always` transitions:
 
 ```clj
 (def shipment-machine
@@ -857,9 +856,13 @@ completed
   `:tilakone.core/missing-transition`, as there's no transition to take.
 - The `:done` transitions run after the final state's `:enter` actions, in
   the same `apply-signal`, and their guards and actions get the signal.
-- Being done is worked out from the current state, not stored: if the
-  guards reject every `:done` transition, they're checked again after the
-  next signal, while the state is still done.
+- The `:done` transitions are checked once, when the state becomes done, as
+  in SCXML and XState, where a done event is raised once: if their guards
+  reject them all, they aren't checked again on later signals, while the
+  state is still done. Entering the final state again, e.g. with a
+  transition of the parent to it, makes the state done again.
+- They're checked after the `:always` transitions, once none of those is
+  allowed, as SCXML processes a done event after the eventless transitions.
 
 A `:done` transition's guards and actions see the final state that made the
 parent done: it's the `:state`, and in `:active`. E.g. a task that ends

@@ -252,9 +252,8 @@
 (defn- transition-domain
   "The state whose active substates a transition from `source` to `target`
   leaves, and below which it enters states; `nil` for the top. The domain
-  itself isn't left. As in XState v6 (without `reenter`); XState v5 doesn't
-  narrow to a region, so there a transition within a region resets the other
-  regions:
+  itself isn't left, and it's narrowed to a parallel region, so a transition
+  within a region doesn't leave the other regions:
 
   - A target in the source, or the source itself: the source, narrowed to the
     parallel region of the target.
@@ -485,27 +484,45 @@
       (compound? s) (boolean (some #(and (final? %) (contains? active (:name %))) (:states s)))
       :else false)))
 
-(defn eventless-candidates
-  "The eventless transitions found from the innermost state `leaf`, like
-  `candidates`: the leaf's first, then its parent's, up to the top. Of each
-  state, its `:always` transitions, then if it's done (see `done?`), its
-  `:done` transitions, each in order. Their `:index` is `[:always <index>]`
-  or `[:done <index>]`."
+(defn always-candidates
+  "The `:always` transitions found from the innermost state `leaf`, like
+  `candidates`: the leaf's first, then its parent's, up to the top, each in
+  order. Their `:index` is `[:always <index>]`."
   [machine leaf]
-  (let [active (active-states machine)]
-    (->> (path machine leaf)
-         (rseq)
-         (mapcat (fn [source]
-                   (let [s (state machine source)]
-                     (concat
-                      (map-indexed (fn [i transition]
-                                     {:leaf leaf, :source source, :index [:always i], :transition transition})
-                                   (:always s))
-                      (when (and (seq (:done s)) (done? machine active source))
-                        (map-indexed (fn [i transition]
-                                       {:leaf leaf, :source source, :index [:done i], :transition transition})
-                                     (:done s)))))))
-         (seq))))
+  (->> (path machine leaf)
+       (rseq)
+       (mapcat (fn [source]
+                 (map-indexed (fn [i transition]
+                                {:leaf leaf, :source source, :index [:always i], :transition transition})
+                              (:always (state machine source)))))
+       (seq)))
+
+(defn done-candidates
+  "The `:done` transitions of the states in `done-states` found from the
+  innermost state `leaf`, like `always-candidates`. Their `:index` is
+  `[:done <index>]`."
+  [machine leaf done-states]
+  (->> (path machine leaf)
+       (rseq)
+       (filter done-states)
+       (mapcat (fn [source]
+                 (map-indexed (fn [i transition]
+                                {:leaf leaf, :source source, :index [:done i], :transition transition})
+                              (:done (state machine source)))))
+       (seq)))
+
+(defn newly-done
+  "The states with `:done` transitions that became done (see `done?`) in a
+  step that entered the states `entered` and left the active states `active`:
+  it entered the final state, or the last region's, that makes them done.
+  Their `:done` transitions are checked once, as in SCXML a done event is
+  raised once when the state becomes done."
+  [machine active entered]
+  (let [entered-below (set (mapcat #(path machine %) entered))]
+    (set (filter #(and (seq (:done (state machine %)))
+                       (contains? entered-below %)
+                       (done? machine active %))
+                 active))))
 
 (defn all-candidates
   "The candidates (see `candidates`) of all innermost active states, in
@@ -628,7 +645,7 @@
   reject every one. With `all-guards?`, a rejected candidate's guards all run,
   and `:rejected-by-guards` has every one that rejected it. `candidates-of`,
   `(fn [machine leaf] candidates)`, finds the candidates, default `candidates`
-  of the signal, see `select-eventless`."
+  of the signal, see `select-always`."
   ([machine signal] (select-transitions machine signal false))
   ([machine signal all-guards?] (select-transitions machine signal all-guards? #(candidates %1 signal %2)))
   ([machine signal all-guards? candidates-of]
@@ -661,13 +678,18 @@
            {:selected (mapv #(dissoc % :allow?) (remove-conflicts machine selected))}
            {:rejected rejected}))))))
 
-(defn select-eventless
-  "The eventless transitions (`:always`, and `:done` of states that are done)
-  to take now, selected like the
-  transitions of a signal (see `select-transitions`), or `nil` if none is
-  allowed. The guards and actions get the `signal` that started the step."
+(defn select-always
+  "The `:always` transitions to take now, selected like the transitions of a
+  signal (see `select-transitions`), or `nil` if none is allowed. The guards
+  and actions get the `signal` that started the step."
   [machine signal]
-  (:selected (select-transitions machine signal false eventless-candidates)))
+  (:selected (select-transitions machine signal false always-candidates)))
+
+(defn select-done
+  "The `:done` transitions of the states in `done-states` to take now, like
+  `select-always`."
+  [machine signal done-states]
+  (:selected (select-transitions machine signal false #(done-candidates %1 %2 done-states))))
 
 (defn select-transitions!
   "The `:selected` transitions of `select-transitions`. Throws if no
