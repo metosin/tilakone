@@ -230,7 +230,7 @@
 
     (testing "the transition is the whole transition map"
       (let [seen-transition (atom nil)]
-        (tk/apply-signal (assoc machine :guard? (fn [machine _] (reset! seen-transition (:transition machine)) true))
+        (tk/apply-signal (assoc machine :guard? (fn [ctx _] (reset! seen-transition (:transition ctx)) true))
                          {:state :a}
                          :signal)
         (is (= transition @seen-transition))))))

@@ -813,10 +813,10 @@
      :initial    Any ;                                  The top-level state values start in, default the first
      :state-path Any ;                                  Where the current state is in the value, default :state
      :match?     (fn [signal on] ... true/false) ;      Signal matching predicate
-     ; The guard? and action! get the machine, with the :signal, the :state
-     ; (name of the current state), the :transition being taken and its target
-     ; state as :to-state, and the :guard or :action data, and the value as the
-     ; second argument:
-     :guard?     (fn [{:keys [signal state transition to-state guard] :as machine} value] ... true/false)
-     :action!    (fn [{:keys [signal state transition to-state action] :as machine} value] ... value)}) ; returns the new value
+     ; The guard? and action! get the context of the call, with the :signal, the
+     ; :state (name of the current state), the :transition being taken and its
+     ; target state as :to-state, the :guard or :action data, and the machine
+     ; under :machine, and the value as the second argument:
+     :guard?     (fn [{:keys [signal state transition to-state guard machine] :as ctx} value] ... true/false)
+     :action!    (fn [{:keys [signal state transition to-state action machine] :as ctx} value] ... value)}) ; returns the new value
   )

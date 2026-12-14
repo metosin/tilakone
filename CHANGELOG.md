@@ -21,9 +21,10 @@ migrate definitions and entities stored in a database.
   `:name`, `:desc`, `:transitions`, `:on`, `:to`, `:guards`, `:actions`, `:enter`, `:leave`, `:stay`, `:match?`,
   `:guard?`, `:action!`. The any-signal marker `_` is still `:tilakone.core/_`.
   ([#14](https://github.com/metosin/tilakone/issues/14))
-- **Breaking:** `guard?` and `action!` are called as `(fn [machine value] ...)`: the machine has the `:signal`, the name of
-  the current `:state`, the `:transition` being taken and its target state as `:to-state`, and the `:guard` or
-  `:action`, and the second argument is the value. Actions return the new value instead of the machine.
+- **Breaking:** `guard?` and `action!` are called as `(fn [ctx value] ...)`: the context of the call has the `:signal`,
+  the name of the current `:state`, the `:transition` being taken and its target state as `:to-state`, the `:guard` or
+  `:action`, and the machine under `:machine`, so the machine's own keys never collide with the context's. The second
+  argument is the value. Actions return the new value instead of the machine.
   ([#33](https://github.com/metosin/tilakone/issues/33))
 - **Breaking:** An exception thrown by a guard propagates to the caller. Before, a guard that threw an `ex-info` (in
   ClojureScript, any error) rejected the transition, so a failing guard, e.g. a database that is down, looked like a

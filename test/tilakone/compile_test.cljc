@@ -189,8 +189,8 @@
         validation (fn [_] (swap! calls inc) nil)
         machine    (tk/compile definition {:validation validation})
         ; New functions on each call, e.g. closures over the request:
-        options    (fn [] {:guard?  (fn [machine value] (guard? machine value))
-                           :action! (fn [machine value] (action! machine value))})
+        options    (fn [] {:guard?  (fn [ctx value] (guard? ctx value))
+                           :action! (fn [ctx value] (action! ctx value))})
         value      {:state :draft, :title "x"}]
 
     (testing "the runtime functions don't check or compile a compiled machine again"
