@@ -21,8 +21,16 @@ when the process needs them.
 > including data stored with 0.0.4, see
 > [docs/upgrading-from-0.0.4.md](docs/upgrading-from-0.0.4.md).
 
-_Tilakone_ is Finnish for
-[state machine](https://en.wiktionary.org/wiki/state_machine).
+> **Tilakone (_eng._ State machine)**
+> 
+> Noun
+>  
+>   state machine (plural state machines)
+>  
+>      (computing theory) A formalism for describing computation, consisting of a set of 
+>      states and a transition function describing when to move from one state to another.
+>
+>    _source: [wiktionary.org](https://en.wiktionary.org/wiki/state_machine)_
 
 [![Clojars Project](https://img.shields.io/clojars/v/metosin/tilakone.svg)](https://clojars.org/metosin/tilakone)
 [![testsuite](https://github.com/metosin/tilakone/actions/workflows/tests.yml/badge.svg)](https://github.com/metosin/tilakone/actions/workflows/tests.yml)
