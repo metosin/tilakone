@@ -46,8 +46,10 @@
   Only the data is checked, so a definition without the `:guard?` and `:action!`
   functions (e.g. loaded from a database, before attaching them) can be checked.
   Running a guard without `:guard?` or an action without `:action!` throws
-  `:tilakone.core/missing-guard-fn` / `:tilakone.core/missing-action-fn`, and a
-  value whose current state isn't defined throws `:tilakone.core/unknown-state`.
+  `:tilakone.core/missing-guard-fn` / `:tilakone.core/missing-action-fn`, an
+  action that returns `nil` for a value that isn't `nil` throws
+  `:tilakone.core/invalid-action-result`, and a value whose current state
+  isn't defined throws `:tilakone.core/unknown-state`.
 
   Takes the options of `compile`. With `:validation`, e.g. from
   `tilakone.malli/create` or `tilakone.schema/create` to also check the types
@@ -91,7 +93,8 @@
     `(fn [machine value state] value)`, for anything a path can't express, e.g.
     storing the state as its innermost states with `state->leaves` and
     `leaves->state`, which take the `machine`. They take precedence over
-    `:state-path`.
+    `:state-path`. A `:set-state` that returns `nil` throws
+    `:tilakone.core/invalid-set-state-result`.
   - `:unhandled`: what to do with a signal that has no allowed transition: no
     transition matches it, or the guards reject them. `:throw` (the default)
     throws, see `transition`. `:ignore` leaves the value as it is:
@@ -181,7 +184,13 @@
 
 (defn- set-state [machine value state]
   (if-let [set-state (:set-state machine)]
-    (set-state machine value state)
+    (let [new-value (set-state machine value state)]
+      (when (nil? new-value)
+        (throw (ex-info (str ":set-state returned nil for state [" (pr-str state) "]:"
+                             " it returns the value with the state stored in it")
+                        {:type  ::invalid-set-state-result
+                         :state state})))
+      new-value)
     (assoc-in value (state-path machine) state)))
 
 ;;

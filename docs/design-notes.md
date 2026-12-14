@@ -96,7 +96,8 @@ When a transition needs a side effect, there are three options:
 - **Run it in the action.** It's the simplest, but then every signal applied
   is an effect run, and a failure halfway leaves the effect done but the
   state not saved. The queries that run actions call them with
-  `:dry-run? true` in the machine, so check it and skip the effect.
+  `:dry-run? true` in the machine, so check it and skip the effect. The
+  action still returns the value: `(do (send-email! doc) doc)`.
 
 Guards should have no side effects: they can read, e.g. from a database, but
 not write. `tk/allowed-signals` runs
@@ -104,6 +105,39 @@ the guards of every candidate signal, so a guard that queries a database runs
 once per signal and button. Pass the data the guards need in the value or the
 signal instead, e.g. the user's roles in the signal. A guard that throws is an
 error, not a rejected transition: the exception propagates to the caller.
+
+## An action that returns `nil`: an error, or "no change"?
+
+An action takes the value and returns the new one, so an action that runs a
+side effect and returns its result, e.g. `(send-email! doc)` returning `nil`,
+loses the value. With the default `:state-path`, tilakone then writes the
+state into `nil`, and the document becomes `{:state :sent}`, its other data
+gone, without an error. Every other wrong result already fails: a string, a
+number or a vector can't take the state.
+
+So an action that turns a value into `nil` throws
+`:tilakone.core/invalid-action-result`, with the `:action`, `:state`,
+`:signal` and `:transition`, but not the value, which can be large or
+sensitive. Only `nil` is checked, not "is a map": with `:get-state` and
+`:set-state`, a value can be anything. An action that gets `nil` and returns
+`nil` is fine: `(tk/start machine nil)` starts from `nil`. A custom
+`:set-state` that returns `nil` loses the value the same way, so it throws
+`:tilakone.core/invalid-set-state-result`.
+
+The alternatives:
+
+- **`nil` means "no change"**, as in Immer, where returning `undefined` keeps
+  the draft. It's forgiving, but it gives one function two contracts, and
+  Immer can do it only because the draft is mutated, not returned. Redux's
+  `combineReducers`, whose reducers have the same contract as actions, throws
+  for `undefined` instead.
+- **An option or a warning.** Two contracts for one function, and a warning
+  would need a logging dependency, while the value is still lost.
+
+Throwing is also the choice that can change: relaxing it to "no change" later
+breaks no one, while starting forgiving and throwing later would break the
+actions that rely on it. The side effect has already run when it throws, one
+more reason to keep effects out of the actions (see above).
 
 ## Storing machines as data
 
