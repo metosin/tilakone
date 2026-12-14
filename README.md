@@ -163,15 +163,20 @@ put them in the machine. The runtime functions throw
 
 ## Validation
 
-`tk/explain` checks that the parts of a machine fit together, and returns a seq
-of errors, or `nil` (`tk/validate` returns `true` or `false`): duplicate state
-names, transitions to undefined states, and the structure of substates (see
-[Statecharts](#statecharts)). It checks only the machine, so a
+`tk/explain` checks a machine and returns a seq of errors, or `nil`
+(`tk/validate` returns `true` or `false`). It checks only the machine, so a
 definition loaded from a database can be checked before the `:guard?` and
-`:action!` functions are attached. At runtime, a value whose current state
-isn't defined throws `:tilakone.core/unknown-state`, and running a guard or
-action without its function throws `:tilakone.core/missing-guard-fn` or
-`:tilakone.core/missing-action-fn`.
+`:action!` functions are attached. Nothing in a definition is silently
+ignored:
+
+- **References:** duplicate state names, transitions to undefined states, and
+  the structure of substates (see [Statecharts](#statecharts)).
+- **Keys:** the machine, its states and transitions have only the keys
+  tilakone uses, so a transition with `:too` instead of `:to` doesn't quietly
+  stay in its state. Your own keys, e.g. for a UI, must be namespaced, like
+  `:ui/color`, which also leaves the plain keys free for tilakone.
+- **Kinds:** e.g. `:enter [:notify]` instead of `:enter {:actions [:notify]}`,
+  which would run nothing.
 
 ```clj
 (tk/explain {:states [{:name :a, :transitions [{:on :x, :to :b}]}]})
@@ -180,15 +185,7 @@ action without its function throws `:tilakone.core/missing-guard-fn` or
 ;     :state      :a
 ;     :to         :b
 ;     :transition {:on :x, :to :b}})
-```
 
-The machine, its states and transitions can have only the keys tilakone uses,
-so a misspelled key isn't silently ignored: a transition with `:too` instead of
-`:to` would otherwise stay in its state. Your own keys, e.g. for a UI, must be
-namespaced, like `:ui/color`, which also leaves the plain keys free for the
-keys tilakone adds later:
-
-```clj
 (->> (tk/explain {:states [{:name :a, :transitions [{:on :x, :too :a}]}]})
      (map (juxt :type :keys)))
 ;; => ([:tilakone.core/unknown-key [:too]])
@@ -199,16 +196,17 @@ keys tilakone adds later:
 
 `tk/compile`, and so every function given an uncompiled machine, throws an
 `ex-info` with `:type` `:tilakone.core/invalid-machine` and the same `:errors`
-if the machine is invalid.
+if the machine is invalid. At runtime, a value whose current state isn't
+defined throws `:tilakone.core/unknown-state`, and a guard or action without
+its function `:tilakone.core/missing-guard-fn` or
+`:tilakone.core/missing-action-fn`.
 
-A value of the wrong kind is reported too, e.g. `:enter [:notify]` instead of
-`:enter {:actions [:notify]}`, which would run nothing: nothing in a definition
-is silently ignored. The types of the values, e.g. that a `:desc` is a string,
-and your own data can be checked with the optional schema namespaces, `tilakone.malli` (Malli) or `tilakone.schema`
-(Prismatic Schema). Tilakone doesn't depend on either: add the one you use. Like reitit coercion,
-their `create` returns a validation for the `:validation` option. Its errors
-are reported first, and its fast validator is used, with the explainer only
-when the machine is invalid:
+The types of the values, e.g. that a `:desc` is a string, and your own data
+are checked by the optional schema namespaces, `tilakone.malli` (Malli) or
+`tilakone.schema` (Prismatic Schema). Tilakone doesn't depend on either: add
+the one you use. Like reitit coercion, their `create` returns a validation for
+the `:validation` option. Its errors are reported first, and its fast
+validator is used, with the explainer only when the machine is invalid:
 
 <!-- :test-doc-blocks/skip -->
 ```clj
@@ -363,13 +361,10 @@ that the machine uses only guards and actions in the registry. See
   check), so the signals can be incomplete, e.g. before the user has filled
   in a form: see [Which signals to offer](#which-signals-to-offer).
 - `tk/explain-signal` returns `nil` if a signal would be applied, or why not:
-  the ex-data `tk/transition` would throw. It runs the actions and checks the
-  new value, so it also catches a value its new state's `:value-schema`
-  rejects, which the guards-only queries don't. It runs every guard of a
-  rejected transition and reports all that rejected it, e.g. to show a user
-  every unmet condition. The guards and actions get `:dry-run? true`, so an
-  action with side effects can skip them.
-  E.g. the guards that rejected each transition:
+  the ex-data `tk/transition` would throw. Unlike the guards-only queries, it
+  runs the actions (with `:dry-run? true`) and checks the new value against
+  its state's `:value-schema`, and it runs every guard of a rejected
+  transition, e.g. to show a user every unmet condition:
 
   ```clj
   (tk/explain-signal document-fsm (dissoc doc :title) :submit)
