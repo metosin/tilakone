@@ -166,7 +166,7 @@
   transitions."
   [id]
   (let [order (get @orders id)]
-    (mapv :on (tk/transitions (process-for (:customer order)) order))))
+    (mapv :on (tk/current-transitions (process-for (:customer order)) order))))
 
 (defn- label
   "Labels for the diagram: the approval guards' limit is shown readably,

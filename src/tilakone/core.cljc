@@ -701,7 +701,7 @@
 ;; Queries:
 ;;
 
-(defn transitions
+(defn current-transitions
   "The transitions of the value's current state, whether their guards allow
   them or not. With substates, the transitions of the innermost state first,
   then its parent's, up to the top."

@@ -188,7 +188,7 @@
 
     (testing "transitions of the substate first, then of its parents"
       (is (= [:approve :reject :cancel :cancel :comment :restart]
-             (map :on (tk/transitions machine value)))))
+             (map :on (tk/current-transitions machine value)))))
 
     (testing "apply-guards reports the substate's and the parent's matching transitions"
       (is (match? [[{:on :cancel, :to :rejected} [{:allow? false, :guard :never}]]

@@ -195,7 +195,7 @@
   "The signals the claim's current states have transitions for, in every
   region and their parents."
   [id]
-  (vec (distinct (map :on (tk/transitions process (get @claims id))))))
+  (vec (distinct (map :on (tk/current-transitions process (get @claims id))))))
 
 (defn why-not
   "`nil` if the signal would be applied to the claim, or why not. When guards

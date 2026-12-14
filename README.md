@@ -457,7 +457,7 @@ registry this way.
 - `tk/transition` applies a signal like `apply-signal`, and returns what
   happened: `{:value … :signal … :from … :to … :transition …}`, e.g. to record
   it in the value's history.
-- `tk/transitions` returns the transitions of the value's current state.
+- `tk/current-transitions` returns the transitions of the value's current state.
 - `tk/allowed-signals` returns the given signals that would be allowed now,
   e.g. to decide which buttons to show a user:
   `(tk/allowed-signals machine doc [{:type :approve, :by user} {:type :reject, :by user}])`.
