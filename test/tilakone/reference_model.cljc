@@ -167,15 +167,32 @@
           []
           selected))
 
-(defn- eventless-candidates
-  "The `:always` transitions, and the `:done` ones of a state that is done,
-  found from the leaf: the leaf's first, then its parent's, up to the top."
-  [c active leaf]
-  (for [source            (cons leaf (ancestors* c leaf))
-        [k i transition] (concat (map-indexed #(vector :always %1 %2) (get-in c [:state source :always]))
-                                 (when (done? c active source)
-                                   (map-indexed #(vector :done %1 %2) (get-in c [:state source :done]))))]
-    {:leaf leaf, :source source, :key [source k i], :transition transition}))
+(defn- always-candidates
+  "The `:always` transitions found from the leaf: the leaf's first, then its
+  parent's, up to the top."
+  [c leaf]
+  (for [source           (cons leaf (ancestors* c leaf))
+        [i transition]   (map-indexed vector (get-in c [:state source :always]))]
+    {:leaf leaf, :source source, :key [source :always i], :transition transition}))
+
+(defn- done-candidates
+  "The `:done` transitions of the states in `done`, found from the leaf like
+  `always-candidates`."
+  [c done leaf]
+  (for [source           (cons leaf (ancestors* c leaf))
+        :when (contains? done source)
+        [i transition]   (map-indexed vector (get-in c [:state source :done]))]
+    {:leaf leaf, :source source, :key [source :done i], :transition transition}))
+
+(defn- became-done
+  "The states with `:done` transitions that a step with the log `log` made
+  done: it entered a state in or below them, and they're done now."
+  [c active log]
+  (let [entered (keep (fn [[k s]] (when (= :enter k) s)) log)]
+    (set (filter #(and (seq (get-in c [:state % :done]))
+                       (done? c active %)
+                       (some (fn [e] (or (= e %) (contains? (set (ancestors* c e)) %))) entered))
+                 active))))
 
 (defn- leaves-of [c active]
   (by-order c (remove #(compound? c %) active)))
@@ -215,15 +232,20 @@
   last first, then each transition's own actions and the `[:stay s]` of the
   states it stays in (and no other transition leaves), innermost first, then
   `[:enter s]` outermost and first first. After the signal's step, the
-  allowed `:always` and `:done` transitions are taken, a step at a time, until none is;
-  `{:outcome :loop}` after 100 of them."
+  allowed `:always` transitions are taken, a step at a time, until none is;
+  then the `:done` transitions of the states that became done, each checked
+  once, and again the `:always` ones. `{:outcome :loop}` after 100 eventless
+  steps."
   [c active signal]
   (let [result (micro-step c active (map #(candidates c % signal) (leaves-of c active)))]
     (if (not= :ok (:outcome result))
       result
-      (loop [result (assoc result :steps 1), n 0]
+      (loop [result (assoc result :steps 1), n 0, done (became-done c (:active result) (:log result))]
         (let [active    (:active result)
-              eventless (micro-step c active (map #(eventless-candidates c active %) (leaves-of c active)))]
+              always    (micro-step c active (map #(always-candidates c %) (leaves-of c active)))
+              eventless (if (or (= :ok (:outcome always)) (empty? done))
+                          always
+                          (micro-step c active (map #(done-candidates c done %) (leaves-of c active))))]
           (cond
             (not= :ok (:outcome eventless)) result
             (= n 100) {:outcome :loop}
@@ -231,4 +253,6 @@
                           :active  (:active eventless)
                           :log     (into (:log result) (:log eventless))
                           :steps   (inc (:steps result))}
-                         (inc n))))))))
+                         (inc n)
+                         (into (if (= :ok (:outcome always)) (set (filter (:active eventless) done)) #{})
+                               (became-done c (:active eventless) (:log eventless))))))))))

@@ -90,7 +90,7 @@
       (is (= :approved (:state (tk/apply-signal machine {:state {:review :pending}, :ok true} :finish))))
       (is (= :rejected (:state (tk/apply-signal machine {:state {:review :pending}} :finish)))))))
 
-(deftest guard-rejected-done-fires-later-test
+(deftest guard-rejected-done-fires-once-test
   (let [machine (tk/compile
                  {:states  [(state :review
                                    :transitions [{:on :approve, :actions [[:approve]]}]
@@ -104,8 +104,25 @@
                                (= [:approve] action) (assoc :approved true)))})
         finished (tk/apply-signal machine {:state {:review :pending}} :finish)]
     (is (= {:review :finished} (:state finished)) "its guards reject it, so the state stays")
-    (is (= :approved (:state (tk/apply-signal machine finished :approve)))
-        "after a later signal, the state is still done and the guards allow it")))
+    (is (= {:review :finished} (:state (tk/apply-signal machine finished :approve)))
+        "after a later signal, the guards would allow it, but :done is checked once, when the state becomes done")))
+
+(deftest done-checked-again-when-done-again-test
+  (let [machine (tk/compile
+                 {:states  [(state :review
+                                   :transitions [{:on :approve, :to :finished, :actions [[:approve]]}]
+                                   :done [{:to :approved, :guards [[:flag? :approved]]}]
+                                   :states [(state :pending :transitions [{:on :finish, :to :finished}])
+                                            (state :finished :type :final)])
+                            (state :approved :type :final)]
+                  :guard?  guard?
+                  :action! (fn [{:keys [action]} value]
+                             (cond-> (action! {:action action} value)
+                               (= [:approve] action) (assoc :approved true)))})
+        finished (tk/apply-signal machine {:state {:review :pending}} :finish)]
+    (testing "entering the final state again makes the state done again, so :done is checked again"
+      (is (= {:review :finished} (:state finished)))
+      (is (= :approved (:state (tk/apply-signal machine finished :approve)))))))
 
 (deftest validation-test
   (is (match? [{:type ::tk/invalid-final-state, :state :end, :keys [:transitions]}]
