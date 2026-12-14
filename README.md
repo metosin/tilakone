@@ -1081,16 +1081,17 @@ The same with tilakone (from [examples/](examples/example/count_ab_example.clj))
 
 ```clj
 (def count-ab
-  {:states  [{:name        :start
-              :transitions [{:on \a, :to :found-a}
-                            {:on tk/_}]}
-             {:name        :found-a
-              :transitions [{:on \a}
-                            {:on \b, :to :start, :actions [:inc-val]}
-                            {:on tk/_, :to :start}]}]
-   :action! (fn [{:keys [action]} value]
-              (case action
-                :inc-val (update value :count inc)))})
+  (tk/compile
+   {:states  [{:name        :start
+               :transitions [{:on \a, :to :found-a}
+                             {:on tk/_}]}
+              {:name        :found-a
+               :transitions [{:on \a}
+                             {:on \b, :to :start, :actions [:inc-val]}
+                             {:on tk/_, :to :start}]}]
+    :action! (fn [{:keys [action]} value]
+               (case action
+                 :inc-val (update value :count inc)))}))
 
 (->> ["abaaabc" "aaacb" "bbbcab"]
      (map (partial reduce #(tk/apply-signal count-ab %1 %2) {:state :start, :count 0}))
@@ -1099,8 +1100,11 @@ The same with tilakone (from [examples/](examples/example/count_ab_example.clj))
 ```
 
 - reduce-fsm stays in the current state when no transition matches the signal;
-  tilakone treats that as an error. That's why the tilakone version has the
-  extra `{:on tk/_}` transition in `:start`.
+  tilakone treats that as an error by default. That's why the tilakone version
+  has the extra `{:on tk/_}` transition in `:start`; the `:unhandled :ignore`
+  option would do the same for every state.
+- The tilakone machine is compiled once with `tk/compile`, as it's applied to
+  every character. An uncompiled machine is checked and compiled on each call.
 - reduce-fsm machines are code, so they are less suitable if you need to
   serialize, store or generate them. Tilakone machines are pure data.
 - reduce-fsm has more features and may be faster; tilakone is smaller and has
@@ -1134,10 +1138,11 @@ eventless transitions, but no history states, delays or invocations. What differ
 
 ## Status
 
-Tilakone is being brought back to maintained status. The plans for the next
-release are in the
-[Next major release](https://github.com/metosin/tilakone/milestone/1)
-milestone.
+1.0 is a rewrite, and it isn't released yet: use it as a git dependency (see
+[Usage](#usage)). It stays unreleased until it has been validated, so the
+API, mainly the statechart semantics, can still change, and breaking changes
+are listed in the [CHANGELOG](CHANGELOG.md).
+0.0.4, the last release, is documented in [README-0.0.4.md](README-0.0.4.md).
 
 ## License
 
