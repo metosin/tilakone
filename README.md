@@ -188,12 +188,14 @@ more than the signal itself: in the benchmarks (`lein perf`), a signal to a
 1.4 ms uncompiled, 60 times as long. The cost grows with the size of the machine
 and its validation.
 
-The compiled machine is the same map, so it prints, compares and stores like the
-uncompiled one. The compiled data is kept in its metadata, which doesn't
-survive everything: storing the machine in a database and reading it back,
-`(into {} machine)`, or serializing it drops it, and the machine is then
-uncompiled again. Changing its `:states` (e.g. with `tk/assoc-state`) makes it
-stale. Compile the machine after loading it, and keep the compiled one.
+The compiled machine is the same map, with the options added, so it prints,
+compares and stores like the uncompiled one. The compiled data is kept in its
+metadata, only as a cache: storing the machine in a database and reading it
+back, `(into {} machine)`, or serializing it drops it, and the machine is
+compiled again on each call, with the same behaviour, as the options,
+`:validation` included, are in the map. Changing its `:states` (e.g. with
+`tk/assoc-state`) makes it stale. Compile the machine after loading it, and
+keep the compiled one.
 
 `apply-signal`, `transition`, `apply-guards`, `transfers-to`,
 `explain-signal` and `allowed-signals` take the runtime options as an optional last argument:
@@ -204,7 +206,7 @@ when they're built anew for each call, e.g. with
 `(registry/runtime-options registry)` in a request handler. The other options,
 `:validation`, `:state-path`, `:get-state` and `:set-state`, change how the
 machine is checked or how the state is read: give them to `tk/compile` once, or
-put the state options in the machine. The runtime functions throw
+put them in the machine. The runtime functions throw
 `:tilakone.core/compile-only-option` for them.
 
 ## Validation
@@ -228,12 +230,29 @@ action without its function throws `:tilakone.core/missing-guard-fn` or
 ;     :transition {:on :x, :to :b}})
 ```
 
+The machine, its states and transitions can have only the keys tilakone uses,
+so a misspelled key isn't silently ignored: a transition with `:too` instead of
+`:to` would otherwise stay in its state. Your own keys, e.g. for a UI, must be
+namespaced, like `:ui/color`, which also leaves the plain keys free for the
+keys tilakone adds later:
+
+```clj
+(->> (tk/explain {:states [{:name :a, :transitions [{:on :x, :too :a}]}]})
+     (map (juxt :type :keys)))
+;; => ([:tilakone.core/unknown-key [:too]])
+
+(tk/explain {:states [{:name :a, :ui/color "grey", :transitions [{:on :x, :ui/button "Go"}]}]})
+;; => nil
+```
+
 `tk/compile`, and so every function given an uncompiled machine, throws an
 `ex-info` with `:type` `:tilakone.core/invalid-machine` and the same `:errors`
 if the machine is invalid.
 
-The shape of the data (which keys, which types) can be checked with the
-optional schema namespaces, `tilakone.malli` (Malli) or `tilakone.schema`
+A value of the wrong kind is reported too, e.g. `:enter [:notify]` instead of
+`:enter {:actions [:notify]}`, which would run nothing: nothing in a definition
+is silently ignored. The types of the values, e.g. that a `:desc` is a string,
+and your own data can be checked with the optional schema namespaces, `tilakone.malli` (Malli) or `tilakone.schema`
 (Prismatic Schema). Tilakone doesn't depend on either: add the one you use. Like reitit coercion,
 their `create` returns a validation for the `:validation` option. Its errors
 are reported first, and its fast validator is used, with the explainer only

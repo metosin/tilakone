@@ -23,9 +23,6 @@
 (def Guard s/Any)
 (def Fn (s/pred fn? 'fn?))
 
-(def ^:private schema-keys
-  [:guard-schema :action-schema :signal-schema :value-schema])
-
 (defn- options->schemas [{:keys [guard-schema action-schema]}]
   (let [guard              (or guard-schema Guard)
         action             (or action-schema Action)
@@ -77,6 +74,7 @@
   ([options]
    {:states                         [(:state (options->schemas options))]
     (s/optional-key :initial)       StateName
+    (s/optional-key :validation)    s/Any
     (s/optional-key :guard-schema)  s/Any
     (s/optional-key :action-schema) s/Any
     (s/optional-key :signal-schema) s/Any
@@ -99,8 +97,8 @@
   (machine-schema))
 
 (defn- schemas [machine defaults]
-  (merge (select-keys defaults schema-keys)
-         (select-keys machine schema-keys)))
+  (merge (select-keys defaults v/schema-keys)
+         (select-keys machine v/schema-keys)))
 
 (defn- schema-error [message schema-errors]
   {:type          :tilakone.core/schema-error

@@ -12,7 +12,26 @@
 
 (def shape-invalid-in-invalid
   "State machines in f/invalid that don't match the schema already."
-  #{"states not a vector" "state without name"})
+  #{"states not a vector" "state without name" "transition without :on" "transitions not a vector"
+    "eventless guards not a vector" ":enter not a map"})
+
+(defn- map-keys
+  "The keys of a `:map` schema form, and its entries' schemas by key."
+  [form]
+  [(mapv first (rest form)) (into {} (map (juxt first peek)) (rest form))])
+
+(deftest known-keys-test
+  (testing "the schemas have the keys the core checks know, so the lists don't drift apart"
+    (let [[machine-keys machine] (map-keys (tkm/machine-schema))
+          state                  (-> machine :states second second :registry ::tkm/state)
+          [state-keys state]     (map-keys state)]
+      (is (= (set (:machine v/known-keys)) (set machine-keys)))
+      (is (= (set (:state v/known-keys)) (set state-keys)))
+      (is (= (set (:transition v/known-keys)) (set (first (map-keys (peek (:transitions state)))))))
+      (is (= (set (:eventless v/known-keys)) (set (first (map-keys (peek (:always state)))))))
+      (is (= (set (:eventless v/known-keys)) (set (first (map-keys (peek (:done state)))))))
+      (doseq [k [:enter :leave :stay]]
+        (is (= (set (:guards-and-actions v/known-keys)) (set (first (map-keys (get state k))))))))))
 
 (deftest create-test
   (let [validation (tkm/create)]
@@ -47,6 +66,15 @@
   (assoc f/document
          :guard-schema [:enum :has-title?]
          :action-schema [:enum :mark-submitted :notify]))
+
+(deftest unknown-keys-with-schema-errors-test
+  (testing "tk/explain reports the unknown keys with the schema errors, as the schema doesn't report them"
+    (is (match? [{:type ::tk/schema-error}
+                 {:type ::tk/unknown-key, :keys [:too]}]
+                (tk/explain (-> f/document
+                                (assoc-in [:states 0 :desc] 42)
+                                (assoc-in [:states 0 :transitions 0 :too] :submitted))
+                            {:validation (tkm/create)})))))
 
 (deftest schemas-in-the-machine-test
   (testing "the document matches its own schemas; they are data, so the machine can be stored"
@@ -158,6 +186,12 @@
                           :errors [{:type          ::tk/schema-error
                                     :schema-errors {:paid-by ["missing required key"]}}]}
                          (tk/apply-signal machine {:state :paid, :items ["a"], :paid-by "ann"} {:type :pay, :by "bob"}))))
+
+    (testing "the checks survive losing the metadata: the :validation is in the machine"
+      (doseq [m [(merge {:my/extra 1} machine) (into {} machine) (with-meta machine nil)]]
+        (is (thrown-match? ExceptionInfo
+                           {:type ::tk/invalid-value}
+                           (tk/apply-signal m {:state :paid, :items ["a"], :paid-by "ann"} {:type :pay, :by "bob"})))))
 
     (testing "a started value that doesn't match its state's schema throws"
       (is (= {:state :new, :items ["a"]} (tk/start machine {:items ["a"]} :new)))

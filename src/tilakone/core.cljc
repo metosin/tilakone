@@ -19,8 +19,18 @@
 (defn explain
   "Checks the machine, and returns a seq of errors, or `nil` if it's valid. Each
   error is a map with `:type`, `:message` and data about where the error is.
-  Checks that the parts fit together:
+  Checks the keys and that the parts fit together:
 
+  - the machine, its states, transitions and `:enter`, `:leave` and `:stay`
+    have only the keys tilakone uses (`:tilakone.core/unknown-key`, with the
+    `:keys` and the `:known` ones, see `tilakone.validation/known-keys`), so a
+    misspelled key isn't silently ignored: your own keys must be namespaced,
+    e.g. `:ui/color`
+  - `:transitions`, `:always`, `:done`, `:guards` and `:actions` are vectors,
+    and transitions and `:enter`, `:leave` and `:stay` are maps
+    (`:tilakone.core/invalid-shape`)
+  - every transition in `:transitions` has an `:on`
+    (`:tilakone.core/missing-key`)
   - `:states` is a vector of maps, each with a `:name`
   - no two states have the same name (`:tilakone.core/duplicate-state`)
   - every transition's `:to` is a defined state (`:tilakone.core/unknown-target-state`)
@@ -40,8 +50,9 @@
   value whose current state isn't defined throws `:tilakone.core/unknown-state`.
 
   Takes the options of `compile`. With `:validation`, e.g. from
-  `tilakone.malli/create` or `tilakone.schema/create` to also check the shape of
-  the data and your own data, its errors are returned first, without the checks
+  `tilakone.malli/create` or `tilakone.schema/create` to also check the types
+  of the values and your own data, its errors are returned first, with the
+  unknown keys, which the schemas don't report, and without the other checks
   above."
   ([machine] (explain machine nil))
   ([machine options]
@@ -86,16 +97,15 @@
     throws, see `transition`. `:ignore` leaves the value as it is:
     `apply-signal` returns it unchanged and `transition` returns `nil`. E.g. in
     a UI, where a double click or a late response is not an error.
-
-  Options, not added to the machine:
-
   - `:validation`: checks the machine, and the signals and values at runtime,
     e.g. `(tilakone.malli/create {:schema ...})` or
     `(tilakone.schema/create ...)`, or any `tilakone.validation/Validation`. Its
     errors are reported first, without the checks of `explain`. Its fast
     validator is used, and its explainer only if the machine is invalid. A
     plain function of the machine that returns a seq of errors (maps with
-    `:type` and `:message`) or `nil` works too.
+    `:type` and `:message`) or `nil` works too. Like the functions, it's in
+    the machine, so the machine keeps its checks when the compiled data is
+    lost, e.g. after `into {}`, and is compiled again with them.
 
     With `tilakone.malli/create` or `tilakone.schema/create`, the compiled
     machine also checks at runtime that signals match the machine's
@@ -104,11 +114,10 @@
 
   The options are added first, so `:validation` sees them. A machine that is
   already compiled is returned as is, with the options added, unless they
-  change what it was compiled from: its `:states`, schemas, or how the state is
-  read and written (`:state-path`, `:get-state`, `:set-state`), or give another
-  `:validation`. Then it's checked and compiled again. Without a `:validation`
-  option, the one it was compiled with is used again, so e.g. a variant built
-  from a compiled machine keeps its checks.
+  change what it was compiled from: its `:states`, `:validation`, schemas, or
+  how the state is read and written (`:state-path`, `:get-state`,
+  `:set-state`). Then it's checked and compiled again. A variant built from a
+  compiled machine keeps its `:validation`, as it's a key of the machine.
 
   An option with a `nil` value isn't given. `explain` and `validate` take the
   same options as an optional last argument.
@@ -120,22 +129,18 @@
   compiled machine again, so options built for each call, e.g.
   `(tilakone.registry/runtime-options registry)`, cost nothing. They throw
   `:tilakone.core/compile-only-option` for `:validation`, `:state-path`,
-  `:get-state` and `:set-state`: compile the machine with them once, or put the
-  state options in the machine."
+  `:get-state` and `:set-state`: compile the machine with them once, or put
+  them in the machine."
   ([machine] (compile machine nil))
   ([machine options]
-   (let [machine    (v/with-options machine options)
-         previous   (u/validation machine)
-         validation (or (:validation options) previous)
-         options    (assoc options :validation validation)]
-     (if (and (u/compiled? machine) (identical? validation previous))
+   (let [machine (v/with-options machine options)]
+     (if (u/compiled? machine)
        machine
-       (do (when-not (validate machine options)
-             (v/throw-invalid! (or (explain machine options)
+       (do (when-not (validate machine)
+             (v/throw-invalid! (or (explain machine)
                                    [{:type    ::invalid-machine
                                      :message "the :validation's validator rejected the state machine, but its explainer found no errors"}])))
-           (u/compile-machine machine {:validation validation
-                                       :checks     (some-> validation (v/-checks machine))}))))))
+           (u/compile-machine machine {:checks (some-> (:validation machine) (v/-checks machine))}))))))
 
 (defn- check-runtime-options! [options]
   (when-let [ks (seq (filterv #(some? (get options %)) v/compile-only-keys))]

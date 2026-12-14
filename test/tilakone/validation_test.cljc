@@ -21,6 +21,27 @@
         (is (every? (comp string? :message) (tk/explain machine)))))))
 
 (deftest error-data-test
+  (is (match? [{:type       ::tk/unknown-key
+                :state      :draft
+                :transition {:on :submit}
+                :keys       [:too]
+                :message    "transition [:submit] of state [:draft] has unknown key :too: the keys are :name, :desc, :on, :to, :guards, :actions, and your own keys must be namespaced, e.g. :my/key"}]
+              (tk/explain (get-in f/invalid ["misspelled transition key" :machine]))))
+  (is (match? [{:type  ::tk/unknown-key
+                :keys  [:intial]
+                :known (:machine v/known-keys)}]
+              (tk/explain (get-in f/invalid ["misspelled machine key" :machine]))))
+  (is (match? [{:type    ::tk/missing-key
+                :state   :approved
+                :key     :on
+                :message "transition [to :draft] of state [:approved] has no :on: give the signal it's taken on, or tk/_ for any signal"}]
+              (tk/explain (get-in f/invalid ["transition without :on" :machine]))))
+  (is (match? [{:type     ::tk/invalid-shape
+                :state    :submitted
+                :key      :enter
+                :expected :map
+                :message  "the :enter of state [:submitted] must be a map, not [:notify]"}]
+              (tk/explain (get-in f/invalid [":enter not a map" :machine]))))
   (is (match? [{:type       ::tk/unknown-target-state
                 :state      :submitted
                 :to         :published
@@ -71,10 +92,10 @@
         validation (reify v/Validation
                      (-validator [_] (fn [machine]
                                        (swap! calls update :validator inc)
-                                       (not= :bad (:tag machine))))
+                                       (not= :bad (:my/tag machine))))
                      (-explainer [_] (fn [machine]
                                        (swap! calls update :explainer inc)
-                                       (when (= :bad (:tag machine))
+                                       (when (= :bad (:my/tag machine))
                                          [{:type :my/bad-tag, :message "bad tag"}]))))]
 
     (testing "validate and compile of a valid machine use only the fast validator"
@@ -87,9 +108,9 @@
       (is (thrown-match? ExceptionInfo
                          {:type   ::tk/invalid-machine
                           :errors [{:type :my/bad-tag}]}
-                         (tk/compile (assoc f/document :tag :bad) {:validation validation})))
+                         (tk/compile (assoc f/document :my/tag :bad) {:validation validation})))
       (is (= {:validator 1, :explainer 1} @calls)))
 
     (testing "explain uses the explainer"
       (is (match? [{:type :my/bad-tag}]
-                  (tk/explain (assoc f/document :tag :bad) {:validation validation}))))))
+                  (tk/explain (assoc f/document :my/tag :bad) {:validation validation}))))))

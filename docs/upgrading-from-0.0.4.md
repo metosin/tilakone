@@ -122,14 +122,17 @@ A definition stored as EDN, e.g. to edit machines without a deploy, has the
         [:states :name :desc :transitions :on :to :guards :actions :enter :leave :stay]))
 
 (defn migrate-definition
-  "A 0.0.4 definition with plain keys. Keeps your own keys, e.g. an :id, and
-  drops the current state, which isn't part of the definition anymore."
+  "A 0.0.4 definition with plain keys. Namespaces your own :id, as tilakone
+  reports unknown plain keys, and drops the current state, which isn't part of
+  the definition anymore."
   [definition]
   (walk/postwalk (fn [x]
                    (if (map? x)
                      (set/rename-keys x renamed-keys)
                      x))
-                 (dissoc definition :tilakone.core/state)))
+                 (-> definition
+                     (dissoc :tilakone.core/state)
+                     (set/rename-keys {:id :workflow/id}))))
 
 (def stored-0-0-4
   {:id                    42
@@ -141,10 +144,10 @@ A definition stored as EDN, e.g. to edit machines without a deploy, has the
                            {:tilakone.core/name :done}]})
 
 (migrate-definition stored-0-0-4)
-;; => {:id     42
-;;     :states [{:name        :start
-;;               :transitions [{:on :go, :to :done, :actions [:notify]}]}
-;;              {:name :done}]}
+;; => {:workflow/id 42
+;;     :states      [{:name        :start
+;;                    :transitions [{:on :go, :to :done, :actions [:notify]}]}
+;;                   {:name :done}]}
 
 (tk/explain (migrate-definition stored-0-0-4))
 ;; => nil
@@ -153,6 +156,10 @@ A definition stored as EDN, e.g. to edit machines without a deploy, has the
 `migrate-definition` renames these keys in every map of the definition, also
 inside your guards, actions and signals. That only matters if they use
 `:tilakone.core/*` keys of their own.
+
+The machine, its states and transitions can have only the keys tilakone uses,
+so `tk/explain` reports a misspelled key instead of ignoring it. Namespace your
+own keys, like the `:id` above: `:workflow/id`.
 
 Either migrate the stored definitions in the same deploy as the upgrade, or
 migrate each one as it's loaded, which also works while old and new

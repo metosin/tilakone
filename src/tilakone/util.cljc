@@ -29,7 +29,7 @@
 (def ^:private source-keys
   "The keys of the machine the compiled data is built from: the states, and what
   the runtime checks depend on."
-  [:states :signal-schema :value-schema :state-path :get-state :set-state])
+  [:states :validation :signal-schema :value-schema :state-path :get-state :set-state])
 
 (defn- compiled
   "The compiled data of the machine, if it's compiled from its current
@@ -94,15 +94,11 @@
 (defn compile-machine
   "Returns the machine with its compiled data in the metadata. Without `extra`,
   returns the machine as is if it's already compiled. With `extra` data, e.g.
-  the `:validation` and its runtime `:checks`, always compiles it again."
+  the runtime `:checks` of its `:validation`, always compiles it again. The
+  metadata is only a cache: everything it's built from is in the machine, so
+  a machine that lost it, e.g. after `into {}`, is compiled again the same."
   ([machine] (if (compiled? machine) machine (build machine nil)))
   ([machine extra] (build machine extra)))
-
-(defn validation
-  "The `:validation` the machine was last compiled with, even if its compiled
-  data is stale: e.g. a variant of a compiled machine keeps it."
-  [machine]
-  (-> machine meta ::compiled :validation))
 
 (defn checks
   "The runtime checks of a compiled machine, see `tilakone.validation/Checks`."

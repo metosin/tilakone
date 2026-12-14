@@ -47,11 +47,12 @@ migrate definitions and entities stored in a database.
   Adapted from the [cloudpermit fork](https://github.com/cloudpermit/tilakone).
 - `tk/compile` compiles a machine for repeated use (an index of the states by name), like `m/validator` in malli. All
   functions still accept uncompiled machines and compile them on each call, so compiling is only an optimization. The
-  compiled machine is the same map. ([#24](https://github.com/metosin/tilakone/issues/24))
+  compiled machine is the same map, with the options added, `:validation` included, so a machine that loses the
+  compiled data (in its metadata), e.g. after `(into {} machine)`, keeps its runtime checks. ([#24](https://github.com/metosin/tilakone/issues/24))
 - `apply-signal`, `transition`, `apply-guards`, `transfers-to`, `explain-signal` and `allowed-signals` take only the runtime
   options: `:guard?`, `:action!`, `:match?` and `:unhandled`. They don't change what the machine is compiled from, so a compiled machine
   is never checked or compiled again for them, also when they're built for each call. `:validation`, `:state-path`,
-  `:get-state` and `:set-state` go to `tk/compile`, or the state options in the machine; the runtime functions throw
+  `:get-state` and `:set-state` go to `tk/compile`, or in the machine; the runtime functions throw
   `:tilakone.core/compile-only-option` for them. (A per-call `:validation`, e.g. from `registry/options`, checked and
   compiled the whole machine on every call, about 60 times as slow for a 200-state machine in the benchmarks.)
   `registry/runtime-options` gives a registry's `:guard?` and `:action!` for the runtime functions; `registry/options`
@@ -62,6 +63,12 @@ migrate definitions and entities stored in a database.
   definitions without the functions (e.g. from a database) can be checked. `tk/compile`, and so every function given
   an uncompiled machine, throws `:tilakone.core/invalid-machine` with the `:errors` if the machine is invalid.
   ([#18](https://github.com/metosin/tilakone/issues/18))
+- **Breaking:** `tk/explain` reports keys tilakone doesn't use in the machine, its states, transitions and `:enter`,
+  `:leave` and `:stay` (`:tilakone.core/unknown-key`), so a misspelled key, e.g. `:too` instead of `:to`, isn't silently
+  ignored. Your own keys must be namespaced, e.g. `:ui/color`. `tilakone.validation/known-keys` lists the keys. It also
+  reports a transition without `:on` (`:tilakone.core/missing-key`), and `:transitions`, `:guards`, `:actions`, `:enter`,
+  `:leave` and `:stay` of the wrong kind (`:tilakone.core/invalid-shape`), also without Malli or Schema. With a
+  `:validation`, its errors are reported with the unknown keys.
 - `tk/compile` takes options: `:guard?`, `:action!`, `:match?` and the state location options are added to the machine
   (handy for definitions stored as data), and `:validation` checks the shape and your own data first, like reitit coercion: e.g.
   `(tilakone.malli/create)`, any `tilakone.validation/Validation` (a fast validator and an explainer), or a plain
